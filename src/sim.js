@@ -1,4 +1,4 @@
-import { ITEMS, box2 } from "./config.js";
+import { ITEMS, box2, upkeep } from "./config.js";
 import { settle } from "./life.js";
 const KEY = "blockhouse-v4";
 export function normalize(s) {
@@ -21,7 +21,7 @@ export function normalize(s) {
         occupied: !!o.occupied,
       }));
       o.units = o.units.map((u) => ({ ...unit(), ...u }));
-      o.floors = o.units.length;
+      o.floors = Math.ceil(o.units.length / (o.roomsPerFloor || 1));
     }
   }
   settle(s);
@@ -41,6 +41,31 @@ export const make = (type, x, z, a = 0, len) => ({
     units: [unit()],
   }),
 });
+export function apartments(o, rent = 900) {
+  o.roomsPerFloor = 5;
+  o.floors = 2;
+  o.units = Array.from({ length: 10 }, () => ({ ...unit(), rent }));
+  return o;
+}
+export function addFloor(o, rent = 900) {
+  if (o.floors >= 12) return false;
+  o.floors++;
+  for (let i = 0; i < (o.roomsPerFloor || 1); i++)
+    o.units.push({ ...unit(), rent });
+  return true;
+}
+export function occupancy(o) {
+  const leased = o.units.filter((u) => u.occupied);
+  return {
+    filled: leased.length,
+    total: o.units.length,
+    income: leased.reduce((a, u) => a + u.rent, 0),
+  };
+}
+export function setRent(u, rent) {
+  u.rent = Math.max(100, Math.min(5000, Math.round(rent / 50) * 50));
+  if (!u.occupied) delete u.expected;
+}
 export function fresh() {
   return normalize({
     v: 4,
@@ -136,6 +161,7 @@ export function demand(s, flat, u) {
     ["parking", 6, 10, "No parking nearby"],
     ["park", 8, 12, "No park nearby"],
     ["store", 9, 8, "No store nearby"],
+    ["security", 12, 16, "Safety"],
     ["lamp", 5, 5, "Dark at night"],
   ])
     if (near(t, r) && !(t === "parking" && u.occupied && !u.parking)) {
@@ -156,7 +182,12 @@ export function demand(s, flat, u) {
     score -= 10;
     why.push("Store noise next door");
   }
-  const fair = 650 + u.quality * 200 + score * 3;
+  const fair = Math.round(450 + u.quality * 200 + score * 5);
+  const ratio = u.rent / fair;
+  const chance = Math.min(
+    0.92,
+    Math.max(0.0005, (score / 100) * 0.33 * Math.exp(4 * (1 - ratio))),
+  );
   if (u.rent > fair) {
     score -= (u.rent - fair) / 8;
     why.push("Rent is too high");
@@ -165,7 +196,29 @@ export function demand(s, flat, u) {
     score -= (60 - u.cond) / 2;
     why.push("Needs repair");
   }
-  return { score: Math.round(Math.max(0, Math.min(100, score))), why };
+  return {
+    score: Math.round(Math.max(0, Math.min(100, score))),
+    why,
+    fair,
+    chance,
+  };
+}
+// One application round every two in-game hours. Each offer reserves one room.
+export function applications(s, random = Math.random) {
+  const stamp = s.day * 24 + Math.floor(s.clock);
+  if (!s.community || stamp % 2 || s.round === stamp) return;
+  s.round = stamp;
+  for (const f of s.objects.filter((o) => o.units)) {
+    for (const u of f.units) {
+      if (!u.occupied && !u.expected && random() < demand(s, f, u).chance)
+        u.expected = true;
+    }
+  }
+}
+export function accrue(s) {
+  for (const f of s.objects)
+    for (const u of f.units || [])
+      if (u.occupied) s.rentEarned = (s.rentEarned || 0) + u.rent / 720;
 }
 export function tick(s) {
   s.notice = "";
@@ -180,14 +233,11 @@ export function tick(s) {
       u.cond = Math.max(0, u.cond - 0.2);
       const d = demand(s, f, u).score;
       if (
+        !s.community &&
         !u.occupied &&
-        !u.expected &&
-        !demand(s, f, u).why.includes("No road link to town") &&
-        Math.random() < d / 150
+        Math.random() < demand(s, f, u).chance
       ) {
-        if (s.community) u.expected = true;
-        else u.occupied = true;
-        s.notice = "A new family is on the way";
+        u.occupied = true;
       } else if (
         u.occupied &&
         (d < 40 || u.family?.some((p) => p.mood <= -35)) &&
@@ -203,19 +253,14 @@ export function tick(s) {
       }
     }
   settle(s);
-  if (s.day % 30) return s.notice;
-  let income = flats
-    .flatMap((f) => f.units)
-    .reduce((a, u) => a + (u.occupied ? u.rent : 0), 0);
+  if ((s.day - 1) % 30) return s.notice;
+  let income = Math.round(s.rentEarned || 0);
+  s.rentEarned = 0;
   for (const store of s.objects.filter((o) => o.type === "store")) {
     income += store.sales || 0;
     store.sales = 0;
   }
-  const cost = s.objects.reduce(
-    (a, o) =>
-      a + (o.fixed ? 0 : ITEMS[o.type].upkeep) * (o.len ? o.len / 2 : 1),
-    0,
-  );
+  const cost = s.objects.reduce((a, o) => a + upkeep(o), 0);
   s.money += Math.round(income - cost);
   return `Month closed: ₹${income} in, ₹${Math.round(cost)} upkeep`;
 }

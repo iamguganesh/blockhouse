@@ -13,13 +13,35 @@ export const ITEMS = {
   parking: I("Parking", 5, 3.4, 1200, 30),
   park: I("Park", 7, 7, 3000, 80),
   store: I("Store", 5, 3.6, 4500, 100),
+  security: I("Security post", 2.4, 2.4, 2600, 90),
   lamp: I("Lamp", 0.8, 0.8, 300, 10),
   tree: I("Tree", 1.4, 1.4, 150, 2),
   bench: I("Bench", 1.6, 0.8, 200, 3),
   fence: I("Fence", 3, 0.4, 120, 1),
 };
+export const surfaces = {
+  asphalt: { name: "Asphalt", cost: 120, upkeep: 3, color: 0x4d535b },
+  sand: { name: "Sand", cost: 45, upkeep: 5, color: 0xd5a358 },
+  gravel: { name: "Gravel", cost: 80, upkeep: 4, color: 0x90867b },
+};
+export const label = (o) =>
+  o.roomsPerFloor === 5
+    ? "Apartment"
+    : o.type === "road"
+      ? surfaces[o.surface || "asphalt"].name + " road"
+      : ITEMS[o.type].name;
+const rates = (o) =>
+  o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];
 export const price = (o) =>
-  Math.round(ITEMS[o.type].cost * (o.len ? o.len / 2 : 1));
+  o.roomsPerFloor === 5
+    ? 24000
+    : Math.round(rates(o).cost * (o.len ? o.len / 2 : 1));
+export const upkeep = (o) =>
+  o.fixed
+    ? 0
+    : o.units
+      ? 200 + 85 * (o.units.length - 1)
+      : Math.round(rates(o).upkeep * (o.len ? o.len / 2 : 1));
 export const LAKES = [
     [-28, 20, 12],
     [24, -30, 7],

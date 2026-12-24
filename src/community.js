@@ -14,11 +14,18 @@ export function shuttle(s, dt) {
   const queue = homes(s).filter(({ u }) => u.expected);
   const first = queue[0];
   if (!s.shuttle && !first) return;
-  const bus = (s.shuttle ??= { time: 0, id: first.o.id });
+  const bus = (s.shuttle ??= {
+    time: 0,
+    id: first.o.id,
+    room: first.o.units.indexOf(first.u),
+  });
   bus.time += dt;
   if (bus.time >= 3 && !bus.dropped) {
     bus.dropped = true;
-    if (first?.o.id === bus.id) {
+    if (
+      first?.o.id === bus.id &&
+      (bus.room ?? 0) === first.o.units.indexOf(first.u)
+    ) {
       const { o, u } = first;
       const start = { x: 4, z: 1.15 };
       const path = route(s.objects, start, facility(o).entrance);
@@ -42,6 +49,7 @@ export function shuttle(s, dt) {
         );
         return u.family[0].name + " arrived at the gate";
       }
+      delete u.expected;
       return "Clear the route from the gate to the front door";
     }
   }

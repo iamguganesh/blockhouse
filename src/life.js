@@ -25,7 +25,7 @@ export function facility(o) {
       park: 4 + level * 2,
       parking: 3 + level,
       bench: level + 1,
-      flat: o.floors * 2,
+      flat: (o.units?.length || o.floors) * 2,
     }[o.type] || 0;
   const entrance = local(
     o,
@@ -346,6 +346,11 @@ function choices(s, p, home, u, open, crowd) {
         why = "Found a comfortable reading spot";
       }
       if (p.trait === "Quiet") score += 3;
+    } else if (t === "security") {
+      if (hour < 17) continue;
+      action = "Checking in with the guard";
+      why = "An evening safety check";
+      score += 3;
     } else if (t === "lamp") {
       if (hour < 18 && hour > 6) continue;
       action = near("bench") ? "Waiting for a friend" : "Reading under a lamp";

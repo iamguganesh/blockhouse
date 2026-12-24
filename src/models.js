@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { facility } from "./life.js";
-import { ITEMS, height } from "./config.js";
+import { ITEMS, height, surfaces } from "./config.js";
 const box = new THREE.BoxGeometry(1, 1, 1),
   ball = new THREE.IcosahedronGeometry(0.5, 2),
   pole = new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
@@ -79,7 +79,40 @@ export function car(g, x, z, c, r) {
   }
 }
 const roof = new THREE.ConeGeometry(0.707, 1, 4).rotateY(Math.PI / 4);
+function apartment(g, o) {
+  const top = 1.8 * o.floors;
+  add(g, 0xe7c49f, 0, top / 2, 0, 4.3, top, 3.9);
+  for (let i = 0; i < o.floors; i++) {
+    const y = i * 1.8;
+    add(g, TRIM, 0, y + 0.08, 0, 4.65, 0.16, 4.5);
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 5; j++) {
+        const x = (j - 2) * 0.81;
+        if (!i && j === 1 && side === 1) {
+          add(g, 0x325b59, x, 0.83, 2, 0.72, 1.53, 0.12);
+          add(g, 0xf4aa4c, x, 1.62, 2.18, 1, 0.08, 0.54);
+        } else {
+          add(g, 0x285456, x, y + 0.93, side * 1.99, 0.64, 0.97, 0.1);
+          add(g, GLASS, x, y + 0.96, side * 2.05, 0.51, 0.74, 0.04, box, true);
+          if (o.units[i * 5 + j].quality > 1)
+            add(g, 0xb65439, x, y + 1.51, side * 2.12, 0.74, 0.09, 0.28);
+        }
+      }
+      for (const z of [-1, 0, 1])
+        add(g, GLASS, side * 2.16, y + 1, z, 0.05, 0.93, 0.66, box, true);
+    }
+    if (i) {
+      add(g, 0x2f645d, 0, y + 0.58, 2.22, 4.3, 0.08, 0.06);
+      for (let j = -5; j <= 5; j++)
+        add(g, DARK, j * 0.41, y + 0.34, 2.22, 0.04, 0.52, 0.04);
+    }
+  }
+  add(g, 0x39716b, 0, top, 0, 4.63, 0.24, 4.4);
+  add(g, TRIM, -1, top + 0.46, -0.9, 1.2, 0.75, 1.3);
+  add(g, 0x496879, 1.1, top + 0.5, -0.9, 0.9, 0.8, 0.9, pole);
+}
 function flat(g, o) {
+  if (o.roomsPerFloor === 5) return apartment(g, o);
   const wall = [0xd98f73, 0xe9c9a1, 0xa9bfa8][o.style % 3],
     q = o.units[0].quality,
     H = 1.7,
@@ -233,7 +266,17 @@ export function model(o) {
         ).rotation.z = 0.785;
     }
 
-    ribbon(g, o, 2.2, 0x4d535b, 0, 0.1);
+    const road = surfaces[o.surface || "asphalt"];
+    ribbon(g, o, 2.2, road.color, 0, 0.1);
+    if (o.surface === "sand" || o.surface === "gravel") {
+      const sand = o.surface === "sand";
+      for (const side of [-1, 1]) {
+        ribbon(g, o, 0.52, sand ? 0xebc784 : 0xbcb5a8, side * 1.36, 0.12);
+        for (const tire of [0.24, 0.79])
+          ribbon(g, o, 0.13, sand ? 0xb7844b : 0x756f68, side * tire, 0.13);
+      }
+      return g;
+    }
     for (const e of [-1.38, 1.38]) ribbon(g, o, 0.56, 0xd6cfc0, e, 0.16);
     const c = Math.cos(o.a),
       s = Math.sin(o.a);
@@ -339,6 +382,15 @@ export function model(o) {
         ball,
       );
     }
+  }
+  if (t === "security") {
+    add(b, 0x235f60, 0, 0.95, 0, 1.85, 1.95, 1.65);
+    add(b, TRIM, 0, 2, 0, 2.25, 0.16, 2.05);
+    add(b, GLASS, 0, 1.32, 0, 1.89, 0.8, 1.7, box, true);
+    add(b, 0xf1b040, 0, 0.82, 0, 1.92, 0.13, 1.71);
+    add(b, 0x2a4c52, 0.52, 2.33, 0, 0.1, 0.72, 0.1, pole);
+    add(b, TRIM, 0.52, 2.7, 0.1, 0.32, 0.24, 0.54).rotation.x = 0.32;
+    add(b, DARK, 0.52, 2.61, 0.38, 0.22, 0.17, 0.06);
   }
   if (t === "lamp") {
     add(b, DARK, 0, 0.1, 0, 0.4, 0.2, 0.4, pole);

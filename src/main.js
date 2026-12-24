@@ -15,9 +15,32 @@ import {
 } from "./life.js";
 import { person } from "./models.js";
 import * as THREE from "three";
-import { ITEMS, price, height, edge, box2, LAKES, WOODS } from "./config.js";
+import {
+  ITEMS,
+  price,
+  label,
+  upkeep,
+  height,
+  edge,
+  box2,
+  LAKES,
+  WOODS,
+} from "./config.js";
 import { model, glowMats, car } from "./models.js";
-import { make, fresh, load, save, demand, tick } from "./sim.js";
+import {
+  apartments,
+  addFloor,
+  occupancy,
+  applications,
+  accrue,
+  setRent,
+  make,
+  fresh,
+  load,
+  save,
+  demand,
+  tick,
+} from "./sim.js";
 const $ = (id) => document.getElementById(id);
 function newTown() {
   const s = fresh();
@@ -349,7 +372,7 @@ function hud() {
     " " +
     event(state);
   $("manage").textContent =
-    "Manage · " + alerts().reduce((a, t) => a + parseInt(t), 0);
+    "Town · " + homes(state).filter(({ u }) => u.occupied).length + " leased";
   $("money").textContent = "₹" + state.money.toLocaleString("en-IN");
   $("date").textContent =
     `Month ${Math.ceil(state.day / 30)}, day ${((state.day - 1) % 30) + 1}`;
@@ -455,38 +478,51 @@ function focus(o) {
   target.set(o.x, 0, o.z);
   refresh();
 }
-function overview(up = false) {
+function overview(tab = "Homes") {
   close();
-  screen = () => overview(up);
-  const actions = state.objects
-    .filter((o) => !o.fixed)
-    .map((o, i) => [
-      `${ITEMS[o.type].name} #${i + 1} · ${o.units ? o.floors + " floors" : up ? "Lv " + o.level : Math.round(o.cond) + "%"}`,
-      () => focus(o),
-    ]);
-  if (!up)
-    for (const p of people(state))
-      actions.push([p.name + " · " + doing(p), () => profile(p)]);
-  panel(
-    up
-      ? "<b>Upgrades</b> · Choose a property"
-      : "<b>Manage</b> · " + alerts().join(" · "),
-    [...actions, ["Close", close]],
+  const assets = state.objects.filter(
+    (o) => !o.fixed && (tab === "Homes" ? o.units : !o.units),
   );
-}
-function alerts() {
-  const h = homes(state);
-  return [
-    h.filter(({ u }) => !u.occupied).length + " vacant",
-    state.objects.filter((o) => facility(o).condition < 60).length + " repairs",
-    h.filter(
-      ({ u }) =>
-        u.occupied &&
-        (!u.parking || state.vehicles?.[u.family[0].id]?.status === "Blocked"),
-    ).length + " need parking",
-    h.filter(({ u, o }) => u.occupied && demand(state, o, u).score < 60)
-      .length + " complaints",
-  ];
+  const actions =
+    tab === "People"
+      ? people(state).map((p) => [
+          p.name + " · " + p.activity,
+          () => profile(p),
+        ])
+      : assets.map((o, i) => [
+          label(o) +
+            " " +
+            (i + 1) +
+            " · " +
+            (o.units
+              ? occupancy(o).filled + "/" + o.units.length + " leased"
+              : Math.round(o.cond) + "%"),
+          () => focus(o),
+        ]);
+  const rent = homes(state).reduce(
+      (a, { u }) => a + (u.occupied ? u.rent : 0),
+      0,
+    ),
+    cost = state.objects.reduce((a, o) => a + upkeep(o), 0);
+  panel(
+    "<b>Town</b><strong>₹" +
+      rent +
+      " rent / mo</strong><div>Upkeep ₹" +
+      cost +
+      " · Earned ₹" +
+      Math.round(state.rentEarned || 0) +
+      "</div>",
+    [
+      ...["Homes", "Places", "People"].map((t) => [
+        t,
+        () => overview(t),
+        tab === t,
+      ]),
+      ["Land", landShop],
+      ["Close", close],
+      ...actions,
+    ],
+  );
 }
 function doing(p) {
   const b = state.objects.find((o) => o.id === p.dest);
@@ -543,6 +579,186 @@ function changed() {
   hud();
   refresh();
 }
+function rentForm(o, u, apply) {
+  const d = demand(state, o, u);
+  panel(
+    '<b>Monthly rent</b><strong id="amount">₹' +
+      u.rent +
+      '</strong><input aria-label="Monthly rent" id="rent" type="range" min="100" max="5000" step="50" value="' +
+      u.rent +
+      '"><div>Local rent ₹' +
+      d.fair +
+      '<span id="interest"></span></div>',
+    [
+      ["Set rent", () => apply(Number($("rent").value))],
+      ["Cancel", refresh],
+    ],
+  );
+  const control = $("rent");
+  control.oninput = () => {
+    const rent = Number(control.value);
+    $("amount").textContent = "₹" + rent;
+    $("interest").innerHTML = gauge(demand(state, o, { ...u, rent }).chance);
+  };
+  control.oninput();
+}
+function gauge(chance) {
+  const rate =
+    chance < 0.01
+      ? "Rare"
+      : chance < 0.09
+        ? "Low"
+        : chance < 0.25
+          ? "Steady"
+          : chance < 0.55
+            ? "High"
+            : "Very high";
+  return (
+    '<meter min="0" max="1" value="' +
+    Math.sqrt(chance) +
+    '"></meter> ' +
+    rate +
+    " demand"
+  );
+}
+function roomTitle(o, i) {
+  const n = o.roomsPerFloor || 1;
+  return n === 1
+    ? "Floor " + (i + 1)
+    : "Floor " + (Math.floor(i / n) + 1) + " · Room " + ((i % n) + 1);
+}
+function homePanel(o) {
+  floor = Math.min(floor, o.units.length - 1);
+  const u = o.units[floor],
+    d = demand(state, o, u),
+    { filled, total, income } = occupancy(o);
+  const options = o.units
+    .map(
+      (unit, i) =>
+        '<option value="' +
+        i +
+        '" ' +
+        (floor === i ? "selected" : "") +
+        ">" +
+        roomTitle(o, i) +
+        " · " +
+        (unit.occupied ? "Leased" : unit.expected ? "Arriving" : "Vacant") +
+        "</option>",
+    )
+    .join("");
+  const status = u.occupied
+    ? '<meter max="100" value="' + d.score + '"></meter> ' + d.score + "% happy"
+    : gauge(d.chance);
+  const html = `<b>${label(o)}</b><strong>₹${income}/mo</strong>
+ <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} floors</div>
+ <select id="room" aria-label="Choose rental">${options}</select>
+ <div>₹${u.rent}/mo · ${status}</div>
+ <small>${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>`;
+  panel(html, [
+    [
+      "Rent",
+      () =>
+        rentForm(o, u, (rent) => {
+          setRent(u, rent);
+          save(state);
+          hud();
+          refresh();
+        }),
+    ],
+    ["Improve", () => improve(o, u)],
+    ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
+    ["More", () => propertyMenu(o)],
+    ["Close", close],
+  ]);
+  $("room").onchange = (e) => {
+    floor = Number(e.target.value);
+    refresh();
+  };
+}
+function improve(o, u) {
+  const cost = o.roomsPerFloor === 5 ? 12000 : 6000,
+    repair = Math.ceil((100 - u.cond) * 8);
+  const pay = (n, fn) => () => {
+    if (spend(n)) {
+      fn();
+      changed();
+    }
+  };
+  panel(
+    "<b data-submenu>" +
+      roomTitle(o, floor) +
+      "</b> · Level " +
+      u.quality +
+      "<div>Building upkeep ₹" +
+      upkeep(o) +
+      "/mo</div>",
+    [
+      ["Repair ₹" + repair, pay(repair, () => (u.cond = 100)), !repair],
+      ["Upgrade room ₹3000", pay(3000, () => u.quality++), u.quality >= 3],
+      [
+        "Add floor · " + (o.roomsPerFloor || 1) + " more · ₹" + cost,
+        pay(cost, () => {
+          floor = o.units.length;
+          addFloor(o, u.rent);
+        }),
+        o.floors >= 12,
+      ],
+      ["Back", refresh],
+    ],
+  );
+}
+function propertyMenu(o) {
+  panel("<b data-submenu>" + label(o) + "</b>", [
+    ...(o.units?.length > 1
+      ? [
+          [
+            "Set all vacant rents",
+            () =>
+              rentForm(o, o.units[floor], (rent) => {
+                o.units
+                  .filter((u) => !u.occupied)
+                  .forEach((u) => setRent(u, rent));
+                save(state);
+                refresh();
+              }),
+          ],
+        ]
+      : []),
+    [
+      "Move",
+      () => {
+        sel = null;
+        build = {
+          original: o,
+          type: o.type,
+          a: o.a,
+          len: o.len,
+          surface: o.surface,
+          roomsPerFloor: o.roomsPerFloor,
+        };
+        mark.visible = false;
+        bar();
+        refresh();
+      },
+    ],
+    [
+      "Remove",
+      () =>
+        panel("<b data-submenu>Remove</b> " + label(o) + " without refund?", [
+          [
+            "Confirm",
+            () => {
+              state.objects.splice(state.objects.indexOf(o), 1);
+              close();
+              changed();
+            },
+          ],
+          ["Cancel", refresh],
+        ]),
+    ],
+    ["Back", refresh],
+  ]);
+}
 function refresh() {
   if (build) {
     const it = ITEMS[build.type],
@@ -553,7 +769,7 @@ function refresh() {
           ? build.from
             ? "Tap where it ends."
             : "Tap where it starts."
-          : `Tap land to ${move ? "move" : "place"} ${it.name} ${move ? "" : "₹" + it.cost}`,
+          : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + price(build)}`,
         [["Done", close]],
       );
     const ok = fits(build),
@@ -564,7 +780,7 @@ function refresh() {
     const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${it.name} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : "Good spot"}`,
+      `${label(build)} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : "Good spot"}`,
       [
         [
           move ? "Move here" : "Build",
@@ -583,12 +799,12 @@ function refresh() {
             }
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
+            if (build.surface) o.surface = build.surface;
+            if (build.roomsPerFloor === 5) apartments(o, build.rent);
             if (o.units) {
+              o.units[0].rent = build.rent;
               o.style = build.style || 0;
-              if (state.community) {
-                o.units[0].expected = true;
-                note("A family is approaching the entrance gate");
-              }
+              note("Listed · ₹" + build.rent + " per room");
             }
             o.newUntil = state.day * 24 + Math.floor(state.clock) + 6;
             state.objects.push(o);
@@ -600,6 +816,22 @@ function refresh() {
           !ok,
         ],
         ...(!move && build.type === "flat"
+          ? [
+              [
+                "Rent ₹" + build.rent,
+                () =>
+                  rentForm(
+                    build,
+                    { rent: build.rent, cond: 100, quality: 1 },
+                    (rent) => {
+                      build.rent = rent;
+                      refresh();
+                    },
+                  ),
+              ],
+            ]
+          : []),
+        ...(!move && build.type === "flat" && !build.roomsPerFloor
           ? [
               [
                 build.style ? "Bay house" : "Classic house",
@@ -630,7 +862,7 @@ function refresh() {
   const o = sel,
     it = ITEMS[o.type],
     f = facility(o);
-  let html = `<b>${it.name}</b> · ₹${o.fixed ? 0 : Math.round(it.upkeep * (o.len ? o.len / 2 : 1))}/month`;
+  let html = `<b>${label(o)}</b> · ₹${upkeep(o)}/mo`;
   const actions = [];
   const pay = (cost, fn) => () => {
     if (spend(cost)) {
@@ -638,54 +870,11 @@ function refresh() {
       changed();
     }
   };
-  if (o.units) {
-    floor = Math.min(floor, o.floors - 1);
-    const u = o.units[floor],
-      d = demand(state, o, u);
-    html += `<p>Floor ${floor + 1} · ${u.occupied ? "Rented" : u.expected ? "Family on the way" : "Vacant"} · ${24 + 6 * u.quality} m² · ${["", "Bath", "Bath, kitchen", "Bath, kitchen, AC"][u.quality]}<br>Rent ₹${u.rent} · Income ₹${u.occupied ? u.rent : 0}/month · ${u.occupied ? "Satisfaction" : "Demand"} ${d.score}% · Condition ${Math.round(u.cond)}%<br>${d.why.join(" · ")}</p>`;
-    o.units.forEach((_, i) =>
-      actions.push([
-        i === floor ? "✓ Floor " + (i + 1) : "Floor " + (i + 1),
-        () => {
-          floor = i;
-          refresh();
-        },
-      ]),
-    );
-    for (const p of u.family || [])
-      actions.push([p.name + " · " + doing(p), () => profile(p)]);
-    for (const n of [-50, 50])
-      actions.push([
-        n < 0 ? "Rent −50" : "Rent +50",
-        () => {
-          u.rent = Math.max(100, u.rent + n);
-          save(state);
-          refresh();
-        },
-      ]);
-    const repair = Math.ceil((100 - u.cond) * 8);
-    actions.push(
-      ["Repair ₹" + repair, pay(repair, () => (u.cond = 100)), !repair],
-      ["Upgrade ₹3000", pay(3000, () => u.quality++), u.quality >= 3],
-      [
-        "Add floor ₹6000",
-        pay(6000, () => {
-          floor = o.floors++;
-          o.units.push({
-            rent: 900,
-            quality: 1,
-            cond: 100,
-            occupied: false,
-            expected: !!state.community,
-          });
-        }),
-        o.floors >= 4,
-      ],
-    );
-  } else if (!o.fixed) {
+  if (o.units) return homePanel(o);
+  if (!o.fixed) {
     const repair = Math.ceil(((100 - o.cond) * price(o)) / 300),
       cost = Math.ceil(price(o) * 0.5);
-    html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition · Higher levels slow wear`;
+    html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (f.capacity) html += " · Capacity " + f.capacity;
     if (o.cars) {
       const statuses = o.cars.map((id) => state.vehicles[id]?.status);
@@ -713,34 +902,7 @@ function refresh() {
       ["Upgrade ₹" + cost, pay(cost, () => o.level++), o.level >= 3],
     );
   }
-  if (!o.fixed)
-    actions.push(
-      [
-        "Move",
-        () => {
-          sel = null;
-          build = { original: o, type: o.type, a: o.a, len: o.len };
-          mark.visible = false;
-          bar();
-          refresh();
-        },
-      ],
-      [
-        "Remove",
-        () =>
-          panel("Remove " + it.name + " without refund?", [
-            [
-              "Confirm",
-              () => {
-                state.objects.splice(state.objects.indexOf(o), 1);
-                close();
-                changed();
-              },
-            ],
-            ["Cancel", refresh],
-          ]),
-      ],
-    );
+  if (!o.fixed) actions.push(["More", () => propertyMenu(o)]);
   const visitors = residents.filter(
     (p) => p.dest === o.id && !["Home", "Sheltering"].includes(p.activity),
   );
@@ -761,31 +923,49 @@ function refresh() {
   actions.push(["Close", close]);
   panel(html, actions);
 }
+const groups = [
+  ["Homes", "⌂", [["flat"], ["flat", { roomsPerFloor: 5 }]]],
+  [
+    "Roads",
+    "⇄",
+    [
+      ["road", { surface: "asphalt" }],
+      ["road", { surface: "sand" }],
+      ["road", { surface: "gravel" }],
+      ["path"],
+      ["parking"],
+    ],
+  ],
+  ["Services", "◆", [["store"], ["security"], ["lamp"]]],
+  ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ["fence"]]],
+];
 function bar() {
-  $("bar").innerHTML = "";
-  for (const [type, i] of Object.entries(ITEMS)) {
+  $("bar").replaceChildren();
+  for (const [name, icon, items] of groups) {
     const b = document.createElement("button");
-    b.textContent =
-      {
-        flat: "⌂",
-        road: "═",
-        path: "┄",
-        parking: "Ⓟ",
-        park: "⚘",
-        store: "▤",
-        lamp: "☀",
-        tree: "♣",
-        bench: "▥",
-        fence: "╫",
-      }[type] +
-      " " +
-      i.name;
-    b.className = build?.type === type ? "on" : "";
+    b.innerHTML = "<span>" + icon + "</span>" + name;
+    b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
-      build = { type, a: 0 };
-      bar();
-      refresh();
+      const options = items.map(([type, props]) => {
+        const spec = { type, ...props };
+        return [
+          label(spec) +
+            " · ₹" +
+            price(spec) +
+            (ITEMS[type].line
+              ? "/2 m"
+              : props?.roomsPerFloor
+                ? " · 10 rooms"
+                : ""),
+          () => {
+            build = { ...spec, group: name, a: 0, rent: 900 };
+            bar();
+            refresh();
+          },
+        ];
+      });
+      panel("<b>" + name + "</b>", [...options, ["Close", close]]);
     };
     $("bar").append(b);
   }
@@ -1040,9 +1220,9 @@ function outline() {
   boundary.computeLineDistances();
 }
 $("manage").onclick = () => overview();
-$("upgrade").onclick = () => overview(true);
+
 $("status").onclick = () => overview();
-$("expand").onclick = () => {
+function landShop() {
   close();
   panel(
     "Owned radius · " +
@@ -1063,7 +1243,7 @@ $("expand").onclick = () => {
       ["Close", close],
     ],
   );
-};
+}
 function daily() {
   state.clock = 0;
   const msg = tick(state);
@@ -1072,9 +1252,16 @@ function daily() {
   save(state);
 }
 function hour() {
+  applications(state);
   routines(state);
   hud();
-  if (sel) refresh();
+  if (
+    sel &&
+    !$("rent") &&
+    !$("panel").querySelector("[data-submenu]") &&
+    document.activeElement?.id !== "room"
+  )
+    refresh();
   else if (screen) screen();
 }
 addEventListener("keydown", (e) => {
@@ -1097,6 +1284,7 @@ renderer.setAnimationLoop((now) => {
   const h = Math.floor(state.clock);
   if (!state.community || state.objects.some((o) => o.units))
     state.clock += dt * speed * 0.4;
+  if (h !== Math.floor(state.clock)) accrue(state);
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
@@ -1193,7 +1381,13 @@ renderer.setAnimationLoop((now) => {
   }
   if (arrived) {
     resolveVisits(state);
-    if (sel) refresh();
+    if (
+      sel &&
+      !$("rent") &&
+      !$("panel").querySelector("[data-submenu]") &&
+      document.activeElement?.id !== "room"
+    )
+      refresh();
     else if (screen) screen();
   }
   for (const g of world.children) {
@@ -1241,7 +1435,7 @@ draw();
 hud();
 bar();
 if (state.community && !homes(state).length)
-  note("Choose House, then tap the land to welcome your first family.");
+  note("Choose Homes, then tap the land to welcome your first family.");
 for (const [t, fn] of [
   ["+", () => zoom(1.3)],
   ["−", () => zoom(1 / 1.3)],
