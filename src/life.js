@@ -1,4 +1,5 @@
-import { box2, LAKES, WOODS, edge } from "./config.js";
+import { meetingPlaces, rendezvous, conversation } from "./community.js";
+import { ITEMS, box2, LAKES, WOODS, edge } from "./config.js";
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function local(o, x, z) {
   const c = Math.cos(o.a),
@@ -177,8 +178,10 @@ export function route(objects, start, end, pad = 0.12) {
     for (const [dx, dz] of offsets) {
       const key = p.key + dx * 1024 + dz * 2;
       if (best.get(key) <= p.g + 0.5) continue;
-      const onLane = lanes.some((o) =>
-        contains(o, { x: p.x + dx, z: p.z + dz }, pad > 0.5 ? -0.7 : 0),
+      const next = { x: p.x + dx, z: p.z + dz };
+      const onLane = lanes.some(
+        (o) =>
+          contains(o, next) && (o.type === "path" || !contains(o, next, -0.58)),
       );
       const g = p.g + (onLane ? 0.5 : pad > 0.5 ? 1.8 : 0.68);
       if (best.get(key) <= g) continue;
@@ -199,64 +202,391 @@ export const event = (s) =>
       : s.day % 3 === 0
         ? "Party"
         : "";
+// Stable preferences and changing daily choices survive save/load and UI refreshes.
+function variety(...keys) {
+  let n = 2166136261;
+  for (const ch of keys.join(":"))
+    n = Math.imul(n ^ ch.charCodeAt(0), 16777619);
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
+  return ((n ^ (n >>> 15)) >>> 0) / 4294967296;
+}
+const hobbies = {
+  Gardener: ["tree", "fence"],
+  Reader: ["bench", "lamp"],
+  Runner: ["road", "path"],
+  Host: ["flat", "store"],
+  Explorer: ["park", "parking"],
+};
+function choices(s, p, home, u, open, crowd) {
+  const hour = Math.floor(s.clock),
+    stamp = s.day * 24 + hour;
+  p.interest ??= Object.keys(hobbies)[Math.floor(variety(home.id, p.id) * 5)];
+  p.history ??= [];
+  p.home = home.id;
+  const rest = {
+    b: home,
+    action: s.weather === "Rain" ? "Sheltering" : "Home",
+    score: 0,
+    why: "Time at home",
+  };
+  const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
+  if (
+    s.weather === "Rain" ||
+    hour < wake ||
+    hour >= 22 ||
+    (hour === 13 && (p.shopped === s.day || p.plan === "Shopping"))
+  )
+    return [rest];
+  const shopping =
+    hour >= 9 && hour < 13 && (p.shopped !== s.day || p.service === hour);
+  const festival = hour >= 15 && hour < 20 && event(s);
+  const plans = [];
+  for (const b of open) {
+    const t = b.type,
+      own = b === home;
+    const seen = p.history.find((h) => h.id === b.id);
+    const seed = variety(p.id, b.id, stamp);
+    const near = (type) =>
+      open.some((v) => v.type === type && distance(v, b) < 4);
+    const load = (crowd.get(b.id) || 0) - (p.dest === b.id ? 1 : 0);
+    const likes = hobbies[p.interest].includes(t);
+    let score =
+      seed * 7 +
+      (!b.visits && !b.fixed ? 3 : 0) +
+      (likes ? 5 : 0) +
+      (b.level - 1) * 0.6;
+    let why = likes
+      ? p.interest + "’s favourite"
+      : !seen
+        ? "Exploring a new place"
+        : "A change of scenery";
+    let action, point, finish;
+    if (t === "store") {
+      if (
+        !shopping ||
+        (hour < 9 + Math.floor(variety(p.id, s.day, "shop") * 3) && s.day !== 1)
+      )
+        continue;
+      score += 60;
+      action = "Shopping";
+      why = "Picking up groceries";
+    } else if (t === "flat") {
+      if (own) {
+        action =
+          hour < 10
+            ? "Sweeping the steps"
+            : hour >= 18
+              ? "Taking tea on the porch"
+              : "Watering porch plants";
+        score += hour < 9 || hour >= 19 ? 4 : -2;
+        point = local(b, -0.8 + (p.id % 2 ? 0.5 : -0.5), 2.85);
+      } else {
+        const hosts = b.units
+          .flatMap((unit) => unit.family || [])
+          .filter((q) => q.dest === b.id && !q.path?.length);
+        if (!hosts.length || hour < 13 || hour > 20) continue;
+        const friend = hosts.sort(
+          (a, c) => (p.relations[c.id] || 0) - (p.relations[a.id] || 0),
+        )[0];
+        action = "Visiting " + friend.name;
+        why =
+          p.relations[friend.id] > 0
+            ? "Catching up with a friend"
+            : "Meeting a neighbour";
+        score +=
+          (p.snack === s.day ? 7 : 0) +
+          (p.trait === "Social" ? 6 : 1) +
+          Math.min(5, (p.relations[friend.id] || 0) / 4);
+        point = local(b, 1, 2.95);
+      }
+    } else if (t === "parking") {
+      if (
+        u.parking !== b.id ||
+        u.family[0] !== p ||
+        s.vehicles?.[p.id]?.status !== "Parked"
+      )
+        continue;
+      const slot = facility(b).points[b.cars.indexOf(p.id)];
+      if (!slot) continue;
+      const side = variety(p.id, b.id) > 0.5 ? 1 : -1;
+      point = {
+        x: slot.x + Math.sin(b.a) * 2.1 * side,
+        z: slot.z + Math.cos(b.a) * 2.1 * side,
+      };
+      action = "Polishing the car";
+      why = "Looking after the family car";
+    } else if (t === "park") {
+      action =
+        festival ||
+        (p.trait === "Active"
+          ? "Stretching by the fountain"
+          : "Watching the fountain");
+      if (festival) {
+        score += 70;
+        why = "Joining the neighbourhood " + festival.toLowerCase();
+      } else if (hour >= 15 && hour < 19)
+        score += s.day === 1 && hour === 15 ? 24 : 5;
+      if (p.trait === "Social") score += 3 * load;
+      if (
+        hour === 15 &&
+        open.every(
+          (v) => !["bench", "tree", "path", "lamp", "fence"].includes(v.type),
+        )
+      )
+        score += 20;
+    } else if (t === "bench") {
+      action =
+        hour >= 18 && near("lamp")
+          ? "Reading under a lamp"
+          : hour < 18 && near("tree")
+            ? "Reading in the shade"
+            : "Sitting";
+      if (action !== "Sitting") {
+        score += 5;
+        why = "Found a comfortable reading spot";
+      }
+      if (p.trait === "Quiet") score += 3;
+    } else if (t === "lamp") {
+      if (hour < 18 && hour > 6) continue;
+      action = near("bench") ? "Waiting for a friend" : "Reading under a lamp";
+      score += 9;
+      why = "The street light is on";
+    } else if (t === "tree") {
+      action =
+        hour < 10
+          ? "Watering the tree"
+          : hour < 16
+            ? "Cooling off in the shade"
+            : "Watching birds";
+      score += hour >= 11 && hour < 16 ? 5 : 1;
+      if (s.weather === "Clear" && hour >= 11 && hour < 16)
+        why = "Escaping the midday sun";
+    } else if (t === "fence") {
+      action = b.cond < 99 ? "Mending the fence" : "Painting the fence";
+      score += b.cond < 90 ? 6 : 0;
+      point = local(b, (seed - 0.5) * 2, 0.65);
+    } else if (b.len) {
+      const along = (p.x - b.x) * Math.cos(b.a) - (p.z - b.z) * Math.sin(b.a);
+      const side =
+        (p.x - b.x) * Math.sin(b.a) + (p.z - b.z) * Math.cos(b.a) > 0 ? 1 : -1;
+      const offset = t === "road" ? side * 1.38 : 0;
+      const span = Math.min(8, b.len * 0.8),
+        center = Math.max(
+          -b.len / 2 + span / 2,
+          Math.min(b.len / 2 - span / 2, along),
+        );
+      const delta = (span / 2) * (seed > 0.5 ? 1 : -1);
+      point = local(b, center - delta, offset);
+      finish = local(b, center + delta, offset);
+      action =
+        p.trait === "Active" || likes
+          ? "Jogging"
+          : t === "road"
+            ? "Walking the sidewalk"
+            : "Strolling";
+      if (p.trait === "Active") score += 4;
+      if (b.fixed) score -= 4;
+    } else continue;
+    const cap = b.len ? 5 : Math.max(1, facility(b).capacity);
+    if (load >= cap && t !== "store" && !own) continue;
+    if (hour >= 19 && t !== "lamp" && !own && !festival && !near("lamp"))
+      score -= 6;
+    if (seen && !festival && t !== "store")
+      score -= Math.max(0, 11 - (stamp - seen.stamp) * 1.5);
+    if (b.newUntil >= stamp && !seen) {
+      score += 15;
+      why = "Curious about the new " + ITEMS[t].name.toLowerCase();
+    }
+    if (p.trait === "Quiet") score -= load * 2;
+    score -= distance(point || b, p) * 0.27;
+    plans.push({ b, action, point, finish, why, score });
+  }
+  return [
+    ...plans
+      .sort((a, b) => b.score - a.score)
+      .filter((x) => x.score > 0)
+      .slice(0, 5),
+    rest,
+  ];
+}
+function recordVisit(s, p, b, stamp) {
+  if (p.visitStart === p.start && p.visitId === b.id) return;
+  if (["Home", "Sheltering", "Queuing"].includes(p.activity)) return;
+  p.visitStart = p.start;
+  p.visitId = b.id;
+  p.history.unshift({ stamp, id: b.id, action: p.plan });
+  p.history.length = Math.min(6, p.history.length);
+  b.visits = (b.visits || 0) + 1;
+  b.lastVisit = { name: p.name, action: p.plan, day: s.day };
+  if (
+    ["tree", "fence"].includes(b.type) &&
+    /Watering|Mending|Painting/.test(p.activity)
+  )
+    b.cond = Math.min(100, b.cond + 2);
+  if (p.interest && hobbies[p.interest].includes(b.type))
+    p.mood = Math.min(20, p.mood + 1);
+}
 export function routines(s) {
   const hour = Math.floor(s.clock),
+    stamp = s.day * 24 + hour,
     residents = people(s);
-  const trips = new Map();
-  const open = s.objects.filter((o) => o.cond > 0);
+  const trips = new Map(),
+    open = s.objects.filter((o) => o.cond > 0),
+    crowd = new Map();
+  for (const p of residents) crowd.set(p.dest, (crowd.get(p.dest) || 0) + 1);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
-      const shopping =
-          hour >= 9 && hour < 13 && (p.shopped !== s.day || p.service === hour),
-        outing = hour >= 15 && hour < 20;
-      let types =
-        s.weather === "Rain"
-          ? []
-          : shopping
-            ? ["store"]
-            : outing && event(s)
-              ? ["park"]
-              : outing || (hour >= 6 && hour < 9 && p.trait === "Active")
-                ? p.trait === "Quiet"
-                  ? ["bench", "park"]
-                  : ["park", "bench"]
-                : [];
-      const dest =
-        types
-          .map(
-            (t) =>
-              open
-                .filter((b) => b.type === t)
-                .sort((a, b) => distance(a, p) - distance(b, p))[0],
-          )
-          .find(Boolean) || o;
-      if (p.dest === dest.id) continue;
-      const previous = s.objects.find((b) => b.id === p.dest);
-      if (previous && contains(previous, p))
-        Object.assign(p, facility(previous).entrance);
-      const key = [p.x, p.z, dest.id].join("/");
-      if (!trips.has(key))
-        trips.set(key, route(s.objects, p, facility(dest).entrance));
-      const path = trips.get(key)?.slice() ?? null;
-      delete p.partner;
-      delete p.seat;
-      Object.assign(p, {
-        dest: dest.id,
-        path,
-        activity: path ? "Walking" : "Blocked",
-        start: s.day * 24 + hour,
-      });
+      if (p.movingIn && p.path?.length) continue;
+      if (p.movingIn) {
+        delete p.movingIn;
+        p.until = stamp;
+        p.chosen = stamp;
+      }
+      if (
+        p.meeting >= stamp &&
+        s.weather !== "Rain" &&
+        (meetingPlaces.some((v) => v.id === p.dest) ||
+          open.some((v) => v.id === p.dest))
+      )
+        continue;
+      delete p.meeting;
+      const previous = open.find((b) => b.id === p.dest);
+      const urgent =
+        p.weather !== s.weather ||
+        (p.plan === "Polishing the car" &&
+          s.vehicles?.[p.id]?.status !== "Parked") ||
+        s.weather === "Rain" ||
+        hour >= 22 ||
+        (previous?.type === "store" && hour >= 13) ||
+        hour === 9 ||
+        (hour === 15 && event(s)) ||
+        (hour === 13 && p.shopped === s.day);
+      if (
+        previous &&
+        p.plan &&
+        p.path &&
+        !urgent &&
+        (p.path.length || p.until >= stamp)
+      )
+        continue;
+      if (
+        previous &&
+        p.plan &&
+        p.chosen === stamp &&
+        p.path &&
+        p.weather === s.weather
+      )
+        continue;
+      const start =
+        previous && !previous.len && contains(previous, p)
+          ? facility(previous).entrance
+          : p;
+      for (const plan of choices(s, p, o, u, open, crowd)) {
+        const { b, action, point, finish, why } = plan;
+        const targets = [point || facility(b).entrance];
+        if (["tree", "lamp", "fence", "parking"].includes(b.type)) {
+          const first = targets[0];
+          const depth =
+            (first.x - b.x) * Math.sin(b.a) + (first.z - b.z) * Math.cos(b.a);
+          targets.push({
+            x: first.x - 2 * depth * Math.sin(b.a),
+            z: first.z - 2 * depth * Math.cos(b.a),
+          });
+          if (b.type === "tree" || b.type === "lamp") {
+            const r = box2(b).w / 2 + 0.4;
+            targets.push(local(b, r, 0), local(b, -r, 0));
+          }
+        }
+
+        const same = p.dest === b.id && p.plan === action && p.path;
+        let path = same ? p.path : null;
+        for (const end of targets) {
+          if (path) break;
+          const key = [start.x, start.z, end.x, end.z].join("/");
+          if (!trips.has(key)) trips.set(key, route(s.objects, start, end));
+          path = trips.get(key)?.slice();
+        }
+        if (!path && action !== "Home" && action !== "Sheltering") continue;
+        if (!same && finish) path.unshift(finish);
+        crowd.set(p.dest, (crowd.get(p.dest) || 1) - 1);
+        crowd.set(b.id, (crowd.get(b.id) || 0) + 1);
+        if (!same) {
+          p.x = start.x;
+          p.z = start.z;
+          delete p.partner;
+          delete p.seat;
+          Object.assign(p, {
+            dest: b.id,
+            path: path || null,
+            activity: path ? (finish ? action : "Walking") : "Blocked",
+            start: stamp,
+          });
+        }
+        Object.assign(p, {
+          plan: action,
+          why,
+          chosen: stamp,
+          weather: s.weather,
+          until:
+            stamp +
+            (b.type === "store"
+              ? 0
+              : 1 + Math.floor(variety(p.id, stamp, "stay") * 2)),
+        });
+        break;
+      }
     }
+  rendezvous(s, residents);
+  resolveVisits(s);
+}
+export function resolveVisits(s) {
+  const hour = Math.floor(s.clock),
+    stamp = s.day * 24 + hour,
+    residents = people(s),
+    open = s.objects.filter((b) => b.cond > 0);
   const groups = new Map();
   for (const p of residents) {
     if (p.path?.length || !p.path) continue;
-    const b = open.find((b) => b.id === p.dest);
+    const b =
+      open.find((b) => b.id === p.dest) ||
+      meetingPlaces.find((v) => v.id === p.dest);
     if (!b) continue;
     const group = groups.get(b) || [];
     groups.set(b, group);
     group.push(p);
   }
   for (const [b, group] of groups) {
+    const meeting = group.filter((p) => p.meeting >= stamp);
+    for (const [i, p] of meeting.entries()) {
+      p.activity = meeting.length > 1 ? "Talking" : "Waiting for a friend";
+      p.seat = true;
+      if (b.type === "bench") Object.assign(p, facility(b).points[i]);
+      if (b.type !== "shore") recordVisit(s, p, b, stamp);
+    }
+    if (meeting.length === 2) {
+      const [a, c] = meeting;
+      a.partner = c.id;
+      c.partner = a.id;
+      if (a.lastSocial !== stamp) {
+        for (const [p, q] of [
+          [a, c],
+          [c, a],
+        ]) {
+          p.lastSocial = stamp;
+          p.relations[q.id] = Math.min(100, (p.relations[q.id] || 0) + 2);
+        }
+      }
+      if (!s.chat || s.day * 24 + s.clock - s.chat.start >= 2.4)
+        s.chat = conversation(s, b.type, a, c);
+    }
+    if (b.type === "shore") continue;
+    if (meeting.length)
+      group.splice(
+        0,
+        group.length,
+        ...group.filter((p) => !meeting.includes(p)),
+      );
+    if (!group.length) continue;
     const { capacity, points } = facility(b);
     group.sort(
       (a, c) =>
@@ -264,31 +594,68 @@ export function routines(s) {
           (a.shopped === s.day && a.service === hour) || a.start - c.start,
     );
     group.forEach((p, i) => {
-      const extra = i >= capacity;
+      if (!["store", "bench", "park"].includes(b.type)) {
+        p.activity = p.plan;
+        if (b.len)
+          p.activity =
+            p.plan === "Jogging"
+              ? "Catching breath"
+              : b.type === "road"
+                ? "Watching traffic"
+                : "Taking in the view";
+        delete p.partner;
+        recordVisit(s, p, b, stamp);
+        return;
+      }
+      const extra = i + meeting.length >= capacity;
       p.activity = extra
         ? "Queuing"
         : {
             flat: s.weather === "Rain" ? "Sheltering" : "Home",
-            bench: "Sitting",
+            bench: p.plan,
             store: "Shopping",
-            park: event(s) || "Walking in park",
+            park: p.plan,
           }[b.type];
       const pos = extra
         ? local(b, 1.4, box2(b).d / 2 + 0.5 + (i - capacity) * 0.55)
-        : points[i];
+        : points[i + meeting.length];
       delete p.partner;
       p.seat = b.type === "bench" && !extra;
       if (b.type !== "flat") Object.assign(p, pos);
+      recordVisit(s, p, b, stamp);
       if (p.activity === "Shopping") {
-        p.start = s.day * 24 + hour + 1;
-        if (p.shopped !== s.day) b.sales = (b.sales || 0) + 8;
+        if (p.shopped !== s.day) {
+          b.sales = (b.sales || 0) + 8;
+          p.snack = s.day;
+        }
         p.shopped = s.day;
         p.service = hour;
       }
     });
-    if (b.type === "flat" || group.length < 2) continue;
+    if (b.type === "flat") {
+      const host = group.find((p) => p.home === b.id);
+      const guest = group.find((p) => p.home !== b.id);
+      if (host && guest) {
+        host.activity = "Welcoming " + guest.name;
+        if (guest.snack === s.day || guest.shared === stamp) {
+          host.activity = guest.activity = "Sharing food";
+          guest.shared = stamp;
+          delete guest.snack;
+        }
+        for (const [p, q] of [
+          [host, guest],
+          [guest, host],
+        ]) {
+          p.partner = q.id;
+          if (p.lastSocial !== stamp)
+            p.relations[q.id] = Math.min(100, (p.relations[q.id] || 0) + 3);
+          p.lastSocial = stamp;
+        }
+      }
+      continue;
+    }
+    if (!["park", "bench"].includes(b.type) || group.length < 2) continue;
     const visitors = group.slice(0, capacity);
-    const stamp = s.day * 24 + hour;
     const offset = stamp % visitors.length;
     visitors.push(...visitors.splice(0, offset));
     for (let i = 0; i + 1 < visitors.length; i += 2) {
@@ -296,14 +663,20 @@ export function routines(s) {
         c = visitors[i + 1];
       const bond = a.relations[c.id] || 0;
       const action =
-        b.type === "park" && event(s)
+        b.type === "park" && hour >= 15 && hour < 20 && event(s)
           ? event(s)
           : [
               "Talking",
               "Sharing food",
-              bond > 25 ? "Sharing food" : "Arguing",
+              bond > 25 && variety(stamp, "calm") > 0.3
+                ? "Sharing food"
+                : "Arguing",
               bond < -15 ? "Arguing" : "Talking",
-            ][(hour + s.day + Math.min(a.id, c.id)) % 4];
+            ][
+              Math.floor(
+                variety(stamp, Math.min(a.id, c.id), Math.max(a.id, c.id)) * 4,
+              )
+            ];
       for (const [p, q] of [
         [a, c],
         [c, a],
@@ -326,9 +699,14 @@ export function routines(s) {
           );
           p.mood = Math.max(-50, Math.min(20, p.mood + delta));
         }
-        if (b.type !== "store" && !(b.type === "park" && event(s)))
+        if (!(b.type === "park" && hour >= 15 && hour < 20 && event(s)))
           p.activity = action;
       }
+      if (
+        action === "Talking" &&
+        (!s.chat || s.day * 24 + s.clock - s.chat.start >= 2.4)
+      )
+        s.chat = conversation(s, b.type, a, c);
       if (action === "Arguing" && b.type === "park") {
         for (const p of visitors.slice(i + 2)) {
           p.activity = "Watching";

@@ -42,18 +42,14 @@ export const make = (type, x, z, a = 0, len) => ({
   }),
 });
 export function fresh() {
-  const home = make("flat", 0, -3);
-  home.units[0].occupied = true;
   return normalize({
     v: 4,
-    money: 20000,
+    money: 48000,
     day: 1,
-    clock: 15,
-    objects: [
-      home,
-      make("park", -7, -4),
-      { ...make("road", 33, 2.5, 0, 84), fixed: true },
-    ],
+    clock: 14,
+    radius: 46,
+    community: true,
+    objects: [{ ...make("road", 33, 2.5, 0, 84), fixed: true, gate: true }],
   });
 }
 export function load() {
@@ -185,11 +181,13 @@ export function tick(s) {
       const d = demand(s, f, u).score;
       if (
         !u.occupied &&
+        !u.expected &&
         !demand(s, f, u).why.includes("No road link to town") &&
         Math.random() < d / 150
       ) {
-        u.occupied = true;
-        s.notice = "A new household moved in";
+        if (s.community) u.expected = true;
+        else u.occupied = true;
+        s.notice = "A new family is on the way";
       } else if (
         u.occupied &&
         (d < 40 || u.family?.some((p) => p.mood <= -35)) &&

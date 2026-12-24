@@ -197,6 +197,42 @@ export function model(o) {
   g.position.set(o.x, 0, o.z);
   g.rotation.y = o.a;
   if (t === "road") {
+    if (o.gate) {
+      const gate = sub(g, 6 - o.x, height(6, o.z), 0, Math.PI / 2);
+      for (const side of [-1, 1]) {
+        add(gate, 0xb25e43, side * 1.52, 1.38, 0, 0.32, 3.25, 0.48);
+        add(gate, TRIM, side * 1.52, 2.65, 0, 0.42, 0.22, 0.61);
+        add(
+          gate,
+          0xffcd67,
+          side * 1.52,
+          2.16,
+          0.3,
+          0.24,
+          0.38,
+          0.19,
+          box,
+          true,
+        );
+        add(gate, DARK, side * 1.52, 0.38, 0, 0.42, 0.66, 0.52);
+      }
+      add(gate, 0x285853, 0, 3, 0, 3.82, 0.65, 0.54);
+      add(gate, 0xd56d44, 0, 3.42, 0, 4.15, 0.19, 0.85);
+      for (let i = -1; i <= 1; i++)
+        add(
+          gate,
+          0xffcb6c,
+          i * 0.46,
+          3,
+          0.29,
+          0.22,
+          0.22,
+          0.04,
+          box,
+          true,
+        ).rotation.z = 0.785;
+    }
+
     ribbon(g, o, 2.2, 0x4d535b, 0, 0.1);
     for (const e of [-1.38, 1.38]) ribbon(g, o, 0.56, 0xd6cfc0, e, 0.16);
     const c = Math.cos(o.a),
@@ -437,4 +473,111 @@ export function gesture(m, p, partner, time, moving) {
           (0.5 + 0.5 * Math.sin(time * 2)),
     );
   umbrella.visible = Boolean(moving && p.raining);
+  // A resident only carries the prop needed for the current activity.
+  const props = (m.userData.tools ??= {});
+  const kind = moving
+    ? null
+    : p.activity.startsWith("Reading")
+      ? "book"
+      : p.activity.startsWith("Watering")
+        ? "can"
+        : p.activity.includes("fence")
+          ? "brush"
+          : p.activity === "Sweeping the steps"
+            ? "broom"
+            : p.activity === "Polishing the car"
+              ? "cloth"
+              : p.activity.includes("tea")
+                ? "cup"
+                : p.activity === "Shopping"
+                  ? "bag"
+                  : null;
+  for (const [name, prop] of Object.entries(props))
+    prop.visible = name === kind;
+  if (kind) {
+    if (!props[kind]) {
+      const tool = (props[kind] = sub(m, 0, 0, 0));
+      if (kind === "book") {
+        for (const sign of [-1, 1]) {
+          add(tool, 0x29716c, sign * 0.13, 0, 0, 0.26, 0.035, 0.33).rotation.z =
+            sign * 0.24;
+          add(tool, TRIM, sign * 0.13, 0.024, 0, 0.24, 0.025, 0.29).rotation.z =
+            sign * 0.24;
+        }
+      } else if (kind === "can") {
+        add(tool, 0x399eac, 0, 0, 0, 0.33, 0.27, 0.3, pole);
+        add(tool, 0x399eac, 0, 0.02, 0.22, 0.08, 0.09, 0.32).rotation.x = -0.4;
+        for (let i = 0; i < 3; i++)
+          add(
+            tool,
+            0x86e3ff,
+            i * 0.045 - 0.04,
+            -0.19,
+            0.43,
+            0.026,
+            0.28,
+            0.026,
+          ).rotation.x = -0.28;
+      } else if (kind === "brush" || kind === "broom") {
+        add(tool, WOOD, 0, 0, 0, 0.05, kind === "brush" ? 0.4 : 1, 0.05);
+        add(
+          tool,
+          kind === "brush" ? TRIM : 0xe2b458,
+          0,
+          kind === "brush" ? 0.25 : -0.48,
+          0,
+          0.26,
+          0.17,
+          0.09,
+        );
+      } else if (kind === "cup")
+        add(tool, TRIM, 0, 0, 0, 0.18, 0.2, 0.18, pole);
+      else if (kind === "bag") add(tool, 0xd39b47, 0, 0, 0, 0.33, 0.36, 0.2);
+      else add(tool, 0x7dd4ff, 0, 0, 0, 0.34, 0.29, 0.04);
+    }
+    const tool = props[kind];
+    tool.visible = true;
+    tool.position.set(0.23, 0.62, 0.36);
+    b.rotation.x = -1.35;
+    if (kind === "book") {
+      tool.position.set(0, 0.72, 0.34);
+      tool.rotation.x = 0.65;
+      a.rotation.x = b.rotation.x = -1.42;
+    }
+    if (kind === "can") {
+      tool.rotation.x = 0.42 + 0.16 * beat;
+      m.rotation.x = 0.16;
+    }
+    if (kind === "broom") {
+      tool.position.set(0.21 + 0.24 * beat, 0.57, 0.35);
+      tool.rotation.z = beat * 0.32;
+    }
+    if (kind === "brush" || kind === "cloth") {
+      tool.position.y = 0.61 + beat * 0.2;
+      b.rotation.x += beat * 0.45;
+    }
+    if (kind === "cup") {
+      tool.position.set(0.12, 0.84 + 0.14 * beat, 0.24);
+      b.rotation.x = -1.85 - 0.45 * beat;
+    }
+    if (kind === "bag") {
+      b.rotation.x = -0.26;
+      tool.position.set(0.28, 0.35, 0.16);
+    }
+  }
+  if (!moving && p.activity === "Stretching by the fountain") {
+    a.rotation.z = -2.1 - 0.65 * beat;
+    b.rotation.z = -a.rotation.z;
+  }
+  if (!moving && p.activity === "Watching birds") {
+    m.rotation.x = -0.16;
+    b.rotation.x = -2.38;
+  }
+  if (!moving && p.activity === "Cooling off in the shade") {
+    a.rotation.x = b.rotation.x = -0.8;
+    m.rotation.z = 0.08 * beat;
+  }
+  if (!moving && partner && p.activity.startsWith("Welcoming")) {
+    b.rotation.z = 2.1 + 0.4 * beat;
+  }
 }

@@ -1,3 +1,4 @@
+import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
 import { batch, gesture } from "./models.js";
 import {
@@ -6,6 +7,7 @@ import {
   facility,
   settle,
   routines,
+  resolveVisits,
   walk,
   event,
   blocked,
@@ -464,7 +466,7 @@ function overview(up = false) {
     ]);
   if (!up)
     for (const p of people(state))
-      actions.push([p.name + " · " + p.activity, () => profile(p)]);
+      actions.push([p.name + " · " + doing(p), () => profile(p)]);
   panel(
     up
       ? "<b>Upgrades</b> · Choose a property"
@@ -486,6 +488,13 @@ function alerts() {
       .length + " complaints",
   ];
 }
+function doing(p) {
+  const b = state.objects.find((o) => o.id === p.dest);
+  if (p.movingIn) return "Moving in";
+  if (p.path?.length && b)
+    return "Heading to " + ITEMS[b.type].name.toLowerCase() + " · " + p.plan;
+  return p.activity;
+}
 function profile(p) {
   close();
   screen = () => (people(state).includes(p) ? profile(p) : close());
@@ -494,7 +503,12 @@ function profile(p) {
     .filter((q) => q.id in p.relations)
     .map((q) => q.name + " " + p.relations[q.id]);
   panel(
-    `<b>${p.name}</b> · ${p.trait} · ${p.activity}<p>Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>`,
+    `<b>${p.name}</b> · ${p.trait} · ${p.interest || ""}<p>${doing(p)}<br>${p.why || ""}</p><p>Recent activities · ${
+      p.history
+        ?.slice(0, 3)
+        .map((h) => h.action)
+        .join(" → ") || "Settling in"
+    }</p><p>Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>`,
     [
       [
         "Follow",
@@ -517,7 +531,7 @@ function changed() {
     const b = state.objects.find((o) => o.id === p.dest);
     if (
       !b ||
-      p.path?.length ||
+      (p.path?.length && !p.movingIn && !p.meeting) ||
       p.activity === "Blocked" ||
       (contains(b, p) && b.type === "flat")
     )
@@ -569,7 +583,14 @@ function refresh() {
             }
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
-            if (o.units) o.style = build.style || 0;
+            if (o.units) {
+              o.style = build.style || 0;
+              if (state.community) {
+                o.units[0].expected = true;
+                note("A family is approaching the entrance gate");
+              }
+            }
+            o.newUntil = state.day * 24 + Math.floor(state.clock) + 6;
             state.objects.push(o);
             if (it.line) build.from = build.end;
             delete build.x;
@@ -621,7 +642,7 @@ function refresh() {
     floor = Math.min(floor, o.floors - 1);
     const u = o.units[floor],
       d = demand(state, o, u);
-    html += `<p>Floor ${floor + 1} · ${u.occupied ? "Rented" : "Vacant"} · ${24 + 6 * u.quality} m² · ${["", "Bath", "Bath, kitchen", "Bath, kitchen, AC"][u.quality]}<br>Rent ₹${u.rent} · Income ₹${u.occupied ? u.rent : 0}/month · ${u.occupied ? "Satisfaction" : "Demand"} ${d.score}% · Condition ${Math.round(u.cond)}%<br>${d.why.join(" · ")}</p>`;
+    html += `<p>Floor ${floor + 1} · ${u.occupied ? "Rented" : u.expected ? "Family on the way" : "Vacant"} · ${24 + 6 * u.quality} m² · ${["", "Bath", "Bath, kitchen", "Bath, kitchen, AC"][u.quality]}<br>Rent ₹${u.rent} · Income ₹${u.occupied ? u.rent : 0}/month · ${u.occupied ? "Satisfaction" : "Demand"} ${d.score}% · Condition ${Math.round(u.cond)}%<br>${d.why.join(" · ")}</p>`;
     o.units.forEach((_, i) =>
       actions.push([
         i === floor ? "✓ Floor " + (i + 1) : "Floor " + (i + 1),
@@ -632,7 +653,7 @@ function refresh() {
       ]),
     );
     for (const p of u.family || [])
-      actions.push([p.name + " · " + p.activity, () => profile(p)]);
+      actions.push([p.name + " · " + doing(p), () => profile(p)]);
     for (const n of [-50, 50])
       actions.push([
         n < 0 ? "Rent −50" : "Rent +50",
@@ -650,7 +671,13 @@ function refresh() {
         "Add floor ₹6000",
         pay(6000, () => {
           floor = o.floors++;
-          o.units.push({ rent: 900, quality: 1, cond: 100, occupied: false });
+          o.units.push({
+            rent: 900,
+            quality: 1,
+            cond: 100,
+            occupied: false,
+            expected: !!state.community,
+          });
         }),
         o.floors >= 4,
       ],
@@ -714,6 +741,23 @@ function refresh() {
           ]),
       ],
     );
+  const visitors = residents.filter(
+    (p) => p.dest === o.id && !["Home", "Sheltering"].includes(p.activity),
+  );
+  if (o.lastVisit)
+    html +=
+      "<p>" +
+      o.visits +
+      (o.visits === 1 ? " visit · Day " : " visits · Day ") +
+      o.lastVisit.day +
+      " · " +
+      o.lastVisit.name +
+      " · " +
+      o.lastVisit.action +
+      "</p>";
+  for (const p of visitors)
+    if (!o.units?.some((u) => u.family?.includes(p)))
+      actions.push([p.name + " · " + doing(p), () => profile(p)]);
   actions.push(["Close", close]);
   panel(html, actions);
 }
@@ -940,6 +984,36 @@ const rain = new THREE.Points(
   new THREE.PointsMaterial({ color: 0xbde6ff, size: 0.065 }),
 );
 scene.add(rain);
+const van = new THREE.Group();
+car(van, 0, 0, 0xe49736, 0);
+scene.add(van);
+const speech = document.createElement("div");
+speech.className = "speech";
+document.body.append(speech);
+const projected = new THREE.Vector3();
+function showSpeech() {
+  const chat = state.chat,
+    age = chat ? state.day * 24 + state.clock - chat.start : Infinity;
+  speech.hidden = true;
+  if (age >= 2.35 || age < 0) return;
+  const p = byId.get(age < 1.16 ? chat.speaker : chat.listener);
+  const m = figures.get(p);
+  if (!m?.visible || p.activity !== "Talking") return;
+  projected.copy(m.position);
+  projected.y += 1.5;
+  projected.project(cam);
+  if (Math.abs(projected.x) > 0.96 || Math.abs(projected.y) > 0.8) return;
+  speech.hidden = false;
+  const text =
+    p.name.split(" ")[0] + " · " + (age < 1.16 ? chat.question : chat.reply);
+  if (speech.textContent !== text) speech.textContent = text;
+  speech.style.left =
+    Math.max(
+      105,
+      Math.min(innerWidth - 105, ((projected.x + 1) * innerWidth) / 2),
+    ) + "px";
+  speech.style.top = ((1 - projected.y) * innerHeight) / 2 + "px";
+}
 const actors = new THREE.Group(),
   figures = new Map();
 scene.add(actors);
@@ -1021,7 +1095,8 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.2, (now - last) / 1000);
   last = now;
   const h = Math.floor(state.clock);
-  state.clock += dt * speed * 0.4;
+  if (!state.community || state.objects.some((o) => o.units))
+    state.clock += dt * speed * 0.4;
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
@@ -1034,7 +1109,28 @@ renderer.setAnimationLoop((now) => {
     }
     rainGeo.attributes.position.needsUpdate = true;
   }
+  const message = shuttle(state, dt * speed);
+  if (message) {
+    note(message);
+    sync();
+    hud();
+    save(state);
+  }
+  van.visible = !!state.shuttle;
+  if (van.visible) {
+    const t = state.shuttle.time;
+    const x =
+      t < 3
+        ? 4 + 14 * (1 - t / 3) ** 2
+        : t < 4
+          ? 4
+          : 4 + 14 * Math.min(1, (t - 4) / 4) ** 2;
+    const z = 2.5 - Math.cos(Math.min(1, Math.max(0, t - 3)) * Math.PI) * 0.52;
+    van.position.set(x, height(x, z) + 0.13, z);
+    van.rotation.y = -Math.PI / 2 + Math.min(1, Math.max(0, t - 3)) * Math.PI;
+  }
   const list = residents;
+  let arrived = false;
   for (const [p, m] of figures)
     if (byId.get(p.id) !== p) {
       actors.remove(m);
@@ -1049,12 +1145,20 @@ renderer.setAnimationLoop((now) => {
       m.userData.p = p;
       figures.set(p, m);
     }
+    const walking = p.path?.length;
     walk(
       p,
       dt *
         speed *
-        (p.trait === "Active" ? 3.3 : p.trait === "Quiet" ? 2.4 : 2.9),
+        (p.plan === "Jogging"
+          ? 4.1
+          : p.trait === "Active"
+            ? 3.3
+            : p.trait === "Quiet"
+              ? 2.4
+              : 2.9),
     );
+    if (walking && !p.path.length) arrived = true;
     // Ease the final few steps from the entrance to the interaction point.
     const gap = Math.hypot(m.position.x - p.x, m.position.z - p.z);
     const stepping =
@@ -1068,19 +1172,29 @@ renderer.setAnimationLoop((now) => {
 
     const property = properties.get(p.dest),
       b = property?.o;
-    const seated = p.activity === "Sitting";
+    const seated = p.seat;
     m.visible = !["Home", "Sheltering"].includes(p.activity);
     m.position.set(x, height(x, z) + 0.15, z);
     if (!p.path?.length && b && !b.len && contains(b, m.position))
       m.position.y = property.base + (seated ? 0.12 : 0.1);
     m.rotation.y = stepping ? facing : moving ? p.angle : b?.a || 0;
+    if (!moving && b && !b.len && !p.partner && b.type !== "bench") {
+      const point = b.type === "parking" ? state.vehicles?.[p.id]?.bay : b;
+      if (point) m.rotation.y = Math.atan2(point.x - p.x, point.z - p.z);
+    }
+    if (p.meeting && p.seat && b?.type !== "bench") m.position.y -= 0.13;
     p.raining = state.weather === "Rain";
     gesture(m, p, byId.get(p.partner), clock * 2.5, moving);
     if (p === follow) {
       target.x = x;
       target.z = z;
-      $("panel").firstChild.textContent = p.name + " · " + p.activity;
+      $("panel").firstChild.textContent = p.name + " · " + doing(p);
     }
+  }
+  if (arrived) {
+    resolveVisits(state);
+    if (sel) refresh();
+    else if (screen) screen();
   }
   for (const g of world.children) {
     const far =
@@ -1120,12 +1234,17 @@ renderer.setAnimationLoop((now) => {
   traffic(dt * speed);
   trimFoliage();
   renderer.render(scene, cam);
+  showSpeech();
 });
 resize();
 draw();
 hud();
 bar();
+if (state.community && !homes(state).length)
+  note("Choose House, then tap the land to welcome your first family.");
 for (const [t, fn] of [
+  ["+", () => zoom(1.3)],
+  ["−", () => zoom(1 / 1.3)],
   ["⟲", () => (yaw -= Math.PI / 4)],
   ["⟳", () => (yaw += Math.PI / 4)],
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],

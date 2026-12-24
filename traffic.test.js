@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fresh, make } from "./src/sim.js";
+import { fresh } from "./fixture.js";
+import { make } from "./src/sim.js";
 import { assignCars, drive, overlaps } from "./src/traffic.js";
 import { contains } from "./src/life.js";
 function street() {

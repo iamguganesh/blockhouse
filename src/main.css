@@ -178,3 +178,26 @@ nav {
     justify-content: center;
   }
 }
+.speech {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1;
+  width: max-content;
+  max-width: 202px;
+  transform: translate(-50%, -100%);
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: #fff9eb;
+  color: #203d37;
+  box-shadow: 0 3px 12px #142e3838;
+  font-size: 13px;
+}
+.speech:after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  border: 7px solid transparent;
+  border-top-color: #fff9eb;
+  border-bottom: 0;
+}

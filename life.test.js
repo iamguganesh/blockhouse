@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fresh, normalize, make, tick, load, save } from "./src/sim.js";
+import { fresh } from "./fixture.js";
+import { normalize, make, tick, load, save } from "./src/sim.js";
 import {
   settle,
   people,

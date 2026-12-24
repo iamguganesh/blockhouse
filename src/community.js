@@ -1,0 +1,217 @@
+import { local, contains, homes, settle, facility, route } from "./life.js";
+import { LAKES } from "./config.js";
+export const meetingPlaces = LAKES.map(([x, z, r], i) => ({
+  id: "shore" + i,
+  type: "shore",
+  x,
+  z: z - r - 0.9,
+  cond: 100,
+  level: 1,
+}));
+// The gate shuttle drops off one household at a time.
+export function shuttle(s, dt) {
+  if (!s.community) return;
+  const queue = homes(s).filter(({ u }) => u.expected);
+  const first = queue[0];
+  if (!s.shuttle && !first) return;
+  const bus = (s.shuttle ??= { time: 0, id: first.o.id });
+  bus.time += dt;
+  if (bus.time >= 3 && !bus.dropped) {
+    bus.dropped = true;
+    if (first?.o.id === bus.id) {
+      const { o, u } = first;
+      const start = { x: 4, z: 1.15 };
+      const path = route(s.objects, start, facility(o).entrance);
+      if (path) {
+        delete u.expected;
+        u.occupied = true;
+        settle(s);
+        u.family.forEach((p, i) =>
+          Object.assign(p, start, {
+            x: start.x + i * 0.55,
+            dest: o.id,
+            plan: "Home",
+            home: o.id,
+            activity: "Moving in",
+            path: path.slice(),
+            movingIn: true,
+            history: [],
+            weather: s.weather,
+            why: "Finding the new front door",
+          }),
+        );
+        return u.family[0].name + " arrived at the gate";
+      }
+      return "Clear the route from the gate to the front door";
+    }
+  }
+  if (bus.time >= 8) delete s.shuttle;
+}
+const lines = {
+  shore: [
+    [
+      "Did you see that ripple?",
+      "Yes! I thought it was a leaf until it swam away.",
+    ],
+    ["The water looks like glass today.", "Give me a pebble and five seconds."],
+    ["I brought crumbs for the ducks.", "They seem to have brought friends."],
+    ["Can you hear the frogs?", "One of them has excellent timing."],
+  ],
+  road: [
+    [
+      "Which way is the shortcut?",
+      "Past the gate. Unless we want the scenic route.",
+    ],
+    ["Is that the last car home?", "I think someone is still out buying milk."],
+    ["Who taught you to ride a bike?", "My sister. And a very patient hedge."],
+    ["Walk another block?", "Only if you finish that story."],
+  ],
+  bench: [
+    ["Is this seat taken?", "Only by my bag. Come sit."],
+    ["You saved my spot!", "You owe me the next cup of tea."],
+    ["What are you reading?", "A mystery. I suspect everyone."],
+    ["Five more minutes?", "That’s what we said half an hour ago."],
+  ],
+  evening: [
+    ["Look at the colour of that sky.", "It was peach just a minute ago."],
+    ["Can you smell dinner?", "I was hoping that was coming from your place."],
+    ["Tea before we head back?", "Yes, and this time I’m paying."],
+  ],
+  night: [
+    ["I can see three stars.", "Four. Look just above the roof."],
+    ["It’s quiet enough to hear my watch.", "That’s a cricket, I think."],
+    ["Still awake too?", "I wanted one more walk before bed."],
+  ],
+  any: [
+    ["How’s the new place?", "The morning light sold me on it."],
+    [
+      "Have you met the neighbours yet?",
+      "Yes. They lent me a ladder before I knew their names.",
+    ],
+    ["What would you plant here?", "Jasmine. You’d smell it all the way home."],
+    ["Remember the day we moved in?", "I still have a box I haven’t opened."],
+    [
+      "Do you miss the old street?",
+      "Sometimes. But I like who lives on this one.",
+    ],
+  ],
+};
+export function conversation(s, place, a, b) {
+  const pool = [
+    ...(lines[place] || []),
+    ...lines.any,
+    ...(s.clock >= 20 ? lines.night : s.clock >= 17 ? lines.evening : []),
+  ];
+  const recent = (s.recentLines ??= []);
+  const options = pool.filter((pair) => !recent.includes(pair[0]));
+  const [question, reply] = options[Math.floor(Math.random() * options.length)];
+  recent.unshift(question);
+  recent.length = Math.min(6, recent.length);
+  const first = Math.random() < 0.5 ? a : b;
+  return {
+    speaker: first.id,
+    listener: first === a ? b.id : a.id,
+    question,
+    reply,
+    start: s.day * 24 + s.clock,
+  };
+}
+
+// Neighbours choose an accessible spot and walk there separately.
+export function rendezvous(s, residents) {
+  if (
+    !s.community ||
+    s.weather === "Rain" ||
+    s.clock < (s.day === 1 ? 16 : 16 + (s.day % 5)) ||
+    s.clock >= 22 ||
+    s.meetingDay === s.day
+  )
+    return;
+  const ready = residents.filter((p) => !p.movingIn && p.history);
+  if (ready.length < 2) return;
+  const a = ready[Math.floor(Math.random() * ready.length)];
+  const b = ready
+    .filter((q) => q !== a)
+    .sort((u, v) => (a.relations[v.id] || 0) - (a.relations[u.id] || 0))[0];
+  const spots = [
+    ...s.objects.filter(
+      (o) => ["bench", "road"].includes(o.type) && o.cond > 0,
+    ),
+    ...meetingPlaces,
+  ];
+  const average = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+  const ranked = spots
+    .map((o) => {
+      const road = o.type === "road";
+      const dx = average.x - o.x,
+        dz = average.z - o.z;
+      const t = Math.max(
+        -o.len / 2 + 1,
+        Math.min(o.len / 2 - 1, dx * Math.cos(o.a) - dz * Math.sin(o.a)),
+      );
+      const place = road ? local(o, t, 1.43) : o;
+      const distance = Math.hypot(average.x - place.x, average.z - place.z);
+      return {
+        o,
+        t,
+        distance,
+        score:
+          distance * 0.4 +
+          Math.random() * 6 +
+          (o.id === s.lastSpot ? 11 : 0) +
+          (road ? 6 : 0),
+      };
+    })
+    .filter((x) => x.distance < 33)
+    .sort((u, v) => u.score - v.score);
+  for (const { o, t } of ranked) {
+    const destinations = [-0.34, 0.34].map((d) =>
+      o.type === "bench"
+        ? facility(o).entrance
+        : o.type === "road"
+          ? local(o, t + d, 1.43)
+          : { x: o.x + d, z: o.z },
+    );
+    const trips = [a, b].map((p, i) => {
+      const origin = s.objects.find((v) => v.id === p.dest);
+      const start =
+        origin && !origin.len && contains(origin, p)
+          ? facility(origin).entrance
+          : { x: p.x, z: p.z };
+      return { start, path: route(s.objects, start, destinations[i]) };
+    });
+    if (trips.some((t) => !t.path)) continue;
+    s.meetingDay = s.day;
+    s.lastSpot = o.id;
+    const until =
+      s.day * 24 +
+      Math.min(
+        22,
+        Math.floor(s.clock) +
+          3 +
+          Math.ceil(Math.max(...trips.map((t) => t.path.length)) / 12),
+      );
+    [a, b].forEach((p, i) => {
+      const { start, path } = trips[i];
+      Object.assign(p, start, {
+        dest: o.id,
+        activity: "Walking",
+        plan: "Meeting " + (i ? a : b).name,
+        why:
+          o.type === "shore"
+            ? "A walk to the lake"
+            : o.type === "bench"
+              ? "Catching up on the bench"
+              : "A roadside chat",
+        path,
+        seat: false,
+        partner: null,
+        until,
+        meeting: until,
+        chosen: s.day * 24 + Math.floor(s.clock),
+        start: s.day * 24 + s.clock,
+      });
+    });
+    return;
+  }
+}
