@@ -1,3 +1,14 @@
+import {
+  balances,
+  collect,
+  rememberBuild,
+  undo,
+  refundable,
+  wishes,
+  nextRequest,
+  requester,
+  nearby,
+} from "./progress.js";
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
 import { batch, gesture } from "./models.js";
@@ -364,7 +375,200 @@ const note = (t) => {
   clearTimeout(note.t);
   note.t = setTimeout(() => ($("note").textContent = ""), 3500);
 };
+const cash = (n) =>
+  (n < 0 ? "−" : "") + "₹" + Math.abs(n).toLocaleString("en-IN");
+const wishRing = new THREE.LineLoop(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({
+    color: 0xffd05b,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.9,
+  }),
+);
+wishRing.visible = false;
+wishRing.renderOrder = 4;
+scene.add(wishRing);
+function highlight(home) {
+  target.set(home.x, 0, home.z);
+  const pts = Array.from({ length: 100 }, (_, i) => {
+    const x = home.x + 12 * Math.cos((i * Math.PI) / 50),
+      z = home.z + 12 * Math.sin((i * Math.PI) / 50);
+    return new THREE.Vector3(x, height(x, z) + 0.2, z);
+  });
+  wishRing.geometry.dispose();
+  wishRing.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+  wishRing.visible = true;
+}
+function board() {
+  close();
+  const source = requester(state);
+  const reputation =
+    '<section class="standing">♥ ' +
+    (state.favours || 0) +
+    " favours · +" +
+    Math.min(20, (state.favours || 0) * 2) +
+    "% rental interest</section>";
+  if (!source) {
+    const t = state.thanks;
+    panel(
+      "<b>Neighbourhood</b><strong>♥ " +
+        (state.favours || 0) +
+        "</strong><p>" +
+        (t
+          ? t.name +
+            " enjoyed the " +
+            ITEMS[t.type].name.toLowerCase() +
+            ". You earned " +
+            cash(t.reward) +
+            "."
+          : "When families move in, they’ll share ideas for the neighbourhood here.") +
+        "</p>" +
+        reputation,
+      [["Close", close]],
+    );
+    return;
+  }
+  const { home, resident } = source,
+    type = state.request.type;
+  const [wish, reward] = wishes[type];
+  const spot = state.objects.find(
+    (o) => o.type === type && o.cond > 0 && nearby(home, o),
+  );
+  const item = ITEMS[type];
+  highlight(home);
+  panel(
+    "<b>" +
+      resident.name +
+      "</b><strong>+ " +
+      cash(reward) +
+      "</strong><blockquote>“" +
+      wish +
+      "”</blockquote><small>" +
+      (spot
+        ? "Waiting for a visit. Keep the entrance clear."
+        : "Place a " +
+          item.name.toLowerCase() +
+          " inside the gold ring. Earn the reward on their first visit.") +
+      "</small>" +
+      reputation,
+    [
+      spot
+        ? ["Show place", () => focus(spot)]
+        : [
+            "Build · " + cash(item.cost),
+            () => {
+              close();
+              highlight(home);
+              build = {
+                type,
+                a: 0,
+                group: groups.find(([, , entries]) =>
+                  entries.some(([t]) => t === type),
+                )[0],
+              };
+              bar();
+              refresh();
+            },
+          ],
+      ["Resident", () => profile(resident)],
+      ["Close", close],
+    ],
+  );
+}
+function finances() {
+  close();
+  const b = balances(state);
+  const row = (title, value) =>
+    '<section class="ledger"><span>' +
+    title +
+    "</span><b>" +
+    cash(value) +
+    "</b></section>";
+  const history = (state.statements || [])
+    .map(
+      (r) =>
+        "<details><summary>Month " +
+        r.month +
+        " · " +
+        cash(r.net) +
+        "</summary>" +
+        row("Rent", r.rent) +
+        row("Sales", r.sales) +
+        row("Upkeep", -r.upkeep) +
+        "</details>",
+    )
+    .join("");
+  panel(
+    "<b>Operating balance</b><strong>" +
+      cash(b.net) +
+      "</strong><small>Month " +
+      Math.ceil(state.day / 30) +
+      " · " +
+      b.occupied +
+      "/" +
+      b.total +
+      " leased</small>" +
+      row("Rent earned", b.rent) +
+      row("Shop sales", b.sales) +
+      row("Monthly upkeep", -b.upkeep) +
+      "<small>Already collected " +
+      cash(state.collected || 0) +
+      ". Remaining rent and sales settle on day 30. Building costs are separate.</small>" +
+      history,
+    [
+      [
+        "Collect " + cash(b.available),
+        () => {
+          const amount = collect(state);
+          save(state);
+          hud();
+          finances();
+          note("Collected " + cash(amount));
+        },
+        !b.available,
+      ],
+      ["Close", close],
+    ],
+  );
+  screen = finances;
+}
+$("money").onclick = finances;
+$("requests").onclick = board;
+function undoBuild() {
+  const item = refundable(state);
+  if (!item || !undo(state)) {
+    note("Undo expired or property in use");
+    close();
+    return;
+  }
+  const amount = price(item);
+  close();
+  changed();
+  note("Refunded " + cash(amount));
+}
+function undoOptions() {
+  return refundable(state)
+    ? [["Undo · " + cash(state.lastBuild.cost), undoBuild]]
+    : [];
+}
+
+let previousThanks;
 function hud() {
+  nextRequest(state);
+  const req = $("requests");
+  req.textContent = state.request ? "♥ Request" : "♥ " + (state.favours || 0);
+  req.classList.toggle("active", !!state.request);
+  if (
+    previousThanks !== undefined &&
+    previousThanks < (state.favours || 0) &&
+    state.thanks
+  ) {
+    note(state.thanks.name + " · Thank you! +" + cash(state.thanks.reward));
+    save(state);
+  }
+  previousThanks = state.favours || 0;
+
   $("status").textContent =
     String(Math.floor(state.clock)).padStart(2, "0") +
     ":00 · " +
@@ -449,6 +653,7 @@ function panel(html, actions = []) {
   p.append(row);
 }
 function close() {
+  wishRing.visible = false;
   if (follow) {
     cam.zoom = 1;
     zoom(1);
@@ -519,6 +724,7 @@ function overview(tab = "Homes") {
         tab === t,
       ]),
       ["Land", landShop],
+      ["Finances", finances],
       ["Close", close],
       ...actions,
     ],
@@ -709,6 +915,7 @@ function improve(o, u) {
 }
 function propertyMenu(o) {
   panel("<b data-submenu>" + label(o) + "</b>", [
+    ...(refundable(state) === o ? undoOptions() : []),
     ...(o.units?.length > 1
       ? [
           [
@@ -770,21 +977,28 @@ function refresh() {
             ? "Tap where it ends."
             : "Tap where it starts."
           : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + price(build)}`,
-        [["Done", close]],
+        [...undoOptions(), ["Done", close]],
       );
     const ok = fits(build),
       cost = move ? 0 : price(build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const access =
       ok && build.type === "parking" && !driveway(layout, build, 0);
+    const home = build.type === state.request?.type && requester(state)?.home;
+    const guidance = home
+      ? nearby(home, build)
+        ? "♥ Within reach"
+        : "Outside request area"
+      : "Good spot";
     const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${label(build)} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : "Good spot"}`,
+      `${label(build)} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : guidance}`,
       [
         [
           move ? "Move here" : "Build",
           () => {
+            if (!ok) return;
             if (move) {
               for (const p of people(state))
                 if (p.dest === move.id) {
@@ -808,6 +1022,8 @@ function refresh() {
             }
             o.newUntil = state.day * 24 + Math.floor(state.clock) + 6;
             state.objects.push(o);
+            rememberBuild(state, o);
+            wishRing.visible = false;
             if (it.line) build.from = build.end;
             delete build.x;
             mark.visible = false;
@@ -977,6 +1193,7 @@ $("speed").onclick = (e) => {
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.", [
+    ...undoOptions(),
     ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
     [
       "Load",
@@ -1303,6 +1520,8 @@ renderer.setAnimationLoop((now) => {
     sync();
     hud();
     save(state);
+    if (sel?.units && $("room") && document.activeElement?.id !== "room")
+      refresh();
   }
   van.visible = !!state.shuttle;
   if (van.visible) {
@@ -1381,6 +1600,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (arrived) {
     resolveVisits(state);
+    if (previousThanks !== (state.favours || 0)) hud();
     if (
       sel &&
       !$("rent") &&

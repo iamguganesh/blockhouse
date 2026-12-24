@@ -1,4 +1,5 @@
-import { ITEMS, box2, upkeep } from "./config.js";
+import { closeMonth } from "./progress.js";
+import { ITEMS, box2 } from "./config.js";
 import { settle } from "./life.js";
 const KEY = "blockhouse-v4";
 export function normalize(s) {
@@ -186,7 +187,13 @@ export function demand(s, flat, u) {
   const ratio = u.rent / fair;
   const chance = Math.min(
     0.92,
-    Math.max(0.0005, (score / 100) * 0.33 * Math.exp(4 * (1 - ratio))),
+    Math.max(
+      0.0005,
+      (1 + Math.min(10, s.favours || 0) * 0.02) *
+        (score / 100) *
+        0.33 *
+        Math.exp(4 * (1 - ratio)),
+    ),
   );
   if (u.rent > fair) {
     score -= (u.rent - fair) / 8;
@@ -254,13 +261,12 @@ export function tick(s) {
     }
   settle(s);
   if ((s.day - 1) % 30) return s.notice;
-  let income = Math.round(s.rentEarned || 0);
-  s.rentEarned = 0;
-  for (const store of s.objects.filter((o) => o.type === "store")) {
-    income += store.sales || 0;
-    store.sales = 0;
-  }
-  const cost = s.objects.reduce((a, o) => a + upkeep(o), 0);
-  s.money += Math.round(income - cost);
-  return `Month closed: ₹${income} in, ₹${Math.round(cost)} upkeep`;
+  const net = closeMonth(s);
+  return (
+    "Month closed · " +
+    (net >= 0 ? "+" : "−") +
+    "₹" +
+    Math.abs(net) +
+    " · Tap your balance for details"
+  );
 }

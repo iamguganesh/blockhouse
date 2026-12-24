@@ -1,3 +1,4 @@
+import { requested, fulfill } from "./progress.js";
 import { meetingPlaces, rendezvous, conversation } from "./community.js";
 import { ITEMS, box2, LAKES, WOODS, edge } from "./config.js";
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -404,6 +405,10 @@ function choices(s, p, home, u, open, crowd) {
     }
     if (p.trait === "Quiet") score -= load * 2;
     score -= distance(point || b, p) * 0.27;
+    if (requested(s, p, b)) {
+      score += 55;
+      why = "Trying the " + ITEMS[b.type].name.toLowerCase() + " I asked for";
+    }
     plans.push({ b, action, point, finish, why, score });
   }
   return [
@@ -422,6 +427,7 @@ function recordVisit(s, p, b, stamp) {
   p.history.unshift({ stamp, id: b.id, action: p.plan });
   p.history.length = Math.min(6, p.history.length);
   b.visits = (b.visits || 0) + 1;
+  fulfill(s, p, b);
   b.lastVisit = { name: p.name, action: p.plan, day: s.day };
   if (
     ["tree", "fence"].includes(b.type) &&

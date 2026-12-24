@@ -294,3 +294,59 @@ header,
   padding: 7px 10px;
   background: #254f4bed;
 }
+#money {
+  background: #e1eddb;
+  padding: 8px;
+  box-shadow: none;
+  white-space: nowrap;
+}
+#money:after {
+  content: " ›";
+  opacity: 0.65;
+}
+#tools #requests.active {
+  background: #b34d36;
+  color: #fff9ef;
+}
+#panel blockquote {
+  margin: 12px 0;
+  background: #f5e8cc;
+  padding: 12px;
+  border-radius: 12px;
+  color: #4a4432;
+  font-size: 16px;
+}
+#panel .ledger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #e7ddcc;
+}
+#panel .ledger b {
+  font-size: 14px;
+}
+#panel details {
+  margin-top: 8px;
+}
+#panel summary {
+  color: #25635e;
+  cursor: pointer;
+}
+@media (max-width: 400px) {
+  #money {
+    font-size: 13px;
+  }
+  #tools {
+    max-width: calc(100vw - 18px);
+    flex-wrap: wrap;
+  }
+  #tools button {
+    font-size: 11px;
+  }
+}
+.standing {
+  margin: 10px 0;
+  color: #aa442c;
+  font-size: 12px;
+}

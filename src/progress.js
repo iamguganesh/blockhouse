@@ -1,0 +1,149 @@
+import { ITEMS, price, upkeep } from "./config.js";
+
+// A request is tied to a resident, their current home and a real visit.
+export const wishes = {
+  tree: ["Could we plant a tree where I can watch birds?", 80],
+  bench: ["I’d love somewhere to sit on my walk home.", 100],
+  lamp: ["Could we light up the street for evening walks?", 140],
+  park: ["Could we have a park for everyone to meet in?", 900],
+  store: ["Could I get groceries closer to home?", 1200],
+  security: ["Can we get a guard nearby for the night shift?", 800],
+};
+const favourites = {
+  Gardener: "tree",
+  Reader: "bench",
+  Runner: "park",
+  Host: "store",
+  Explorer: "lamp",
+};
+export const nearby = (home, b) => Math.hypot(home.x - b.x, home.z - b.z) <= 12;
+export function requester(s) {
+  const home = s.objects.find((b) => b.id === s.request?.home);
+  const resident = home?.units
+    ?.flatMap((u) => u.family || [])
+    .find((p) => p.id === s.request.resident);
+  return resident ? { home, resident } : null;
+}
+export function nextRequest(s) {
+  if (!s.community) return;
+  if (s.request && requester(s)) return;
+  delete s.request;
+  if (s.day < (s.nextRequestDay || 0)) return;
+  const candidates = [];
+  for (const home of s.objects.filter((b) => b.units)) {
+    const people = home.units.flatMap((u) => u.family || []);
+    if (!people.length) continue;
+    const local = s.objects.filter((b) => nearby(home, b));
+    for (const type of Object.keys(wishes)) {
+      if (local.some((b) => b.type === type && b.cond > 0)) continue;
+      const fan = people.find((p) => favourites[p.interest] === type);
+      const resident =
+        fan || people[(s.day + people.length - 1) % people.length];
+      const score =
+        (fan ? 4 : 0) +
+        (type === s.lastWish ? 0 : 2) +
+        (s.money >= ITEMS[type].cost ? 6 : 0) -
+        Math.log(ITEMS[type].cost);
+      candidates.push({ home: home.id, resident: resident.id, type, score });
+    }
+  }
+  if (candidates.length)
+    s.request = candidates.sort((a, b) => b.score - a.score)[0];
+}
+export function requested(s, p, b) {
+  const q = s.request;
+  if (!q || q.resident !== p.id || q.type !== b.type || b.cond <= 0)
+    return false;
+  const home = s.objects.find((o) => o.id === q.home);
+  return !!home && nearby(home, b);
+}
+export function fulfill(s, p, b) {
+  if (!requested(s, p, b)) return;
+  const reward = wishes[b.type][1];
+  s.money += reward;
+  p.mood = Math.min(20, p.mood + 6);
+  s.thanks = { name: p.name, type: b.type, reward, day: s.day };
+  s.favours = (s.favours || 0) + 1;
+  s.lastWish = b.type;
+  s.nextRequestDay = s.day + 1;
+  delete s.request;
+}
+export function balances(s) {
+  let upkeepCost = 0,
+    sales = 0,
+    monthlyRent = 0,
+    occupied = 0,
+    total = 0;
+  for (const o of s.objects) {
+    upkeepCost += upkeep(o);
+    sales += o.sales || 0;
+    for (const u of o.units || []) {
+      total++;
+      if (u.occupied) {
+        monthlyRent += u.rent;
+        occupied++;
+      }
+    }
+  }
+  const available = Math.floor(s.rentEarned || 0);
+  const rent = Math.round((s.rentEarned || 0) + (s.collected || 0));
+  return {
+    upkeep: upkeepCost,
+    sales,
+    monthlyRent,
+    occupied,
+    total,
+    available,
+    rent,
+    net: rent + sales - upkeepCost,
+  };
+}
+export function collect(s) {
+  const amount = balances(s).available;
+  if (amount <= 0) return 0;
+  s.rentEarned -= amount;
+  s.collected = (s.collected || 0) + amount;
+  s.money += amount;
+  return amount;
+}
+export function closeMonth(s) {
+  const { rent, sales, upkeep, net } = balances(s);
+  const month = (s.day - 1) / 30;
+  s.money += net - (s.collected || 0);
+  s.statements = [
+    { month, rent, sales, upkeep, net },
+    ...(s.statements || []),
+  ].slice(0, 12);
+  s.rentEarned = 0;
+  s.collected = 0;
+  for (const o of s.objects) if (o.type === "store") o.sales = 0;
+  return net;
+}
+export function rememberBuild(s, o) {
+  s.lastBuild = { id: o.id, cost: price(o), until: s.day * 24 + s.clock + 2 };
+}
+export function refundable(s) {
+  const last = s.lastBuild;
+  if (!last || s.day * 24 + s.clock > last.until) return;
+  const o = s.objects.find((b) => b.id === last.id);
+  if (
+    !o ||
+    o.fixed ||
+    o.visits ||
+    o.sales ||
+    o.cars?.length ||
+    o.level > 1 ||
+    o.units?.some((u) => u.occupied || u.quality > 1)
+  )
+    return;
+  return o;
+}
+export function undo(s) {
+  const o = refundable(s);
+  if (!o) return false;
+  s.objects.splice(s.objects.indexOf(o), 1);
+  if (s.shuttle?.id === o.id) delete s.shuttle;
+  s.money += s.lastBuild.cost;
+  delete s.lastBuild;
+  return true;
+}

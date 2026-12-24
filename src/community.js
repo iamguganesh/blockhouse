@@ -112,7 +112,10 @@ export function conversation(s, place, a, b) {
   ];
   const recent = (s.recentLines ??= []);
   const options = pool.filter((pair) => !recent.includes(pair[0]));
-  const [question, reply] = options[Math.floor(Math.random() * options.length)];
+  const choices = options.length
+    ? options
+    : pool.filter((pair) => pair[0] !== recent[0]);
+  const [question, reply] = choices[Math.floor(Math.random() * choices.length)];
   recent.unshift(question);
   recent.length = Math.min(6, recent.length);
   const first = Math.random() < 0.5 ? a : b;
