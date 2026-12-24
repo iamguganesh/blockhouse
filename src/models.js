@@ -5,6 +5,7 @@ const box = new THREE.BoxGeometry(1, 1, 1),
   ball = new THREE.IcosahedronGeometry(0.5, 2),
   pole = new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
   cone = new THREE.ConeGeometry(0.5, 1, 12);
+const lights = [];
 const cache = {};
 const mat = (c, glow) =>
   (cache[c + (glow ? "g" : "")] ??= new THREE.MeshStandardMaterial({
@@ -13,12 +14,10 @@ const mat = (c, glow) =>
     emissive: glow ? 0xffb347 : 0,
     emissiveIntensity: 0,
   }));
-export const glowMats = () =>
-  Object.keys(cache)
-    .filter((k) => k.endsWith("g"))
-    .map((k) => cache[k]);
+export const glowMats = () => lights;
 function add(g, c, x, y, z, w, h, d, geo = box, glow) {
   const m = new THREE.Mesh(geo, mat(c, glow));
+  if (glow && !lights.includes(m.material)) lights.push(m.material);
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
   m.castShadow = m.receiveShadow = true;
@@ -244,11 +243,6 @@ export function model(o) {
     const n = facility(o).capacity;
     for (let i = 0; i <= n; i++)
       add(b, 0xffffff, -2.3 + (i * 4.6) / n, 0.09, 0, 0.04, 0.02, 2.6);
-    o.cars.forEach((id, i) => {
-      const slot = sub(b, ((i - (n - 1) / 2) * 4.6) / n, 0.08, 0);
-      slot.scale.setScalar(Math.min(1, 3.7 / n));
-      car(slot, 0, 0, [0xc4553d, 0x3f6f9c, 0xf2b84b][id % 3], 0);
-    });
   }
   if (t === "park") {
     add(b, 0x8fbf6a, 0, 0.05, 0, w, 0.1, d);
@@ -345,5 +339,102 @@ export function person(id) {
     const arm = sub(g, x, 0.8, 0);
     add(arm, 0xc38760, 0, -0.2, 0, 0.12, 0.4, 0.13);
   }
+  const food = sub(g, 0, 0, 0);
+  add(food, TRIM, 0, 0, 0, 0.42, 0.04, 0.42, pole);
+  add(food, 0xff8530, 0, 0.08, 0, 0.28, 0.16, 0.28, ball);
+  const umbrella = sub(g, 0, 0, 0);
+  add(umbrella, DARK, 0.24, 1.18, 0, 0.035, 0.85, 0.035, pole);
+  add(umbrella, 0x36a6bc, 0, 1.56, 0, 1.25, 0.34, 1.25, cone);
   return g;
+}
+
+// Batch identical static parts within each property, preserving picking and LOD.
+export function batch(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map(),
+    inv = root.matrixWorld.clone().invert();
+  root.traverse((m) => {
+    if (!m.isMesh || m.userData.own) return;
+    const key = [
+      m.geometry.id,
+      m.material.id,
+      Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65,
+    ].join("/");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  });
+  for (const parts of groups.values()) {
+    if (parts.length < 3) continue;
+    const first = parts[0],
+      mesh = new THREE.InstancedMesh(
+        first.geometry,
+        first.material,
+        parts.length,
+      );
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.small = Math.max(...first.scale.toArray()) <= 0.65;
+    parts.forEach((m, i) => {
+      mesh.setMatrixAt(i, m.matrixWorld.premultiply(inv));
+      m.removeFromParent();
+    });
+    root.add(mesh);
+  }
+  return root;
+}
+
+export function gesture(m, p, partner, time, moving) {
+  const [left, right, body, head, hair, a, b, food, umbrella] = m.children;
+  const dance = ["Party", "Festival"].includes(p.activity);
+  const phase = time * 5 + p.id,
+    stride = Math.sin(time * 12 + p.id);
+  const arguing = p.activity === "Arguing",
+    talk = p.activity === "Talking";
+  const giving = p.activity === "Sharing food";
+  const speaker = partner && p.id < partner.id === Math.sin(time * 2) > 0;
+  const seated = p.seat && !moving;
+  const beat = Math.sin(phase);
+  if (partner && !moving)
+    m.rotation.y = Math.atan2(partner.x - p.x, partner.z - p.z);
+  m.rotation.z = dance ? 0.16 * beat : arguing ? 0.09 * beat : 0;
+  m.rotation.x = arguing ? 0.12 + 0.1 * beat : 0;
+  if (dance) m.position.y += Math.abs(beat) * 0.23;
+  if (moving) m.position.y += Math.abs(stride) * 0.045;
+  left.rotation.x = seated
+    ? -1.5
+    : moving
+      ? stride * 0.63
+      : dance
+        ? 0.45 * beat
+        : 0;
+  right.rotation.x = seated ? -1.5 : -left.rotation.x;
+  for (const [i, arm] of [a, b].entries()) {
+    const sign = i ? 1 : -1;
+    arm.rotation.z = dance ? sign * (2 + 0.5 * beat) : arguing ? sign * 0.5 : 0;
+    arm.rotation.x = moving
+      ? sign * stride * 0.65
+      : dance
+        ? 0.5 * beat
+        : arguing
+          ? -1.55 + sign * 0.7 * beat
+          : giving
+            ? -1.4 + 0.25 * beat
+            : talk && speaker && i
+              ? -1 + 0.5 * beat
+              : p.activity === "Watching"
+                ? -0.7
+                : 0;
+  }
+  const nod = talk && !speaker ? 0.045 * Math.sin(phase * 1.6) : 0;
+  head.position.y = 1 + nod;
+  hair.position.y = 1.12 + nod;
+  food.visible = Boolean(giving && partner && p.id < partner.id && !moving);
+  if (food.visible)
+    food.position.set(
+      0,
+      0.88 + 0.16 * Math.cos(time * 4),
+      0.2 +
+        (Math.hypot(p.x - partner.x, p.z - partner.z) - 0.4) *
+          (0.5 + 0.5 * Math.sin(time * 2)),
+    );
+  umbrella.visible = Boolean(moving && p.raining);
 }

@@ -87,3 +87,123 @@ test("social encounters happen once an hour and weather sends people home", () =
   routines(s);
   assert.equal(p.activity, "Sheltering");
 });
+
+import { assignCars, drive } from "./src/traffic.js";
+test("arrivals park in rotated bays, resume after saving and commute back", () => {
+  const s = fresh(),
+    lot = make("parking", 7, -3, Math.PI / 2);
+  s.objects.push(lot);
+  settle(s);
+  assignCars(s);
+  const id = lot.cars[0];
+  for (let i = 0; i < 25; i++) drive(s, 0.1);
+  assert.equal(s.vehicles[id].status, "Arriving");
+  const restored = JSON.parse(JSON.stringify(s));
+  assignCars(restored);
+  assert.deepEqual(restored.vehicles, s.vehicles);
+  for (const [hour, status] of [
+    [18, "Parked"],
+    [8, "Away"],
+    [15, "Parked"],
+  ]) {
+    restored.clock = hour;
+    for (let i = 0; i < 500; i++) drive(restored, 0.1);
+    const c = restored.vehicles[id];
+    assert.equal(c.status, status);
+    if (status === "Parked")
+      assert.deepEqual({ x: c.x, z: c.z }, facility(lot).points[0]);
+  }
+});
+test("a blocked driveway cannot claim a parked car", () => {
+  const s = fresh(),
+    lot = make("parking", 6, -3);
+  s.objects.push(lot, make("fence", 5, -0.1), make("fence", 5, -5.9));
+  settle(s);
+  assignCars(s);
+  assert.equal(s.vehicles[lot.cars[0]].status, "Blocked");
+});
+test("purchases are counted once and queues advance", () => {
+  const s = fresh(),
+    store = make("store", 6, -3);
+  s.objects.push(store);
+  settle(s);
+  s.clock = 9;
+  routines(s);
+  for (const p of people(s)) walk(p, 100);
+  s.clock++;
+  routines(s);
+  routines(s);
+  assert.equal(store.sales, 8);
+  s.clock++;
+  routines(s);
+  assert.equal(store.sales, 16);
+  assert.equal(people(s)[1].activity, "Shopping");
+});
+
+import { model, batch, person, gesture } from "./src/models.js";
+test("batched properties retain all parts and cut static mesh count", () => {
+  const s = fresh();
+  s.objects[0].style = 0;
+  let before = 0,
+    after = 0,
+    instances = 0;
+  for (const o of [...s.objects, make("store", 0, 6), make("parking", 6, -2)]) {
+    const g = model(o);
+    g.traverse((n) => {
+      if (n.isMesh) before++;
+    });
+    batch(g).traverse((n) => {
+      if (n.isMesh) {
+        after++;
+        instances += n.count || 1;
+      }
+    });
+  }
+  assert.equal(before, instances);
+  assert.ok(after < before / 2);
+});
+test("sharing food uses a single plate and rain gear is only visible during wet walks", () => {
+  const [a, b] = people(fresh());
+  const first = person(a.id),
+    second = person(b.id);
+  a.activity = b.activity = "Sharing food";
+  gesture(first, a, b, 1, false);
+  gesture(second, b, a, 1, false);
+  assert.equal(first.children[7].visible, true);
+  assert.equal(second.children[7].visible, false);
+  assert.equal(first.children[8].visible, false);
+  a.raining = true;
+  gesture(first, a, b, 1, true);
+  assert.equal(first.children[8].visible, true);
+  assert.equal(first.children[7].visible, false);
+});
+test("a full month includes shopping, gatherings, disagreements and shelter", () => {
+  const s = fresh();
+  s.objects.push(make("store", 0, 7), make("parking", 6, -2));
+  settle(s);
+  const seen = new Set();
+  for (let day = 1; day <= 30; day++) {
+    assignCars(s);
+    for (let hour = 0; hour < 24; hour++) {
+      s.clock = hour;
+      routines(s);
+      for (const p of people(s)) {
+        seen.add(p.activity);
+        walk(p, 7);
+      }
+      for (let frame = 0; frame < 25; frame++) drive(s, 0.1);
+    }
+    tick(s);
+  }
+  for (const activity of [
+    "Shopping",
+    "Sheltering",
+    "Festival",
+    "Party",
+    "Sharing food",
+    "Talking",
+    "Arguing",
+  ])
+    assert.ok(seen.has(activity), activity);
+  assert.ok(Number.isFinite(s.money));
+});

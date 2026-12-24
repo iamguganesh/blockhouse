@@ -100,7 +100,7 @@ export function gap(a, b) {
     ) - 2.5,
   );
 }
-export const arrivals = [];
+
 const ends = (o) =>
   [-0.5, 0.5].map((k) => [
     o.x + Math.cos(o.a) * o.len * k,
@@ -172,6 +172,7 @@ export function demand(s, flat, u) {
   return { score: Math.round(Math.max(0, Math.min(100, score))), why };
 }
 export function tick(s) {
+  s.notice = "";
   s.day++;
   s.weather = ["Clear", "Cloudy", "Rain", "Clear"][s.day % 4];
   for (const o of s.objects)
@@ -188,28 +189,30 @@ export function tick(s) {
         Math.random() < d / 150
       ) {
         u.occupied = true;
-        arrivals.push(f.x);
+        s.notice = "A new household moved in";
       } else if (
         u.occupied &&
         (d < 40 || u.family?.some((p) => p.mood <= -35)) &&
         Math.random() < 0.12
-      )
+      ) {
+        s.notice =
+          u.family[0].name +
+          " moved out " +
+          (u.family.some((p) => p.mood <= -35)
+            ? "after neighbourhood disputes"
+            : "due to low satisfaction");
         u.occupied = false;
+      }
     }
   settle(s);
-  if (s.day % 30) return "";
+  if (s.day % 30) return s.notice;
   let income = flats
     .flatMap((f) => f.units)
     .reduce((a, u) => a + (u.occupied ? u.rent : 0), 0);
-  const tenants = flats
-    .flatMap((f) => f.units)
-    .filter((u) => u.occupied).length;
-  income +=
-    s.objects
-      .filter((o) => o.type === "store" && o.cond > 0)
-      .reduce((a, o) => a + o.level, 0) *
-    tenants *
-    60;
+  for (const store of s.objects.filter((o) => o.type === "store")) {
+    income += store.sales || 0;
+    store.sales = 0;
+  }
   const cost = s.objects.reduce(
     (a, o) =>
       a + (o.fixed ? 0 : ITEMS[o.type].upkeep) * (o.len ? o.len / 2 : 1),

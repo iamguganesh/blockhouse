@@ -116,36 +116,77 @@ export function settle(s) {
     lot?.cars.push(u.family[0].id);
   }
 }
-// Breadth first search on a half-metre grid, cached for the trip.
-export function route(objects, start, end) {
+// A* with integer half-metre coordinates and a binary min heap.
+export function route(objects, start, end, pad = 0.12) {
+  const lanes = objects.filter(
+    (o) =>
+      o.cond !== 0 && (o.type === "road" || (pad < 0.5 && o.type === "path")),
+  );
   const barriers = objects.filter((o) => !o.len);
   const regions = [...LAKES, ...WOODS];
   const ok = (p) =>
     Math.hypot(p.x, p.z) < edge(Math.atan2(p.z, p.x)) &&
     !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) &&
-    !barriers.some((o) => contains(o, p, 0.12));
+    !barriers.some((o) => contains(o, p, pad));
   if (!ok(end)) return null;
-  const queue = [{ x: start.x, z: start.z }],
-    seen = new Set();
-  for (let i = 0; i < queue.length && i < 60000; i++) {
-    const p = queue[i];
+
+  const heap = [],
+    best = new Map();
+  function push(p) {
+    let i = heap.length;
+    while (i) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].f <= p.f) break;
+      heap[i] = heap[parent];
+      i = parent;
+    }
+    heap[i] = p;
+  }
+  function pop() {
+    const top = heap[0],
+      last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      while (2 * i + 1 < heap.length) {
+        let j = 2 * i + 1;
+        if (heap[j + 1]?.f < heap[j].f) j++;
+        if (heap[j].f >= last.f) break;
+        heap[i] = heap[j];
+        i = j;
+      }
+      heap[i] = last;
+    }
+    return top;
+  }
+  push({ x: start.x, z: start.z, g: 0, f: 0, key: 0 });
+  best.set(0, 0);
+  const offsets = [
+    [0.5, 0],
+    [-0.5, 0],
+    [0, 0.5],
+    [0, -0.5],
+  ];
+  while (heap.length) {
+    const p = pop();
+    if (best.get(p.key) !== p.g) continue;
     if (distance(p, end) < 0.55) {
       const path = [end];
       for (let q = p; q.prev; q = q.prev) path.push({ x: q.x, z: q.z });
       return path;
     }
-    for (const [dx, dz] of [
-      [0.5, 0],
-      [-0.5, 0],
-      [0, 0.5],
-      [0, -0.5],
-    ]) {
-      const q = { x: p.x + dx, z: p.z + dz, prev: p },
-        k = Math.round(q.x * 2) * 512 + Math.round(q.z * 2);
-      if (!seen.has(k)) {
-        seen.add(k);
-        if (ok(q)) queue.push(q);
-      }
+    for (const [dx, dz] of offsets) {
+      const key = p.key + dx * 1024 + dz * 2;
+      if (best.get(key) <= p.g + 0.5) continue;
+      const onLane = lanes.some((o) =>
+        contains(o, { x: p.x + dx, z: p.z + dz }, pad > 0.5 ? -0.7 : 0),
+      );
+      const g = p.g + (onLane ? 0.5 : pad > 0.5 ? 1.8 : 0.68);
+      if (best.get(key) <= g) continue;
+      const q = { x: p.x + dx, z: p.z + dz, key, g, prev: p };
+      if (!ok(q)) continue;
+      best.set(key, g);
+      q.f = g + Math.abs(end.x - q.x) + Math.abs(end.z - q.z);
+      push(q);
     }
   }
   return null;
@@ -161,6 +202,7 @@ export const event = (s) =>
 export function routines(s) {
   const hour = Math.floor(s.clock),
     residents = people(s);
+  const trips = new Map();
   const open = s.objects.filter((o) => o.cond > 0);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
@@ -192,7 +234,12 @@ export function routines(s) {
       const previous = s.objects.find((b) => b.id === p.dest);
       if (previous && contains(previous, p))
         Object.assign(p, facility(previous).entrance);
-      const path = route(s.objects, p, facility(dest).entrance);
+      const key = [p.x, p.z, dest.id].join("/");
+      if (!trips.has(key))
+        trips.set(key, route(s.objects, p, facility(dest).entrance));
+      const path = trips.get(key)?.slice() ?? null;
+      delete p.partner;
+      delete p.seat;
       Object.assign(p, {
         dest: dest.id,
         path,
@@ -229,44 +276,67 @@ export function routines(s) {
       const pos = extra
         ? local(b, 1.4, box2(b).d / 2 + 0.5 + (i - capacity) * 0.55)
         : points[i];
+      delete p.partner;
+      p.seat = b.type === "bench" && !extra;
       if (b.type !== "flat") Object.assign(p, pos);
       if (p.activity === "Shopping") {
         p.start = s.day * 24 + hour + 1;
+        if (p.shopped !== s.day) b.sales = (b.sales || 0) + 8;
         p.shopped = s.day;
         p.service = hour;
       }
     });
     if (b.type === "flat" || group.length < 2) continue;
-    const repeat = group[0].lastSocial === s.day * 24 + hour;
-    group[0].lastSocial = s.day * 24 + hour;
-    const [a, c] = group;
-    const action = ["Talking", "Sharing food", "Arguing", "Talking"][
-      (hour + s.day + a.id) % 4
-    ];
-    for (const [p, q] of [
-      [a, c],
-      [c, a],
-    ]) {
-      const delta =
-        action === "Arguing"
-          ? p.trait === "Quiet"
-            ? -9
-            : -5
-          : p.trait === "Social"
-            ? 4
-            : 2;
-      if (!repeat) {
-        p.relations[q.id] = Math.max(
-          -100,
-          Math.min(100, (p.relations[q.id] || 0) + delta),
-        );
-        p.mood = Math.max(-50, Math.min(20, p.mood + delta));
+    const visitors = group.slice(0, capacity);
+    const stamp = s.day * 24 + hour;
+    const offset = stamp % visitors.length;
+    visitors.push(...visitors.splice(0, offset));
+    for (let i = 0; i + 1 < visitors.length; i += 2) {
+      const a = visitors[i],
+        c = visitors[i + 1];
+      const bond = a.relations[c.id] || 0;
+      const action =
+        b.type === "park" && event(s)
+          ? event(s)
+          : [
+              "Talking",
+              "Sharing food",
+              bond > 25 ? "Sharing food" : "Arguing",
+              bond < -15 ? "Arguing" : "Talking",
+            ][(hour + s.day + Math.min(a.id, c.id)) % 4];
+      for (const [p, q] of [
+        [a, c],
+        [c, a],
+      ]) {
+        p.partner = q.id;
+        const repeat = p.lastSocial === stamp;
+        p.lastSocial = stamp;
+        const delta =
+          action === "Arguing"
+            ? p.trait === "Quiet"
+              ? -9
+              : -5
+            : p.trait === "Social"
+              ? 4
+              : 2;
+        if (!repeat) {
+          p.relations[q.id] = Math.max(
+            -100,
+            Math.min(100, (p.relations[q.id] || 0) + delta),
+          );
+          p.mood = Math.max(-50, Math.min(20, p.mood + delta));
+        }
+        if (b.type !== "store" && !(b.type === "park" && event(s)))
+          p.activity = action;
       }
-      if (b.type !== "store" && !(b.type === "park" && event(s)))
-        p.activity = action;
+      if (action === "Arguing" && b.type === "park") {
+        for (const p of visitors.slice(i + 2)) {
+          p.activity = "Watching";
+          p.partner = a.id;
+        }
+        break;
+      }
     }
-    if (action === "Arguing" && !event(s) && b.type !== "store")
-      group.slice(2, capacity).forEach((p) => (p.activity = "Watching"));
   }
 }
 export function walk(p, step) {

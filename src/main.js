@@ -1,3 +1,5 @@
+import { assignCars, drive } from "./traffic.js";
+import { batch, gesture } from "./models.js";
 import {
   people,
   homes,
@@ -13,7 +15,7 @@ import { person } from "./models.js";
 import * as THREE from "three";
 import { ITEMS, price, height, edge, box2, LAKES, WOODS } from "./config.js";
 import { model, glowMats, car } from "./models.js";
-import { make, fresh, load, save, demand, tick, arrivals } from "./sim.js";
+import { make, fresh, load, save, demand, tick } from "./sim.js";
 const $ = (id) => document.getElementById(id);
 let state = load() || fresh(),
   speed = 1,
@@ -174,7 +176,62 @@ scatter(
   0.8,
   0.5,
 );
-const movers = [];
+const fleet = new Map();
+let residents = [],
+  byId,
+  properties;
+function sync() {
+  residents = people(state);
+  byId = new Map(residents.map((p) => [p.id, p]));
+  properties = new Map(
+    state.objects.map((o, i) => [
+      o.id,
+      { o, base: world.children[i].children[0]?.position.y || 0 },
+    ]),
+  );
+  assignCars(state);
+  for (const [id, m] of fleet)
+    if (!state.vehicles[id]) {
+      scene.remove(m);
+      fleet.delete(id);
+    }
+  for (const c of Object.values(state.vehicles)) {
+    if (!fleet.has(c.id)) {
+      const m = new THREE.Group();
+      car(m, 0, 0, [0xc4553d, 0x3f6f9c, 0xf2b84b][c.id % 3], 0);
+      fleet.set(c.id, m);
+      scene.add(m);
+    }
+  }
+}
+function traffic(dt) {
+  drive(state, dt);
+  for (const c of Object.values(state.vehicles)) {
+    const m = fleet.get(c.id);
+    m.visible = !["Away", "Blocked"].includes(c.status);
+    if (!m.visible) continue;
+    const f = properties.get(c.lot);
+    const blend = THREE.MathUtils.clamp(
+      (3 - Math.hypot(c.x - c.bay.x, c.z - c.bay.z)) / 1.5,
+      0,
+      1,
+    );
+    const ground = height(c.x, c.z) + 0.12;
+    m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
+    m.scale.setScalar(c.scale);
+    const angle = c.angle + (c.status === "Leaving" && blend > 0 ? Math.PI : 0);
+    if (!m.userData.started) {
+      m.rotation.y = angle;
+      m.userData.started = true;
+    }
+    m.rotation.y +=
+      Math.atan2(
+        Math.sin(angle - m.rotation.y),
+        Math.cos(angle - m.rotation.y),
+      ) * Math.min(1, dt * 9);
+  }
+}
+
 const mark = new THREE.Mesh(
   new THREE.BoxGeometry(1, 0.15, 1),
   new THREE.MeshBasicMaterial({
@@ -187,9 +244,13 @@ mark.visible = false;
 scene.add(mark);
 function draw() {
   outline();
-  world.traverse((m) => m.userData.own && m.geometry.dispose());
+  world.traverse((m) => {
+    if (m.userData.own) m.geometry.dispose();
+    if (m.isInstancedMesh) m.dispose();
+  });
   world.clear();
-  for (const o of state.objects) world.add(model(o));
+  for (const o of state.objects) world.add(batch(model(o)));
+  sync();
 }
 function resize() {
   sun.castShadow = state.graphics === "high";
@@ -349,7 +410,11 @@ function alerts() {
   return [
     h.filter(({ u }) => !u.occupied).length + " vacant",
     state.objects.filter((o) => facility(o).condition < 60).length + " repairs",
-    h.filter(({ u }) => u.occupied && !u.parking).length + " need parking",
+    h.filter(
+      ({ u }) =>
+        u.occupied &&
+        (!u.parking || state.vehicles?.[u.family[0].id]?.status === "Blocked"),
+    ).length + " need parking",
     h.filter(({ u, o }) => u.occupied && demand(state, o, u).score < 60)
       .length + " complaints",
   ];
@@ -528,9 +593,20 @@ function refresh() {
       cost = Math.ceil(price(o) * 0.5);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition · Higher levels slow wear`;
     if (f.capacity) html += " · Capacity " + f.capacity;
-    if (o.cars) html += " · " + o.cars.length + " parked";
+    if (o.cars) {
+      const statuses = o.cars.map((id) => state.vehicles[id]?.status);
+      html +=
+        " · " +
+        statuses.filter((t) => t === "Parked").length +
+        " parked · " +
+        statuses.length +
+        " reserved";
+      if (statuses.includes("Blocked")) html += " · Driveway blocked";
+    }
     if (o.type === "store")
       html +=
+        " · Sales ₹" +
+        (o.sales || 0) +
         " · Open 09–13 · " +
         people(state).filter((p) => p.dest === o.id && p.activity === "Queuing")
           .length +
@@ -666,7 +742,15 @@ function tap(x, y) {
     cam,
   );
   if (!build) {
-    const hit = ray.intersectObjects(actors.children, true)[0];
+    const hit = ray
+      .intersectObjects(
+        actors.children.filter((m) => m.visible),
+        true,
+      )
+      .find(({ object }) => {
+        for (let n = object; n; n = n.parent) if (!n.visible) return false;
+        return true;
+      });
     if (hit) {
       let m = hit.object;
       while (m.parent !== actors) m = m.parent;
@@ -840,7 +924,7 @@ function daily() {
   state.clock = 0;
   const msg = tick(state);
   if (msg) note(msg);
-  draw();
+  sync();
   save(state);
 }
 function hour() {
@@ -875,9 +959,9 @@ renderer.setAnimationLoop((now) => {
     }
     rainGeo.attributes.position.needsUpdate = true;
   }
-  const list = people(state);
+  const list = residents;
   for (const [p, m] of figures)
-    if (!list.includes(p)) {
+    if (byId.get(p.id) !== p) {
       actors.remove(m);
       figures.delete(p);
       if (p === follow) close();
@@ -896,41 +980,30 @@ renderer.setAnimationLoop((now) => {
         speed *
         (p.trait === "Active" ? 3.3 : p.trait === "Quiet" ? 2.4 : 2.9),
     );
-    const moving = p.path?.length;
-    const b = state.objects.find((o) => o.id === p.dest);
+    // Ease the final few steps from the entrance to the interaction point.
+    const gap = Math.hypot(m.position.x - p.x, m.position.z - p.z);
+    const stepping =
+      m.userData.placed && gap > 0.04 && gap < 7 && !p.path?.length;
+    const moving = p.path?.length || stepping;
+    const fraction = stepping ? Math.min(1, (dt * speed * 3) / gap) : 1;
+    const x = m.position.x + (p.x - m.position.x) * fraction,
+      z = m.position.z + (p.z - m.position.z) * fraction;
+    m.userData.placed = true;
+    const facing = Math.atan2(p.x - m.position.x, p.z - m.position.z);
+
+    const property = properties.get(p.dest),
+      b = property?.o;
     const seated = p.activity === "Sitting";
     m.visible = !["Home", "Sheltering"].includes(p.activity);
-    m.position.set(p.x, height(p.x, p.z) + 0.15, p.z);
-    if (!moving && b && !b.len && contains(b, p))
-      m.position.y =
-        world.children[state.objects.indexOf(b)].children[0].position.y +
-        (seated ? 0.12 : 0.1);
-    m.rotation.y = moving ? p.angle : b?.a || 0;
-    if (!moving && b?.type === "park") {
-      m.rotation.y += p.x < b.x ? 1.57 : -1.57;
-      if (["Party", "Festival"].includes(p.activity))
-        m.position.y += Math.abs(Math.sin(state.clock * 10 + p.id)) * 0.26;
-    }
-    m.rotation.z =
-      p.activity === "Arguing" ? Math.sin(state.clock * 22) * 0.2 : 0;
-    m.children[5].rotation.x = [
-      "Talking",
-      "Sharing food",
-      "Arguing",
-      "Festival",
-      "Party",
-    ].includes(p.activity)
-      ? -1.3 + Math.sin(state.clock * 15 + p.id) * 0.6
-      : 0;
-    for (let i = 0; i < 2; i++)
-      m.children[i].rotation.x = seated
-        ? -1.3
-        : moving
-          ? Math.sin(now * 0.014 * speed + i * Math.PI) * 0.6
-          : 0;
+    m.position.set(x, height(x, z) + 0.15, z);
+    if (!p.path?.length && b && !b.len && contains(b, m.position))
+      m.position.y = property.base + (seated ? 0.12 : 0.1);
+    m.rotation.y = stepping ? facing : moving ? p.angle : b?.a || 0;
+    p.raining = state.weather === "Rain";
+    gesture(m, p, byId.get(p.partner), clock * 2.5, moving);
     if (p === follow) {
-      target.x = p.x;
-      target.z = p.z;
+      target.x = x;
+      target.z = z;
       $("panel").firstChild.textContent = p.name + " · " + p.activity;
     }
   }
@@ -943,7 +1016,9 @@ renderer.setAnimationLoop((now) => {
       g.userData.far = far;
       g.traverse((m) => {
         if (m.isMesh && !m.userData.own)
-          m.visible = !far || Math.max(...m.scale.toArray()) > 0.65;
+          m.visible =
+            !far ||
+            (!m.userData.small && Math.max(...m.scale.toArray()) > 0.65);
       });
     }
   }
@@ -967,30 +1042,7 @@ renderer.setAnimationLoop((now) => {
   cam.lookAt(target);
   sun.position.set(target.x - 12, 24, target.z + 14);
   sun.target.position.copy(target);
-  if (arrivals.length) {
-    const v = new THREE.Group();
-    car(
-      v,
-      0,
-      0,
-      [0xc4553d, 0x3f6f9c, 0xf2b84b][movers.length % 3],
-      -Math.PI / 2,
-    );
-    v.position.set(72, 0, 2);
-    scene.add(v);
-    movers.push({ v, to: Math.max(-7, arrivals.shift()), wait: 4 });
-    note("A new family is driving in from town");
-  }
-  for (const m of [...movers]) {
-    const p = m.v.position;
-    if (p.x > m.to) p.x = Math.max(m.to, p.x - dt * 14 * Math.max(speed, 0.0));
-    else if (speed) m.wait -= dt;
-    p.y = height(p.x, p.z) + 0.1;
-    if (m.wait < 0) {
-      scene.remove(m.v);
-      movers.splice(movers.indexOf(m), 1);
-    }
-  }
+  traffic(dt * speed);
   renderer.render(scene, cam);
 });
 resize();
