@@ -1,4 +1,4 @@
-import { assignCars, drive } from "./traffic.js";
+import { assignCars, drive, driveway } from "./traffic.js";
 import { batch, gesture } from "./models.js";
 import {
   people,
@@ -17,11 +17,24 @@ import { ITEMS, price, height, edge, box2, LAKES, WOODS } from "./config.js";
 import { model, glowMats, car } from "./models.js";
 import { make, fresh, load, save, demand, tick } from "./sim.js";
 const $ = (id) => document.getElementById(id);
-let state = load() || fresh(),
+function newTown() {
+  const s = fresh();
+  if (
+    navigator.deviceMemory <= 4 ||
+    navigator.hardwareConcurrency <= 4 ||
+    matchMedia("(pointer:coarse)").matches
+  )
+    s.graphics = "low";
+  return s;
+}
+let state = load() || newTown(),
   speed = 1,
   sel = null,
   build = null;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({
+  antialias: state.graphics !== "low",
+  powerPreference: "low-power",
+});
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -73,6 +86,16 @@ lg.rotateX(-Math.PI / 2);
   lg.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   lg.computeVertexNormals();
 }
+// Share terrain positions, colors and normals across both detail levels.
+const fullIndex = lg.index,
+  coarse = [];
+for (let z = 0; z < 220; z += 2)
+  for (let x = 0; x < 220; x += 2) {
+    const a = z * 221 + x,
+      b = a + 442;
+    coarse.push(a, b, a + 2, b, b + 2, a + 2);
+  }
+const lowIndex = new THREE.Uint16BufferAttribute(coarse, 1);
 const land = new THREE.Mesh(
   lg,
   new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
@@ -97,6 +120,38 @@ for (const [x, z, r] of LAKES) {
 }
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const foliage = [];
+let lastView = null;
+function trimFoliage() {
+  const low = state.graphics === "low";
+  const radius =
+    Math.hypot(cam.right, cam.top / Math.sin(pitch)) / cam.zoom + 8;
+  if (
+    lastView &&
+    lastView.low === low &&
+    (!low ||
+      (Math.abs(lastView.radius - radius) < 3 &&
+        Math.hypot(lastView.x - target.x, lastView.z - target.z) < 4))
+  )
+    return;
+  lastView = { low, radius, x: target.x, z: target.z };
+  for (const { m, spots, source } of foliage) {
+    let count = 0;
+    const out = m.instanceMatrix.array;
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z] = spots[i];
+      if (
+        low &&
+        ((x - target.x) ** 2 + (z - target.z) ** 2 > radius * radius ||
+          (cam.zoom < 0.6 && i % 2))
+      )
+        continue;
+      out.set(source.subarray(i * 16, i * 16 + 16), 16 * count++);
+    }
+    m.count = count;
+    m.instanceMatrix.needsUpdate = true;
+  }
+}
 function scatter(geo, color, spots, lift, sx, sy) {
   const m = new THREE.InstancedMesh(
       geo,
@@ -110,6 +165,8 @@ function scatter(geo, color, spots, lift, sx, sy) {
     d.updateMatrix();
     m.setMatrixAt(i, d.matrix);
   });
+  m.computeBoundingSphere();
+  foliage.push({ m, spots, source: m.instanceMatrix.array.slice() });
   m.castShadow = sy > 1;
   m.receiveShadow = true;
   scene.add(m);
@@ -176,6 +233,7 @@ scatter(
   0.8,
   0.5,
 );
+const brake = new THREE.MeshBasicMaterial({ color: 0xff3524 });
 const fleet = new Map();
 let residents = [],
   byId,
@@ -199,6 +257,8 @@ function sync() {
     if (!fleet.has(c.id)) {
       const m = new THREE.Group();
       car(m, 0, 0, [0xc4553d, 0x3f6f9c, 0xf2b84b][c.id % 3], 0);
+      m.userData.tail = m.children[0].children.filter((n) => n.position.z < -1);
+      for (const lamp of m.userData.tail) lamp.userData.normal = lamp.material;
       fleet.set(c.id, m);
       scene.add(m);
     }
@@ -219,16 +279,16 @@ function traffic(dt) {
     const ground = height(c.x, c.z) + 0.12;
     m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
     m.scale.setScalar(c.scale);
-    const angle = c.angle + (c.status === "Leaving" && blend > 0 ? Math.PI : 0);
-    if (!m.userData.started) {
-      m.rotation.y = angle;
-      m.userData.started = true;
-    }
-    m.rotation.y +=
-      Math.atan2(
-        Math.sin(angle - m.rotation.y),
-        Math.cos(angle - m.rotation.y),
-      ) * Math.min(1, dt * 9);
+    m.rotation.y = c.angle;
+    const dx = Math.sin(c.angle) * 0.6,
+      dz = Math.cos(c.angle) * 0.6;
+    m.children[0].rotation.x =
+      (1 - blend) *
+      Math.atan2(height(c.x - dx, c.z - dz) - height(c.x + dx, c.z + dz), 1.2);
+    for (const lamp of m.userData.tail)
+      lamp.material = c.braking ? brake : lamp.userData.normal;
+    if (sel?.id === c.lot && m.userData.status !== c.status) refresh();
+    m.userData.status = c.status;
   }
 }
 
@@ -254,11 +314,18 @@ function draw() {
 }
 function resize() {
   sun.castShadow = state.graphics === "high";
+  renderer.shadowMap.enabled = sun.castShadow;
+  lg.setIndex(state.graphics === "low" ? lowIndex : fullIndex);
+  rainGeo.setDrawRange(0, state.graphics === "low" ? 150 : 600);
 
   renderer.setPixelRatio(
     Math.min(
       devicePixelRatio,
-      state.graphics === "high" ? 2 : state.graphics === "medium" ? 1.4 : 1,
+      state.graphics === "high"
+        ? 2
+        : state.graphics === "medium"
+          ? 1.4
+          : Math.min(1, Math.sqrt(300000 / (innerWidth * innerHeight))),
     ),
   );
   renderer.setSize(innerWidth, innerHeight);
@@ -477,13 +544,13 @@ function refresh() {
       );
     const ok = fits(build),
       cost = move ? 0 : price(build);
-    const warning = blocked([
-      ...state.objects.filter((o) => o !== move),
-      build,
-    ]);
+    const layout = [...state.objects.filter((o) => o !== move), build];
+    const access =
+      ok && build.type === "parking" && !driveway(layout, build, 0);
+    const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${it.name} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" : "Good spot"}`,
+      `${it.name} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : "Good spot"}`,
       [
         [
           move ? "Move here" : "Build",
@@ -601,7 +668,10 @@ function refresh() {
         " parked · " +
         statuses.length +
         " reserved";
-      if (statuses.includes("Blocked")) html += " · Driveway blocked";
+      if (statuses.includes("Blocked"))
+        html += " · Driveway blocked. Connect the lot to a road.";
+      const trips = statuses.filter((t) => t === "Leaving" || t === "Arriving");
+      if (trips.length) html += " · " + trips.join(", ");
     }
     if (o.type === "store")
       html +=
@@ -722,7 +792,7 @@ $("menu").onclick = () => {
           [
             "Yes, erase",
             () => {
-              state = fresh();
+              state = newTown();
               resize();
               close();
               changed();
@@ -943,7 +1013,12 @@ addEventListener("pagehide", () => save(state));
 let last = performance.now();
 routines(state);
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  if (document.hidden) {
+    last = now;
+    return;
+  }
+  if (state.graphics === "low" && now - last < 32) return;
+  const dt = Math.min(0.2, (now - last) / 1000);
   last = now;
   const h = Math.floor(state.clock);
   state.clock += dt * speed * 0.4;
@@ -953,7 +1028,7 @@ renderer.setAnimationLoop((now) => {
   rain.visible = state.weather === "Rain";
   if (rain.visible) {
     rain.position.set(target.x, 0, target.z);
-    for (let i = 1; i < drops.length; i += 3) {
+    for (let i = 1; i < rainGeo.drawRange.count * 3; i += 3) {
       drops[i] -= dt * speed * 12;
       if (drops[i] < -2) drops[i] = 18;
     }
@@ -1043,6 +1118,7 @@ renderer.setAnimationLoop((now) => {
   sun.position.set(target.x - 12, 24, target.z + 14);
   sun.target.position.copy(target);
   traffic(dt * speed);
+  trimFoliage();
   renderer.render(scene, cam);
 });
 resize();

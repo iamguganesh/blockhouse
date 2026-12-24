@@ -1,0 +1,187 @@
+import { contains, facility, local } from "./life.js";
+import { LAKES, WOODS } from "./config.js";
+export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const mix = (a, b, t) => ({
+  x: a.x + (b.x - a.x) * t,
+  z: a.z + (b.z - a.z) * t,
+});
+function project(r, p) {
+  const t = (p.x - r.x) * Math.cos(r.a) - (p.z - r.z) * Math.sin(r.a);
+  return local(r, Math.max(-r.len / 2, Math.min(r.len / 2, t)), 0);
+}
+// Split center lines at crossings and snapped endpoints. Search once from town.
+export function network(objects) {
+  const roads = objects.filter((o) => o.type === "road" && o.cond !== 0);
+  const nodes = new Map(roads.map((r) => [r, []]));
+  function node(r, p) {
+    const n = { ...p, cost: Infinity, edges: [] };
+    nodes.get(r).push(n);
+    return n;
+  }
+  function connect(a, b) {
+    a.edges.push(b);
+    b.edges.push(a);
+  }
+  for (const [i, r] of roads.entries()) {
+    for (const s of roads.slice(i + 1)) {
+      const a = local(r, -r.len / 2, 0),
+        b = local(r, r.len / 2, 0);
+      const side = (p) =>
+        (p.x - s.x) * Math.sin(s.a) + (p.z - s.z) * Math.cos(s.a);
+      const t = side(a) / (side(a) - side(b));
+      if (t >= 0 && t <= 1) {
+        const p = mix(a, b, t);
+        if (dist(project(s, p), p) < 0.001) {
+          connect(node(r, p), node(s, p));
+          continue;
+        }
+      }
+      for (const [u, v] of [
+        [r, s],
+        [s, r],
+      ])
+        for (const sign of [-1, 1]) {
+          const p = local(u, (sign * u.len) / 2, 0),
+            q = project(v, p);
+          if (dist(p, q) < 1.65) connect(node(u, p), node(v, q));
+        }
+    }
+  }
+  const queue = [];
+  for (const r of roads) {
+    if (r.fixed) {
+      const start = node(r, local(r, r.len / 2 - 1, 0));
+      start.cost = 0;
+      queue.push(start);
+    }
+    const list = nodes.get(r);
+    list.sort(
+      (a, b) => (a.x - b.x) * Math.cos(r.a) - (a.z - b.z) * Math.sin(r.a),
+    );
+    for (let j = 1; j < list.length; j++) connect(list[j - 1], list[j]);
+  }
+  while (queue.length) {
+    queue.sort((a, b) => b.cost - a.cost);
+    const n = queue.pop();
+    for (const m of n.edges) {
+      const cost = n.cost + dist(n, m);
+      if (cost < m.cost) {
+        m.cost = cost;
+        m.prev = n;
+        queue.push(m);
+      }
+    }
+  }
+  return nodes;
+}
+function lane(points, offset) {
+  return points.map((p, i) => {
+    const a = points[i - 1] || p,
+      b = points[i + 1] || p;
+    const dx =
+      (p.x - a.x) / (dist(a, p) || 1) + (b.x - p.x) / (dist(p, b) || 1);
+    const dz =
+      (p.z - a.z) / (dist(a, p) || 1) + (b.z - p.z) / (dist(p, b) || 1);
+    const k = offset / (Math.hypot(dx, dz) || 1);
+    return { x: p.x - dz * k, z: p.z + dx * k };
+  });
+}
+function curved(points) {
+  const path = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1],
+      b = points[i],
+      c = points[i + 1];
+    const radius = Math.min(1.45, dist(a, b) * 0.45, dist(b, c) * 0.45);
+    if (radius < 0.03) {
+      path.push(b);
+      continue;
+    }
+    const from = mix(b, a, radius / dist(a, b)),
+      to = mix(b, c, radius / dist(b, c));
+    for (let j = 0; j <= 6; j++) {
+      const t = j / 6;
+      path.push({ ...mix(mix(from, b, t), mix(b, to, t), t), slow: true });
+    }
+  }
+  path.push(points.at(-1));
+  return path;
+}
+export function driveway(objects, lot, index, graph = network(objects)) {
+  const { capacity, points } = facility(lot),
+    bay = points[index];
+  const offset = ((index - (capacity - 1) / 2) * 4.6) / capacity;
+  const obstacles = objects.filter((o) => !o.len && o !== lot);
+  const regions = [...LAKES, ...WOODS];
+  const clear = (p) =>
+    !obstacles.some((o) => contains(o, p, 0.58)) &&
+    !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6);
+  let best = null;
+  for (const sign of [-1, 1]) {
+    const approach = local(lot, offset, sign * 2.9);
+    if (!clear(approach)) continue;
+    for (const [r, list] of graph) {
+      const turn = project(r, approach),
+        gap = dist(turn, approach);
+      if (gap > 4 || dist(turn, bay) < 2.4) continue;
+      for (const n of list) {
+        const score = n.cost + dist(n, turn) + gap * 12;
+        if (!Number.isFinite(score) || score >= best?.score) continue;
+        const line = [],
+          junctions = [];
+        for (let p = n; p; p = p.prev) {
+          if (p.prev && dist(p, p.prev) < 1.65)
+            junctions.push({ x: p.x, z: p.z });
+          if (!line.length || dist(p, line[0]) > 0.1)
+            line.unshift({ x: p.x, z: p.z });
+        }
+        if (dist(line.at(-1), turn) > 0.15) line.push(turn);
+        if (line.length < 2) continue;
+        const inbound = lane(line, 0.52),
+          outbound = lane(line, -0.52);
+        // Keep the last part straight so neighboring bays remain clear.
+        const drive = gap > 0.85 ? [approach, bay] : [bay];
+        const arrival = curved([...inbound, ...drive]);
+        const exit = outbound.reverse();
+        const join = exit[0],
+          next = exit[1];
+        const pull = mix(join, next, -1.15 / dist(join, next));
+        const reverse = curved([
+          bay,
+          ...(gap > 0.85 ? [approach] : []),
+          join,
+          pull,
+        ]);
+        const departure = [
+          ...reverse.map((p) => ({ ...p, reverse: true })),
+          ...curved(exit),
+        ];
+        if (
+          ![arrival, departure].every((path) =>
+            path.every((p, i) => {
+              if (!i) return true;
+              const prev = path[i - 1],
+                steps = Math.ceil(dist(prev, p) / 0.4);
+              for (let j = 1; j <= steps; j++) {
+                const q = mix(prev, p, j / steps);
+                if (!clear(q)) return false;
+                if (
+                  contains(lot, q) &&
+                  Math.abs(
+                    (q.x - bay.x) * Math.cos(lot.a) -
+                      (q.z - bay.z) * Math.sin(lot.a),
+                  ) > 0.08
+                )
+                  return false;
+              }
+              return true;
+            }),
+          )
+        )
+          continue;
+        best = { score, arrival, departure, junctions };
+      }
+    }
+  }
+  return best;
+}

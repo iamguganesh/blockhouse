@@ -1,20 +1,149 @@
-import { facility, local, route, walk } from "./life.js";
-
-// Routes are stacks, with the next waypoint at the end.
-export function driveway(objects, lot, index) {
-  const { capacity, points } = facility(lot);
-  const offset = ((index - (capacity - 1) / 2) * 4.6) / capacity;
-  const sides = [1, -1].map((side) => local(lot, offset, side * 2.9));
-  sides.sort((a, b) => Math.abs(a.z - 2.5) - Math.abs(b.z - 2.5));
-  for (const approach of sides) {
-    const turn = { x: Math.max(-8, Math.min(48, approach.x)), z: 2.5 };
-    const path = route(objects, turn, approach, 0.62);
-    if (path) return [points[index], ...path, turn, { x: 72, z: 2.5 }];
+import { facility } from "./life.js";
+import { dist, driveway, network } from "./roads.js";
+export { driveway };
+// Separating axes for two oriented footprints, including a small safety margin.
+export function overlaps(a, b) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z;
+  if (Math.abs(dx) > 2.6 || Math.abs(dz) > 2.6) return false;
+  const cos = Math.abs(Math.cos(a.angle - b.angle)),
+    sin = Math.abs(Math.sin(a.angle - b.angle));
+  for (const c of [a, b]) {
+    const other = c === a ? b : a,
+      s = Math.sin(c.angle),
+      t = Math.cos(c.angle);
+    if (
+      Math.abs(dx * s + dz * t) >
+        c.scale + other.scale * (cos + 0.55 * sin) + 0.04 ||
+      Math.abs(dx * t - dz * s) >
+        0.55 * c.scale + other.scale * (0.55 * cos + sin) + 0.04
+    )
+      return false;
   }
-  return null;
+  return true;
 }
-
+function advance(c, dt, visible) {
+  const arriving = c.status === "Arriving";
+  const path = arriving ? c.road.arrival : c.road.departure;
+  const goal = path[c.index],
+    d = dist(c, goal);
+  const reverse = !!goal.reverse;
+  const parking = reverse || (arriving && dist(c, c.bay) < 3.8);
+  const shift = reverse && !path[c.index + 1]?.reverse;
+  let cap = parking ? 1.65 : goal.slow && d < 1 ? 3.8 : 9;
+  if (shift || c.index === path.length - 1)
+    cap = Math.min(cap, Math.sqrt(7 * d));
+  else if (goal.slow || path[c.index + 1].slow)
+    cap = Math.min(cap, Math.sqrt(12 * d + 10));
+  const angle =
+    Math.atan2(goal.x - c.x, goal.z - c.z) + (reverse ? Math.PI : 0);
+  const delta = Math.atan2(
+    Math.sin(angle - c.angle),
+    Math.cos(angle - c.angle),
+  );
+  const heading = c.angle + Math.max(-dt * 4, Math.min(dt * 4, delta));
+  const forward = Math.sin(angle),
+    across = Math.cos(angle);
+  // Yield outside the junction until the vehicle already crossing has cleared it.
+  for (const j of c.road.junctions) {
+    const gap = dist(c, j);
+    if (
+      gap > 9 ||
+      gap < 3.4 ||
+      (j.x - c.x) * forward + (j.z - c.z) * across < 0
+    )
+      continue;
+    if (
+      visible.some(
+        (other) =>
+          other !== c && other.status !== "Parked" && dist(other, j) < 3.4,
+      )
+    )
+      cap = Math.min(cap, Math.sqrt(Math.max(0, 12 * (gap - 3.8))));
+  }
+  for (const other of visible) {
+    if (other === c || other.status === "Parked") continue;
+    const x = other.x - c.x,
+      z = other.z - c.z;
+    const ahead = (x * forward + z * across) * (reverse ? -1 : 1);
+    if (ahead > 0 && ahead < 9 && Math.abs(x * across - z * forward) < 1)
+      cap = Math.min(cap, Math.max(0, (ahead - 2.25) * 1.6));
+  }
+  const speed = Math.max(
+    0,
+    Math.min(c.velocity + dt * 3.6, Math.max(c.velocity - dt * 7, cap)),
+  );
+  c.braking = speed < c.velocity || speed < 0.15;
+  const k = d ? Math.min(1, (speed * dt) / d) : 1;
+  const next = {
+    x: c.x + (goal.x - c.x) * k,
+    z: c.z + (goal.z - c.z) * k,
+    angle: heading,
+    scale: c.scale,
+  };
+  if (visible.some((o) => o !== c && overlaps(next, o))) {
+    c.velocity = 0;
+    c.braking = true;
+    return;
+  }
+  Object.assign(c, next);
+  c.velocity = speed;
+  if (k < 1) return;
+  c.x = goal.x;
+  c.z = goal.z;
+  if (shift) {
+    c.velocity = 0;
+    c.pause = 0.35;
+  }
+  if (++c.index === path.length) {
+    c.braking = false;
+    c.status = arriving ? "Parked" : "Away";
+    c.velocity = 0;
+  }
+}
+export function drive(state, seconds) {
+  if (seconds <= 0) return;
+  const cars = Object.values(state.vehicles);
+  const commute =
+    state.clock >= 7 && state.clock < 14 && state.weather !== "Rain";
+  const active = (c) => c.status === "Leaving" || c.status === "Arriving";
+  const visible = cars.filter((c) => active(c) || c.status === "Parked");
+  const moving = visible.filter(active);
+  for (const c of cars) {
+    if (!c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
+      continue;
+    if (moving.some((o) => o.status !== (commute ? "Leaving" : "Arriving")))
+      continue;
+    if (!commute && visible.some((o) => dist(o, c.road.arrival[0]) < 5))
+      continue;
+    if (
+      commute &&
+      moving.some(
+        (o) => dist(o, c.bay) < 9 || (o.lot === c.lot && dist(o, o.bay) < 10),
+      )
+    )
+      continue;
+    if (!commute) {
+      Object.assign(c, c.road.arrival[0]);
+      visible.push(c);
+      c.angle = -Math.PI / 2;
+    }
+    c.status = commute ? "Leaving" : "Arriving";
+    c.index = 1;
+    c.velocity = 0;
+    moving.push(c);
+  }
+  // Bound travel per collision check even at 3x speed on slow devices.
+  const steps = Math.ceil(seconds * 30);
+  for (let i = 0; i < steps; i++)
+    for (const c of moving) {
+      if (!active(c)) continue;
+      if (c.pause > 0) c.pause -= seconds / steps;
+      else advance(c, seconds / steps, visible);
+    }
+}
 export function assignCars(state) {
+  let graph;
   const previous = state.vehicles || {};
   const layout = JSON.stringify(
     state.objects.map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond > 0, o.level]),
@@ -28,12 +157,17 @@ export function assignCars(state) {
       const bay = points[i],
         old = previous[id];
 
-      const key = [lot.id, bay.x, bay.z, lot.a, capacity].join("/");
+      const key = ["lanes2", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
       if (reuse && old?.key === key) {
         state.vehicles[id] = old;
         return;
       }
-      const road = driveway(state.objects, lot, i);
+      const road = driveway(
+        state.objects,
+        lot,
+        i,
+        (graph ??= network(state.objects)),
+      );
       const unchanged =
         old?.key === key && JSON.stringify(old.road) === JSON.stringify(road);
       state.vehicles[id] = unchanged
@@ -45,38 +179,11 @@ export function assignCars(state) {
             bay,
             road,
             scale: 3.65 / capacity,
-            ...road?.at(-1),
+            ...road?.arrival[0],
+            velocity: 0,
             angle: -Math.PI / 2,
             status: road ? "Away" : "Blocked",
           };
     });
-  }
-}
-
-export function drive(state, seconds) {
-  const cars = Object.values(state.vehicles);
-  const commute =
-    state.clock >= 7 && state.clock < 14 && state.weather !== "Rain";
-  const busy = new Set(cars.filter((c) => c.path?.length).map((c) => c.lot));
-  for (const c of cars) {
-    if (!c.road || !seconds) continue;
-    if (!c.path?.length) {
-      if (
-        busy.has(c.lot) ||
-        cars.some((other) => other.status === "Arriving" && other.x > 68)
-      )
-        continue;
-      if (c.status === "Parked" && commute) {
-        c.path = c.road.slice(1).reverse();
-        c.status = "Leaving";
-      } else if (c.status === "Away" && !commute) {
-        c.path = c.road.slice(0, -1);
-        c.status = "Arriving";
-      } else continue;
-      busy.add(c.lot);
-    }
-    const near = Math.hypot(c.x - c.bay.x, c.z - c.bay.z) < 3.2;
-    walk(c, seconds * (near ? 1.9 : Math.abs(c.z - 2.5) < 0.2 ? 12 : 4));
-    if (!c.path.length) c.status = c.status === "Leaving" ? "Away" : "Parked";
   }
 }
