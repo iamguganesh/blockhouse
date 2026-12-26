@@ -219,7 +219,12 @@ export function applications(s, random = Math.random) {
   s.round = stamp;
   for (const f of s.objects.filter((o) => o.units)) {
     for (const u of f.units) {
-      if (!u.occupied && !u.expected && random() < demand(s, f, u).chance)
+      if (
+        !u.unlisted &&
+        !u.occupied &&
+        !u.expected &&
+        random() < demand(s, f, u).chance
+      )
         u.expected = true;
     }
   }
