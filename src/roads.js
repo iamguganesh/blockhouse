@@ -405,3 +405,84 @@ export function serviceMap(objects) {
     return curved(lane(line, 0.53));
   };
 }
+
+// Keep endpoint and junction snaps ahead of angle guides. When starting on
+// a sloping street, measure right angles relative to that street.
+export function guidedPoint(objects, p, points, range, junctions = []) {
+  const prev = points.at(-1);
+  const roads = roadPieces(objects);
+  let best = Math.min(2, range),
+    anchor;
+  for (const j of junctions) {
+    const d = dist(j, p);
+    if (d < best) {
+      anchor = { x: j.x, z: j.z };
+      best = d;
+    }
+  }
+  for (const r of roads)
+    if (!r.highway && !r.ring)
+      for (const side of [-0.5, 0.5]) {
+        const q = local(r, side * r.len, 0),
+          d = dist(p, q);
+        if (d < best) {
+          anchor = q;
+          best = d;
+        }
+      }
+  if (anchor && (!prev || dist(prev, anchor) > 1)) return anchor;
+  const target = snap(objects, p, range);
+  if (!prev) return target;
+  const start = roads.find((r) => dist(project(r, prev), prev) < 0.1);
+  const previous = points.at(-2);
+  const ref = previous
+    ? Math.atan2(prev.z - previous.z, prev.x - previous.x)
+    : start
+      ? -start.a
+      : 0;
+  const dx = p.x - prev.x,
+    dz = p.z - prev.z;
+  const a = Math.atan2(dz, dx),
+    guide = ref + (Math.round((a - ref) / (Math.PI / 4)) * Math.PI) / 4;
+  const c = Math.cos(guide),
+    s = Math.sin(guide),
+    len = dx * c + dz * s;
+  if (Math.abs(dx * s - dz * c) < Math.min(range * 0.75, len * 0.15)) {
+    const q = { x: prev.x + c * len, z: prev.z + s * len };
+    if (target !== p && dist(prev, target) > 1) {
+      const r = roads.find((r) => dist(project(r, target), target) < 0.01);
+      if (r && !r.bridge && !r.ring) {
+        const nx = Math.sin(r.a),
+          nz = Math.cos(r.a),
+          den = c * nx + s * nz;
+        if (Math.abs(den) > 0.1) {
+          const t = ((r.x - prev.x) * nx + (r.z - prev.z) * nz) / den;
+          const cross = { x: prev.x + c * t, z: prev.z + s * t };
+          if (
+            t > 1 &&
+            dist(cross, p) < range * 1.4 &&
+            dist(project(r, cross), cross) < 0.01
+          )
+            return cross;
+        }
+      }
+    } else return q;
+  }
+  return target !== p && dist(prev, target) > 1 ? target : p;
+}
+export function planStreets(points, mode) {
+  if (mode !== "Elbow") return street(points, mode !== "Straight");
+  const corners = [];
+  for (const q of points) {
+    const p = corners.at(-1);
+    if (p && Math.min(Math.abs(p.x - q.x), Math.abs(p.z - q.z)) > 1) {
+      corners.push(
+        Math.abs(q.x - p.x) > Math.abs(q.z - p.z)
+          ? { x: q.x, z: p.z }
+          : { x: p.x, z: q.z },
+      );
+    }
+    corners.push(q);
+  }
+  return street(corners, false);
+}

@@ -5,7 +5,7 @@ import { height } from "./config.js";
 
 // Four streams of through traffic in nine draw calls.
 export function highwayTraffic(scene) {
-  const count = 72;
+  const count = 144;
   const box = new THREE.BoxGeometry();
   const shell = new RoundedBoxGeometry(1, 1, 1, 1, 0.11);
   const parts = [
@@ -17,6 +17,8 @@ export function highwayTraffic(scene) {
       new THREE.MeshLambertMaterial({ color }),
       count,
     );
+    m.castShadow = index < 2;
+    m.receiveShadow = true;
     m.frustumCulled = false;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(m);
@@ -36,6 +38,18 @@ export function highwayTraffic(scene) {
   }
   parts[2].material.emissive.setHex(0xffda78);
   parts[3].material.emissive.setHex(0x9b1911);
+  const shadows = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: 0x091320,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+    count,
+  );
+  shadows.frustumCulled = false;
+  scene.add(shadows);
   let cars = [],
     key = "",
     net;
@@ -213,12 +227,15 @@ export function highwayTraffic(scene) {
         mesh.setMatrixAt(i, part.matrix);
       });
       if (first.userData.name) lamps.push({ ...first.userData, mesh });
+      mesh.castShadow = !first.userData.name;
+      mesh.receiveShadow = true;
       signals.add(mesh);
     }
     return net;
   }
   const update = (state, dt) => {
     const r = net.h;
+    shadows.visible = !!r;
     for (const m of parts) m.visible = !!r;
     if (!r) return;
     const others = [
@@ -252,6 +269,11 @@ export function highwayTraffic(scene) {
         dummy.updateMatrix();
         parts[j].setMatrixAt(i, dummy.matrix);
       };
+      dummy.rotation.set(0, angle - Math.PI / 2, car.slope || 0, "YXZ");
+      dummy.position.set(x + 0.09, y + 0.036, z - 0.07);
+      dummy.scale.set(truck ? 3.05 : 1.92, 1, 1.06);
+      dummy.updateMatrix();
+      shadows.setMatrixAt(i, dummy.matrix);
       put(4, 0, 0.19, truck ? 2.51 : 1.54, 0.16, 0.74);
       put(6, truck ? 1 : 0.53, 0.15, 0.29, 0.29, 0.92);
       put(7, truck ? -1 : -0.53, 0.15, 0.29, 0.29, 0.92);
@@ -269,6 +291,7 @@ export function highwayTraffic(scene) {
       );
       put(2, truck ? 1.44 : 0.87, 0.39, 0.035, 0.1, 0.61);
     }
+    shadows.instanceMatrix.needsUpdate = true;
     for (const m of parts) m.instanceMatrix.needsUpdate = true;
   };
   update.net = () => net;

@@ -1,3 +1,6 @@
+import { owns, borders, tileAt } from "./land.js";
+import { atlas } from "./atlas.js";
+import { grain, lakes, footprints } from "./scenery.js";
 const pictures = import.meta.glob("./icons/*.webp", {
   eager: true,
   query: "?url",
@@ -40,7 +43,14 @@ import {
 } from "./civic.js";
 import { elevation } from "./roads.js";
 import { highwayTraffic } from "./highway.js";
-import { street, snap, atDistance, accessRoute, network } from "./roads.js";
+import {
+  guidedPoint,
+  planStreets,
+  snap,
+  atDistance,
+  accessRoute,
+  network,
+} from "./roads.js";
 import {
   balances,
   collect,
@@ -79,7 +89,6 @@ import {
   label,
   upkeep,
   height,
-  edge,
   box2,
   LAKES,
   WOODS,
@@ -130,11 +139,13 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(),
   cam = new THREE.OrthographicCamera(),
   target = new THREE.Vector3();
-const hemi = new THREE.HemisphereLight(0xfff4e0, 0x56705a, 1.6),
-  sun = new THREE.DirectionalLight(0xffe2b8, 2);
+const hemi = new THREE.HemisphereLight(0xe1f4ff, 0x726349, 1.6),
+  sun = new THREE.DirectionalLight(0xffedd3, 2);
 sun.position.set(-12, 24, 14);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.00018;
+sun.shadow.normalBias = 0.035;
 Object.assign(sun.shadow.camera, {
   left: -34,
   right: 34,
@@ -144,7 +155,8 @@ Object.assign(sun.shadow.camera, {
 scene.add(hemi, sun);
 const inside = (list, x, z, pad) =>
   list.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + pad);
-const lg = new THREE.PlaneGeometry(180, 180, 220, 220);
+const lg = new THREE.PlaneGeometry(448, 352, 448, 352);
+lg.translate(0, -54, 0);
 lg.rotateX(-Math.PI / 2);
 {
   const p = lg.attributes.position,
@@ -156,11 +168,7 @@ lg.rotateX(-Math.PI / 2);
       z = p.getZ(i);
     p.setY(i, height(x, z));
     c.set(
-      inside(WOODS, x, z, 1)
-        ? 0x467455
-        : Math.hypot(x, z) < edge(Math.atan2(z, x))
-          ? 0x83b66c
-          : 0x649659,
+      inside(WOODS, x, z, 1) ? 0x477450 : p.getY(i) > 4 ? 0x61775d : 0x7eb778,
     ).offsetHSL(
       Math.sin(x * 0.31 + z * 0.17) * 0.012,
       0,
@@ -179,68 +187,28 @@ lg.rotateX(-Math.PI / 2);
 // Share terrain positions, colors and normals across both detail levels.
 const fullIndex = lg.index,
   coarse = [];
-for (let z = 0; z < 220; z += 2)
-  for (let x = 0; x < 220; x += 2) {
-    const a = z * 221 + x,
-      b = a + 442;
+for (let z = 0; z < 352; z += 2)
+  for (let x = 0; x < 448; x += 2) {
+    const a = z * 449 + x,
+      b = a + 898;
     coarse.push(a, b, a + 2, b, b + 2, a + 2);
   }
-const lowIndex = new THREE.Uint16BufferAttribute(coarse, 1);
+const lowIndex = new THREE.Uint32BufferAttribute(coarse, 1);
+const grass = grain();
+grass.repeat.set(14, 11);
 const land = new THREE.Mesh(
   lg,
-  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+  new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    map: grass,
+  }),
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
 scene.add(land, world, sun.target);
-const water = new THREE.MeshStandardMaterial({
-  color: 0x3eabb5,
-  roughness: 0.12,
-  metalness: 0.25,
-  transparent: true,
-  opacity: 0.88,
-});
-for (const [x, z, r] of LAKES) {
-  const m = new THREE.Mesh(
-    new THREE.CircleGeometry(r * 0.906, 64).rotateX(-Math.PI / 2),
-    water,
-  );
-  m.position.set(x, -0.22, z);
-  const shore = new THREE.Mesh(
-    new THREE.RingGeometry(r * 0.76, r * 0.905, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({
-      color: 0x83e3cc,
-      transparent: true,
-      opacity: 0.32,
-      depthWrite: false,
-    }),
-  );
-  shore.position.set(x, -0.21, z);
-  shore.renderOrder = 1;
-  const ripples = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({
-      color: 0xbbf2ee,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-    }),
-    Math.floor(r * 4),
-  );
-  for (let i = 0; i < ripples.count; i++) {
-    const d = r * 0.81 * Math.sqrt(i / ripples.count),
-      a = 2.4 * i;
-    const matrix = new THREE.Matrix4().makeScale(
-      0.48 + 0.3 * Math.cos(i),
-      1,
-      0.055,
-    );
-    matrix.setPosition(x + Math.cos(a) * d, -0.195, z + Math.sin(a) * d);
-    ripples.setMatrixAt(i, matrix);
-  }
-  ripples.renderOrder = 2;
-  scene.add(m, shore, ripples);
-}
+const animateLakes = lakes(scene),
+  shadowBases = footprints(scene);
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const foliage = [];
@@ -252,9 +220,8 @@ function trimFoliage() {
   if (
     lastView &&
     lastView.low === low &&
-    (!low ||
-      (Math.abs(lastView.radius - radius) < 3 &&
-        Math.hypot(lastView.x - target.x, lastView.z - target.z) < 4))
+    Math.abs(lastView.radius - radius) < 3 &&
+    Math.hypot(lastView.x - target.x, lastView.z - target.z) < 4
   )
     return;
   lastView = { low, radius, x: target.x, z: target.z };
@@ -264,9 +231,13 @@ function trimFoliage() {
     for (let i = 0; i < spots.length; i++) {
       const [x, z] = spots[i];
       if (
-        low &&
-        ((x - target.x) ** 2 + (z - target.z) ** 2 > radius * radius ||
-          (cam.zoom < 0.6 && i % 2))
+        (x - target.x) ** 2 + (z - target.z) ** 2 > radius * radius ||
+        (low && cam.zoom < 0.6 && m.userData.groundCover && i % 2)
+      )
+        continue;
+      if (
+        m.userData.groundCover &&
+        state.objects.some((o) => contains(o, { x, z }, 0.25))
       )
         continue;
       out.set(source.subarray(i * 16, i * 16 + 16), 16 * count++);
@@ -284,6 +255,7 @@ function scatter(geo, color, spots, lift, sx, sy) {
     d = new THREE.Object3D();
   spots.forEach(([x, z, k], i) => {
     d.position.set(x, height(x, z) + lift * k, z);
+    d.rotation.y = i * 2.4;
     d.scale.set(sx * k, sy * k, sx * k);
     d.updateMatrix();
     m.setMatrixAt(i, d.matrix);
@@ -298,6 +270,7 @@ function scatter(geo, color, spots, lift, sx, sy) {
   });
   m.computeBoundingSphere();
   foliage.push({ m, spots, source: m.instanceMatrix.array.slice() });
+  m.userData.groundCover = sy < 1;
   m.castShadow = sy > 1;
   m.receiveShadow = true;
   scene.add(m);
@@ -307,7 +280,7 @@ const free = (x, z) =>
   !state.objects.some(
     (o) => (o.highway || o.feeder) && contains(o, { x, z }, 1),
   ) &&
-  !(Math.abs(z - 2.5) < 3 && x > -11);
+  Math.abs(z + 51) > 4;
 const woods = [];
 for (const [a, b, r] of WOODS)
   for (let i = 0; i < r * r * 0.8; i++) {
@@ -317,12 +290,10 @@ for (const [a, b, r] of WOODS)
       z = b + Math.sin(t) * q;
     if (free(x, z)) woods.push([x, z, 0.7 + rnd() * 0.7]);
   }
-for (let i = 0; i < 650; i++) {
-  const t = rnd() * 7,
-    q = edge(t) + 1 + rnd() * 24,
-    x = Math.cos(t) * q,
-    z = Math.sin(t) * q;
-  if (free(x, z)) woods.push([x, z, 0.8 + rnd() * 0.8]);
+for (let i = 0; i < 2000; i++) {
+  const x = rnd() * 380 - 190,
+    z = -61 - rnd() * 25;
+  if (free(x, z)) woods.push([x, z, 0.66 + 1.25 * rnd()]);
 }
 scatter(
   new THREE.CylinderGeometry(0.5, 0.7, 1, 7),
@@ -332,18 +303,32 @@ scatter(
   0.35,
   1.2,
 );
-scatter(new THREE.ConeGeometry(0.5, 1, 9), 0x275e4c, woods, 1.6, 2, 2.1);
-scatter(new THREE.ConeGeometry(0.5, 1, 9), 0x46875b, woods, 2.5, 1.4, 1.7);
-// Mixed crowns and a soft footprint for woods even without shadow maps.
+const pines = woods.filter((_, i) => i % 3 !== 0);
+for (const [y, r, h, color] of [
+  [1.54, 2.03, 1.8, 0x245548],
+  [2.1, 1.73, 1.7, 0x327457],
+  [2.75, 1.21, 1.69, 0x4e9060],
+])
+  scatter(new THREE.ConeGeometry(0.5, 1, 9), color, pines, y, r, h);
 const crowns = woods.filter((_, i) => i % 3 === 0);
-scatter(
-  new THREE.IcosahedronGeometry(0.5, 1),
-  0x689b50,
-  crowns,
-  2.2,
-  2.65,
-  2.35,
-);
+const canopy = new THREE.IcosahedronGeometry(0.5, 1);
+for (let j = 0; j < 4; j++)
+  scatter(
+    canopy,
+    [0x448346, 0x68a553, 0x649753, 0x83b55d][j],
+    crowns.map(([x, z, k], i) => {
+      const angle = i * 7 + j * 2.1,
+        r = j === 3 ? 0 : k * 0.58;
+      return [
+        x + r * Math.cos(angle),
+        z + r * Math.sin(angle),
+        k * (0.93 + 0.1 * Math.sin(i * 11 + j)),
+      ];
+    }),
+    j === 3 ? 2.87 : 2.02 + 0.1 * j,
+    1.92,
+    1.82,
+  );
 const shade = new THREE.InstancedMesh(
   new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({
@@ -363,12 +348,18 @@ woods.forEach(([x, z, k], i) => {
   d.updateMatrix();
   shade.setMatrixAt(i, d.matrix);
 });
+shade.computeBoundingSphere();
+foliage.push({
+  m: shade,
+  spots: woods,
+  source: shade.instanceMatrix.array.slice(),
+});
 scene.add(shade);
 const tufts = (n, keep) => {
   const a = [];
   while (a.length < n) {
-    const x = rnd() * 120 - 60,
-      z = rnd() * 120 - 60;
+    const x = rnd() * 324 - 162,
+      z = rnd() * 216 - 54;
     if (keep(x, z)) a.push([x, z, 0.6 + rnd() * 0.8]);
   }
   return a;
@@ -377,7 +368,7 @@ const open = (x, z) => free(x, z) && Math.hypot(x, z) > 12;
 scatter(
   new THREE.ConeGeometry(0.5, 1, 5),
   0x79a94f,
-  tufts(1200, open),
+  tufts(9900, open),
   0.15,
   0.25,
   0.35,
@@ -385,7 +376,7 @@ scatter(
 scatter(
   new THREE.IcosahedronGeometry(0.5, 0),
   0xf3e3a0,
-  tufts(250, open),
+  tufts(3000, open),
   0.12,
   0.2,
   0.2,
@@ -393,10 +384,41 @@ scatter(
 scatter(
   new THREE.IcosahedronGeometry(0.5, 0),
   0x9a958c,
-  tufts(120, open),
+  tufts(440, open),
   0.1,
   0.8,
   0.5,
+);
+const reeds = [],
+  rocks = [],
+  petals = [];
+for (const [x, z, r] of LAKES)
+  for (let i = 0; i < r * 16; i++) {
+    const a = i * 2.4,
+      d = r * (0.945 + rnd() * 0.068);
+    const spot = [x + d * Math.cos(a), z + d * Math.sin(a), 0.6 + rnd() * 0.92];
+    if (Math.sin(6 * a) > 0) reeds.push(spot);
+    else if (i % 3 === 0) rocks.push(spot);
+  }
+for (const [x, z, k] of tufts(300, open))
+  for (let i = 0; i < 12; i++)
+    petals.push([x + rnd() * 2, z + rnd() * 1.5, k * rnd() + 0.48]);
+scatter(new THREE.ConeGeometry(0.5, 1, 5), 0x648933, reeds, 0.23, 0.2, 0.76);
+scatter(
+  new THREE.IcosahedronGeometry(0.5, 0),
+  0x918c79,
+  rocks,
+  0.14,
+  0.6,
+  0.48,
+);
+scatter(
+  new THREE.IcosahedronGeometry(0.5, 0),
+  0xffcf79,
+  petals,
+  0.17,
+  0.14,
+  0.15,
 );
 const brake = new THREE.MeshBasicMaterial({ color: 0xff3524 });
 const fleet = new Map();
@@ -734,7 +756,9 @@ function smoke(time) {
 }
 function draw() {
   factories = state.objects.filter((o) => o.type === "factory");
+  lastView = null;
   outline();
+  shadowBases(state.objects);
   drawZones(state);
   world.traverse((m) => {
     if (m.userData.own) m.geometry.dispose();
@@ -748,7 +772,7 @@ function draw() {
   sync();
 }
 function resize() {
-  sun.castShadow = state.graphics === "high";
+  sun.castShadow = state.graphics !== "low";
   renderer.shadowMap.enabled = sun.castShadow;
   lg.setIndex(state.graphics === "low" ? lowIndex : fullIndex);
   rainGeo.setDrawRange(0, state.graphics === "low" ? 150 : 600);
@@ -1052,10 +1076,7 @@ const fits = (b) =>
     ]),
   ].every(
     ([x, z]) =>
-      Math.hypot(x, z) <= state.radius &&
-      Math.hypot(x, z) < edge(Math.atan2(z, x)) &&
-      !inside(LAKES, x, z, 0.5) &&
-      !inside(WOODS, x, z, 0),
+      owns(state, x, z) && !inside(LAKES, x, z, 0.5) && !inside(WOODS, x, z, 0),
   ) &&
   !state.zones?.some((q) =>
     q.plots.some(([x, z, a, lotW, lotD]) =>
@@ -1879,6 +1900,20 @@ const pinMaterial = new THREE.MeshBasicMaterial({
   depthTest: false,
   transparent: true,
 });
+const guideMaterial = new THREE.MeshBasicMaterial({
+  color: 0xe7ffff,
+  transparent: true,
+  depthTest: false,
+  opacity: 0.86,
+});
+const guideLine = (x, z, len, a, width = 0.065) => {
+  const line = new THREE.Mesh(ghostGeo, guideMaterial);
+  line.scale.set(len, 0.026, width);
+  line.position.set(x, height(x, z) + 0.31, z);
+  line.rotation.y = a;
+  line.renderOrder = 6;
+  planLayer.add(line);
+};
 const selectedMaterial = pinMaterial.clone();
 selectedMaterial.color.set(0xffce48);
 function pin(p, selected = false) {
@@ -1891,8 +1926,8 @@ function pin(p, selected = false) {
 function highwayStart() {
   const h = state.objects.find((o) => o.highway);
   if (!h) return;
-  const initial = { x: 10, z: h.z };
-  if (Math.hypot(initial.x, initial.z) > state.radius) {
+  const initial = { x: owns(state, target.x, h.z) ? target.x : 10, z: h.z };
+  if (!owns(state, initial.x, initial.z)) {
     const feeder = state.objects.find((o) => o.feeder);
     if (feeder) {
       initial.x = feeder.x;
@@ -1907,12 +1942,37 @@ function highwayStart() {
 }
 function previewStreet(points, segments, ok) {
   planLayer.clear();
-  for (const r of segments) preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
+  for (const r of segments) {
+    preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
+    for (const side of [-1, 1])
+      guideLine(
+        r.x + side * 1.6 * Math.sin(r.a),
+        r.z + side * 1.6 * Math.cos(r.a),
+        r.len,
+        r.a,
+      );
+  }
+  if (!build.free && segments.length) {
+    const end = points.at(-1),
+      a = segments.at(-1).a;
+    for (const direction of [a, a + Math.PI / 2, a - Math.PI / 2]) {
+      for (let k = 2; k <= 9; k++)
+        guideLine(
+          end.x + k * Math.cos(direction),
+          end.z - k * Math.sin(direction),
+          0.48,
+          direction,
+          0.09,
+        );
+    }
+  }
+  for (const j of through.net().lights) pin(j);
+
   for (const r of state.objects) {
     if (!["road", "circle", "bridge"].includes(r.type)) continue;
     const len = r.highway ? r.len : r.type === "bridge" ? 24 : r.len || 7.4;
     const n = r.highway
-      ? 30
+      ? Math.ceil(len / 6)
       : r.type === "bridge" || r.type === "circle"
         ? 1
         : Math.ceil(len / 7);
@@ -1921,7 +1981,7 @@ function previewStreet(points, segments, ok) {
         x = r.x + Math.cos(r.a) * k,
         z = r.z - Math.sin(r.a) * k;
       if (
-        Math.hypot(x, z) < state.radius &&
+        owns(state, x, z) &&
         Math.hypot(x - target.x, z - target.z) < 44 / cam.zoom
       )
         pin({ x, z });
@@ -1936,42 +1996,40 @@ function roadPoint(p) {
   const point = { x: p.x, z: p.z },
     prev = build.points.at(-1);
   if (build.free) return point;
-  const candidate = snap(state.objects, point, Math.min(3.3, 1.8 / cam.zoom));
-  const h = state.objects.find((o) => o.highway);
-  if (
-    h &&
-    prev?.z === h.z &&
-    point.z > h.z + 2.5 &&
-    Math.abs(point.x - prev.x) < 1.6
-  )
-    return { x: prev.x, z: point.z };
-  if (
-    candidate !== point &&
-    (!prev || Math.hypot(prev.x - candidate.x, prev.z - candidate.z) > 1)
-  )
-    return candidate;
-  if (prev) {
-    const dx = p.x - prev.x,
-      dz = p.z - prev.z,
-      angle = Math.atan2(dz, dx),
-      aligned = (Math.round((angle * 4) / Math.PI) * Math.PI) / 4;
-    if (Math.abs(angle - aligned) < 0.08)
-      return {
-        x: prev.x + Math.cos(aligned) * Math.hypot(dx, dz),
-        z: prev.z + Math.sin(aligned) * Math.hypot(dx, dz),
-      };
+  return guidedPoint(
+    state.objects,
+    point,
+    build.points,
+    Math.min(3.5, 2.1 / cam.zoom),
+    through.net().lights,
+  );
+}
+function pickTerrain() {
+  const { origin, direction } = ray.ray;
+  const p = new THREE.Vector3();
+  let y = 0;
+  for (let i = 0; i < 4; i++) {
+    ray.ray.at((y - origin.y) / direction.y, p);
+    y = height(p.x, p.z);
   }
-  return point;
+  return p;
 }
 let roadHover;
+function roadNotice(segments) {
+  const unowned = segments.some((r) =>
+    [...corners(r), [r.x, r.z]].some(([x, z]) => !owns(state, x, z)),
+  );
+  return unowned
+    ? "Outside your land · Open map"
+    : "Blocked · Adjust the route";
+}
 function placeRoad(points, finish = false) {
-  const segments = street(points, !build.straight).map((r) => ({
+  const segments = planStreets(points, build.mode).map((r) => ({
     ...r,
     surface: build.surface,
   }));
   if (!segments.length) return note("Choose an end point");
-  if (!segments.every(fits))
-    return note("Blocked · Move the end or undo a point");
+  if (!segments.every(fits)) return note(roadNotice(segments));
   const cost = segments.reduce((sum, r) => sum + price(r), 0);
   if (!spend(cost)) return;
   for (const r of segments)
@@ -1993,7 +2051,7 @@ function hoverRoad(e) {
     ),
     cam,
   );
-  const p = ray.intersectObject(land)[0]?.point;
+  const p = pickTerrain();
   if (!p) return;
   const q = roadPoint(p);
   const last = points.at(-1);
@@ -2002,7 +2060,7 @@ function hoverRoad(e) {
       ? points
       : [...points, q];
   roadHover = next;
-  const segments = street(next, !build.straight).map((r) => ({
+  const segments = planStreets(next, build.mode).map((r) => ({
     ...r,
     surface: build.surface,
   }));
@@ -2012,12 +2070,12 @@ function hoverRoad(e) {
   if (info && segments.length)
     info.textContent = valid
       ? cash(segments.reduce((n, r) => n + price(r), 0)) + " · Tap or Enter"
-      : "Blocked";
+      : roadNotice(segments);
 }
 function roadPanel() {
   roadHover = null;
   const points = build.points,
-    segments = street(points, !build.straight).map((r) => ({
+    segments = planStreets(points, build.mode).map((r) => ({
       ...r,
       surface: build.surface,
     }));
@@ -2034,13 +2092,19 @@ function roadPanel() {
       : length.toFixed(1) +
         " m · " +
         cash(cost) +
-        (ok ? (connected ? " · ✓ Linked" : " · Isolated") : " · Blocked");
+        (ok
+          ? connected
+            ? " · ✓ Linked"
+            : " · Isolated"
+          : " · " + roadNotice(segments));
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
     [
-      build.straight ? "Straight" : "Curved",
+      build.mode || "Curved",
       () => {
-        build.straight = !build.straight;
+        build.mode = { Curved: "Straight", Straight: "Elbow", Elbow: "Curved" }[
+          build.mode || "Curved"
+        ];
         refresh();
       },
     ],
@@ -2687,7 +2751,7 @@ function tap(x, y) {
     sel = state.objects[world.children.indexOf(m)];
     return refresh();
   }
-  const p = ray.intersectObject(land)[0]?.point;
+  const p = pickTerrain();
   if (!build || !p) return close();
   if (!build.original && (build.type === "flat" || build.commercial)) {
     return zonePick(p);
@@ -2764,7 +2828,7 @@ function landAt(x, y) {
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
   );
-  return ray.intersectObject(land)[0]?.point;
+  return pickTerrain();
 }
 const el = renderer.domElement;
 el.onpointerdown = (e) => {
@@ -2829,6 +2893,8 @@ el.onpointermove = (e) => {
       Math.sin(now[1] - before[1]),
       Math.cos(now[1] - before[1]),
     );
+    target.x = THREE.MathUtils.clamp(target.x, -162, 162);
+    target.z = THREE.MathUtils.clamp(target.z, -54, 162);
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
@@ -2866,8 +2932,8 @@ el.onpointermove = (e) => {
     c = Math.cos(yaw),
     n = Math.sin(yaw),
     f = (dy * k) / Math.sin(pitch);
-  target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -55, 55);
-  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -55, 55);
+  target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -162, 162);
+  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 162);
 };
 el.onpointerup = (e) => {
   if (build) delete build.dragStart;
@@ -2940,7 +3006,9 @@ function showSpeech() {
 const actors = new THREE.Group(),
   figures = new Map();
 scene.add(actors);
-const boundary = new THREE.LineLoop(
+const baseColors = lg.attributes.color.array.slice();
+let landKey;
+const boundary = new THREE.LineSegments(
   new THREE.BufferGeometry(),
   new THREE.LineDashedMaterial({
     color: 0xffefad,
@@ -2950,15 +3018,27 @@ const boundary = new THREE.LineLoop(
 );
 scene.add(boundary);
 function outline() {
+  const key = state.tiles.join();
+  if (key === landKey) return;
+  landKey = key;
+  const pos = lg.attributes.position,
+    colors = lg.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const t = tileAt(pos.getX(i), pos.getZ(i));
+    const dim = t && !state.tiles.includes(t.id);
+    colors.setXYZ(
+      i,
+      baseColors[i * 3] * (dim ? 0.58 : 1),
+      baseColors[i * 3 + 1] * (dim ? 0.73 : 1),
+      baseColors[i * 3 + 2] * (dim ? 0.9 : 1),
+    );
+  }
+  colors.needsUpdate = true;
   boundary.geometry.dispose();
   boundary.geometry = new THREE.BufferGeometry().setFromPoints(
-    Array.from({ length: 256 }, (_, i) => {
-      const a = (i * Math.PI) / 128,
-        r = Math.min(edge(a), state.radius),
-        x = r * Math.cos(a),
-        z = r * Math.sin(a);
-      return new THREE.Vector3(x, height(x, z) + 0.15, z);
-    }),
+    borders(state).map(
+      ([x, z]) => new THREE.Vector3(x, height(x, z) + 0.12, z),
+    ),
   );
   boundary.computeLineDistances();
 }
@@ -2966,26 +3046,20 @@ $("population").onclick = milestones;
 $("manage").onclick = () => overview();
 
 $("status").onclick = () => overview();
+$("map").onclick = landShop;
 function landShop() {
   close();
-  panel(
-    "Owned radius · " +
-      state.radius +
-      " m. Zoom out to see the dashed boundary.",
-    [
-      [
-        "Expand 12 m · ₹4000",
-        () => {
-          if (spend(4000)) {
-            state.radius += 12;
-            close();
-            changed();
-          }
-        },
-        state.radius >= 70,
-      ],
-      ["Close", close],
-    ],
+  atlas(
+    state,
+    (t) => {
+      target.set(t.x, 0, t.z);
+      cam.zoom = Math.min(0.86, cam.right / 19);
+      cam.updateProjectionMatrix();
+      note(t.name + (state.tiles.includes(t.id) ? " · Owned" : " · Unowned"));
+    },
+    () => {
+      changed();
+    },
   );
 }
 function daily() {
@@ -3048,7 +3122,7 @@ addEventListener("pagehide", () => save(state));
 let last = performance.now();
 routines(state);
 renderer.setAnimationLoop((now) => {
-  if (document.hidden) {
+  if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     last = now;
     return;
   }
@@ -3249,8 +3323,9 @@ renderer.setAnimationLoop((now) => {
     0,
     1,
   );
+  animateLakes(now * 0.001, light);
   scene.background.lerpColors(night, day, light);
-  hemi.intensity = 0.6 + light;
+  hemi.intensity = 0.52 + light * 0.88;
   sun.intensity = 0.2 + light * (state.weather === "Clear" ? 1.8 : 0.6);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 0.9;
   cam.position.set(
@@ -3259,7 +3334,7 @@ renderer.setAnimationLoop((now) => {
     target.z + 250 * Math.cos(yaw) * Math.cos(pitch),
   );
   cam.lookAt(target);
-  sun.position.set(target.x - 12, 24, target.z + 14);
+  sun.position.set(target.x - 18, 19, target.z + 11);
   sun.target.position.copy(target);
   renderDispatch(dt * speed);
   traffic(dt * speed);
@@ -3274,10 +3349,10 @@ function centerTown() {
     state.objects.find((o) => !o.fixed && !o.feeder);
   if (anchor) target.set(anchor.x, 0, anchor.z);
   else {
-    target.set(10, 0, (state.objects.find((o) => o.highway)?.z ?? -51) + 14);
+    target.set(12, 0, (state.objects.find((o) => o.highway)?.z ?? -51) + 13);
     yaw = 0;
   }
-  cam.zoom = anchor ? 1 : 0.74;
+  cam.zoom = anchor ? 1 : 0.62;
   cam.updateProjectionMatrix();
 }
 centerTown();

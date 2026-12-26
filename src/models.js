@@ -21,7 +21,15 @@ export const glowMats = () => lights;
 function add(g, c, x, y, z, w, h, d, geo = box, glow) {
   if (geo === box && Math.min(w, h, d) > 0.3 && Math.max(w, h, d) < 10)
     geo = bevel;
-  const m = new THREE.Mesh(geo, mat(c, glow));
+  const material =
+    geo === roof
+      ? (cache["roof" + c] ??= new THREE.MeshStandardMaterial({
+          color: c,
+          map: tilePattern,
+          roughness: 0.82,
+        }))
+      : mat(c, glow);
+  const m = new THREE.Mesh(geo, material);
   if (glow && !lights.includes(m.material)) lights.push(m.material);
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
@@ -201,7 +209,50 @@ export function car(g, x, z, c, r) {
     add(s, 0xc4302b, a * 0.6, 0.48, -1.01, 0.2, 0.1, 0.04);
   }
 }
-const roof = new THREE.ConeGeometry(0.707, 1, 4).rotateY(Math.PI / 4);
+// Four pitched faces with planar UVs keep rows of tiles parallel to the eaves.
+const roof = new THREE.BufferGeometry();
+{
+  const vertices = [],
+    uv = [];
+  for (let i = 0; i < 4; i++) {
+    const edge = new THREE.Vector3(0.5, 0, 0.5);
+    for (const [x, y] of [
+      [-0.5, -0.5],
+      [0.5, -0.5],
+      [0, 0.5],
+    ]) {
+      edge
+        .set(x, y, y > 0 ? 0 : 0.5)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), (i * Math.PI) / 2);
+      vertices.push(...edge.toArray());
+      uv.push(x + 0.5, y + 0.5);
+    }
+  }
+  roof.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  roof.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  roof.computeVertexNormals();
+}
+function shingles() {
+  const n = 128,
+    pixels = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const row = Math.floor(y / 16),
+        col = Math.floor((x + (row % 2) * 5) / 10);
+      const t =
+        (y % 16 < 2 ? 135 : 234 - 2 * (y % 16)) +
+        Math.sin(row * 17 + col * 7) * 15 -
+        ((x + (row % 2) * 5) % 10 === 0 ? 40 : 0);
+      pixels.set([t, t, t, 255], (y * n + x) * 4);
+    }
+  const tex = new THREE.DataTexture(pixels, n, n);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+const tilePattern = shingles();
 function apartment(g, o) {
   const top = 1.8 * o.floors;
   add(
@@ -243,6 +294,12 @@ function apartment(g, o) {
     add(g, 0x2a5e6b, x, top / 2, 0, 0.24, top, 0.68);
   for (const x of [-0.8, 0.7])
     add(g, 0x244963, x, top + 0.32, 1, 1.38, 0.1, 1.3).rotation.x = 0.14;
+  for (const side of [-1, 1]) {
+    add(g, TRIM, side * 2.24, top + 0.21, 0, 0.13, 0.29, 4.5);
+    add(g, TRIM, 0, top + 0.21, side * 2.17, 4.63, 0.29, 0.13);
+    for (const x of [-1.85, 1.85])
+      add(g, 0x39615e, x, top / 2, side * 1.98, 0.115, top, 0.15);
+  }
   add(g, 0x39716b, 0, top, 0, 4.63, 0.24, 4.4);
   add(g, TRIM, -1, top + 0.46, -0.9, 1.2, 0.75, 1.3);
   add(g, 0x496879, 1.1, top + 0.5, -0.9, 0.9, 0.8, 0.9, pole);
@@ -323,7 +380,13 @@ function flat(g, o) {
       4.3,
       roof,
     );
-    add(g, 0x8d6b5a, 1, top + 0.9, -0.8, 0.4, 1, 0.4);
+    add(g, 0x866351, 1, top + 0.87, -0.8, 0.43, 1.04, 0.43);
+    add(g, DARK, 1, top + 1.41, -0.8, 0.56, 0.12, 0.56);
+    for (const x of [-1.65, 0.96]) {
+      add(g, WOOD, x, 0.52, 2.16, 1.1, 0.4, 0.48);
+      for (const dx of [-0.36, 0, 0.36])
+        add(g, 0x528552, x + dx, 0.77, 2.16, 0.43, 0.39, 0.52, ball);
+    }
   } else {
     for (let side = 0; side < 4; side++)
       add(
@@ -336,7 +399,14 @@ function flat(g, o) {
         0.36,
         0.18,
       );
+    add(g, 0x497a77, 0, top + 0.01, 0, 3.52, 0.14, 3.52);
+    for (const x of [-0.95, 0, 0.95]) {
+      add(g, 0x86b8cd, x, top + 0.28, 0.72, 0.91, 0.14, 1.22).rotation.x = 0.18;
+      add(g, 0x214463, x, top + 0.35, 0.73, 0.84, 0.045, 1.14).rotation.x =
+        0.18;
+    }
     add(g, 0x8c9498, -0.8, top + 0.5, -0.8, 1, 0.9, 1);
+    add(g, DARK, -0.8, top + 0.97, -0.8, 0.65, 0.075, 0.65, pole);
     add(g, 0x4f7f9c, 0.9, top + 0.55, -0.7, 0.8, 0.8, 0.8, pole);
   }
   if (q > 2)

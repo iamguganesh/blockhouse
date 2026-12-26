@@ -19,7 +19,18 @@
       ><button id="speed">1×</button><button id="menu">Menu</button>
     </header>
     <div id="tools">
-      <button id="manage">Town</button
+      <button id="map" aria-label="Land map" title="Land map">
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <path d="M2 5l6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17m8-14v17" />
+        </svg></button
+      ><button id="manage">Town</button
       ><button id="population" aria-label="Population"></button
       ><button id="status"></button><button id="requests"></button>
     </div>
@@ -29,7 +40,6 @@
     <aside id="view"></aside>
     <section id="panel" hidden></section>
     <nav id="bar"></nav>
-    <div id="turn">Turn your phone upright to play.</div>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

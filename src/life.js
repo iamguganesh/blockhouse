@@ -2,7 +2,7 @@ import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
 import { meetingPlaces, rendezvous, conversation } from "./community.js";
-import { ITEMS, box2, LAKES, WOODS, edge } from "./config.js";
+import { ITEMS, box2, LAKES, WOODS } from "./config.js";
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function local(o, x, z) {
   const c = Math.cos(o.a),
@@ -140,7 +140,9 @@ export function route(objects, start, end, pad = 0.12) {
   const barriers = objects.filter((o) => !o.len);
   const regions = [...LAKES, ...WOODS];
   const ok = (p) =>
-    Math.hypot(p.x, p.z) < edge(Math.atan2(p.z, p.x)) &&
+    Math.abs(p.x) < 163 &&
+    p.z >= -80 &&
+    p.z < 163 &&
     !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) &&
     !barriers.some((o) => contains(o, p, pad));
   if (!ok(end)) return null;
@@ -190,7 +192,7 @@ export function route(objects, start, end, pad = 0.12) {
       return path;
     }
     for (const [dx, dz] of offsets) {
-      const key = p.key + dx * 1024 + dz * 2;
+      const key = p.key + dx * 2048 + dz * 2;
       if (best.get(key) <= p.g + 0.5) continue;
       const next = { x: p.x + dx, z: p.z + dz };
       const onLane = lanes.some(

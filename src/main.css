@@ -81,20 +81,6 @@ nav button {
   text-align: center;
   pointer-events: none;
 }
-#turn {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 9;
-  background: #2f6b66;
-  color: #fff;
-  place-items: center;
-}
-@media (orientation: landscape) and (pointer: coarse) {
-  #turn {
-    display: grid;
-  }
-}
 #view {
   position: fixed;
   right: 8px;
@@ -625,4 +611,174 @@ header button:hover,
 }
 #panel .catalog:has(.premium) .tile span {
   font-size: clamp(10px, 2.85vw, 12px);
+}
+.atlas {
+  margin: auto;
+  width: min(94vw, 540px);
+  max-height: 92dvh;
+  border: none;
+  border-radius: 22px;
+  padding: 16px;
+  color: #193d4b;
+  background: #f3f9f7;
+  box-shadow: 0 15px 70px #05243860;
+}
+.atlas::backdrop {
+  background: #061b2e9c;
+  backdrop-filter: blur(4px);
+}
+.atlas header,
+.atlas footer,
+.atlas .legend {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: none;
+  color: inherit;
+  padding: 0;
+  gap: 10px;
+  margin: 0 0 13px;
+  box-shadow: none;
+}
+.atlas header strong {
+  margin-left: auto;
+  color: #11755f;
+}
+.atlas h2 {
+  font-size: 24px;
+  font-weight: 800;
+  margin: 0;
+}
+.atlas small {
+  display: block;
+  font-size: 11px;
+  color: #54727a;
+  margin: 3px 0;
+}
+.atlas .map {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1.5;
+  background: #91bc74;
+  overflow: hidden;
+  border-radius: 11px;
+}
+.atlas svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  z-index: -1;
+}
+.atlas .map button {
+  padding: 0;
+  min-width: 0;
+  border: 1px solid #f5fff965;
+  box-shadow: none;
+  border-radius: 0;
+  font-size: clamp(9px, 2.6vw, 13px);
+  font-weight: 750;
+  color: white;
+  text-shadow: 0 1px 3px #14373b;
+}
+.atlas .map .owned {
+  background: #70ce8030;
+}
+.atlas .map .sale {
+  background: #10798b9e;
+  font-size: 19px;
+}
+.atlas .map .locked {
+  background: #173344ca;
+}
+.atlas .map .chosen {
+  background: #e99e26;
+  border: 2px solid white;
+}
+.atlas .map button:focus {
+  outline: 2px solid #fff6b0;
+  outline-offset: -3px;
+}
+.atlas .legend {
+  justify-content: center;
+  gap: 12px;
+  margin: 10px 0 18px;
+}
+.atlas .legend span {
+  font-size: 11px;
+}
+.atlas .legend span:before {
+  content: "";
+  display: inline-block;
+  border-radius: 3px;
+  background: #8abb70;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+}
+.atlas .legend span:nth-child(2):before {
+  background: #338c94;
+}
+.atlas .legend span:last-child:before {
+  background: #25485a;
+}
+.atlas footer {
+  margin: 14px 0 0;
+}
+.atlas footer button:first-child {
+  background: #dbe9ed;
+  color: #163d50;
+}
+.atlas footer button:last-child {
+  flex: 1;
+  background: #0f775f;
+}
+#tools #map {
+  display: grid;
+  place-items: center;
+  padding: 7px;
+  background: #1e5368;
+  border-radius: 10px;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  body > header {
+    right: auto;
+    width: 310px;
+  }
+  #tools {
+    left: auto;
+    top: 8px;
+    right: 8px;
+  }
+  #view {
+    top: 72px;
+  }
+  #note {
+    top: 63px;
+  }
+  #bar {
+    left: 10px;
+    right: auto;
+    width: min(360px, 60vw);
+  }
+  #panel {
+    left: 10px;
+    right: auto;
+    width: min(380px, 61vw);
+    max-height: 51dvh;
+  }
+  .atlas {
+    width: min(90vw, 62vh);
+    padding: 9px;
+  }
+  .atlas header,
+  .atlas .legend,
+  .atlas footer {
+    margin: 4px 0;
+  }
+  .atlas .map button {
+    font-size: 9px;
+  }
 }

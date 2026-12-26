@@ -272,7 +272,7 @@ export function stopGap(net, p, dx, dz) {
   return gap;
 }
 export function spawn(h) {
-  return Array.from({ length: 72 }, (_, i) => {
+  return Array.from({ length: 144 }, (_, i) => {
     const side = i % 2 ? 1 : -1,
       outer = i % 4 >= 2;
     return {
@@ -284,7 +284,7 @@ export function spawn(h) {
       x:
         h.x +
         side *
-          (((Math.floor(i / 4) * (h.len / 18) +
+          (((Math.floor(i / 4) * (h.len / 36) +
             (i % 4) * 2.1 +
             Math.sin(i * 17) * 1.4) %
             h.len) -

@@ -1,3 +1,4 @@
+import { initLand } from "./land.js";
 import { payday } from "./banking.js";
 import { utilities, neighbourhoodDay } from "./utilities.js";
 import { civicDay } from "./civic.js";
@@ -84,6 +85,7 @@ export function normalize(s) {
       o.floors = Math.ceil(o.units.length / (o.roomsPerFloor || 1));
     }
   }
+  initLand(s);
   settle(s);
   return s;
 }
