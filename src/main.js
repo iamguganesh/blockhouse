@@ -11,6 +11,7 @@ import {
 } from "./progress.js";
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
+import { zonePlots, zoneSpec, growZones, zoneMarks, drawZones } from "./zones.js";
 import { batch, gesture } from "./models.js";
 import {
   people,
@@ -338,6 +339,7 @@ const mark = new THREE.Mesh(
 );
 mark.visible = false;
 scene.add(mark);
+scene.add(zoneMarks);
 function draw() {
   outline();
   world.traverse((m) => {
