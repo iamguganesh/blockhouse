@@ -145,7 +145,8 @@ test("corner highway leaves the centre free and migrates earlier connections", (
   const s = fresh();
   const h = s.objects[0];
   assert.ok(Math.abs(h.x * Math.sin(h.a) + h.z * Math.cos(h.a)) > 49);
-  assert.ok(Math.hypot(snap([h], { x: 22, z: -47 }, 3).x - 22) < 1);
+  assert.equal(h.a, 0);
+  assert.equal(snap([h], { x: 10, z: -49 }, 3).z, h.z);
   const old = { ...make("road", 0, -40, 0, 180), fixed: true, highway: true };
   const street = make("road", 0, -32, Math.PI / 2, 16);
   s.objects = [old, street];
@@ -292,4 +293,26 @@ test("school, clinic and memorials change daily routines", () => {
     "clinic",
   ])
     assert.ok(model(make(type, 0, 0)).children.length);
+});
+
+test("diagonal saves keep their street entrances and get a single straight highway", () => {
+  const s = fresh();
+  const old = {
+    ...make("road", 35, -35, -Math.PI / 4, 150),
+    fixed: true,
+    highway: true,
+    corner: true,
+  };
+  const street = make("road", 22, -40, Math.PI / 2, 16);
+  s.objects = [old, street];
+  normalize(s);
+  normalize(s);
+  assert.equal(s.objects.length, 3);
+  assert.equal(s.objects.find((o) => o.highway).a, 0);
+  assert.ok(linked(s).has(street));
+  assert.ok(s.objects.find((o) => o.feeder).len < 5);
+  s.objects = [{ ...old, fixed: true }];
+  normalize(s);
+  assert.equal(s.objects.length, 1);
+  assert.equal(s.objects[0].a, 0);
 });

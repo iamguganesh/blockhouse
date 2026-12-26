@@ -15,45 +15,59 @@ export function normalize(s) {
     graphics: s.graphics || "high",
     radius: s.radius ?? (s.v < 4 ? 70 : 22),
   });
-  // Reuse an occupied map's former access road as a local feeder.
+  // Retain only the stretch between existing junctions and the new edge.
   const old = s.objects.find(
-    (o) => o.fixed && (o.gate || o.highway) && !o.corner,
+    (o) => o.fixed && (o.gate || o.highway) && !o.north,
   );
   if (old) {
-    const connected = s.objects.some(
-      (o) =>
-        o !== old &&
-        o.type === "road" &&
-        Math.abs(o.z - old.z) <= (Math.abs(Math.sin(o.a)) * o.len) / 2 + 1.7,
+    const diagonal = !!old.corner && Math.abs(old.a) > 0.01;
+    old.fixed = false;
+    const junctions = network(s.objects).get(old) || [];
+    const north = Math.min(
+      -51,
+      ...s.objects.filter((o) => !o.len).map((o) => o.z - 8),
+      ...(s.zones || []).flatMap((q) => q.plots.map(([, z]) => z - 8)),
     );
-    if (connected || s.objects.some((o) => o.units)) {
+    const h = highway(north);
+    s.objects.push(h);
+    if (diagonal) {
+      s.objects = s.objects.filter((o) => o !== old);
+      if (junctions.length) {
+        const edgeX = old.x + (north - old.z) / -Math.tan(old.a);
+        const a = Math.min(edgeX, ...junctions.map((p) => p.x));
+        const b = Math.max(edgeX, ...junctions.map((p) => p.x));
+        if (b - a > 0.05) {
+          const x = (a + b) / 2;
+          s.objects.push({
+            ...make(
+              "road",
+              x,
+              north - (x - edgeX) * Math.tan(old.a),
+              old.a,
+              (b - a) / Math.cos(old.a),
+            ),
+            feeder: true,
+          });
+        }
+      }
+    } else if (junctions.length || s.objects.some((o) => o.units)) {
       delete old.gate;
       delete old.highway;
-      old.fixed = false;
       old.feeder = true;
-    } else s.objects = s.objects.filter((o) => o !== old);
-    const offset = Math.max(
-      70,
-      ...s.objects.filter((o) => !o.len).map((o) => o.x - o.z + 11),
-    );
-    const h = highway(offset);
-    s.objects.push(h);
-    if (s.objects.includes(old)) {
-      // Join outside the developed area if the old alignment ends early.
-      const x = Math.min(old.x + old.len / 2 - 1, offset + old.z);
-      if (Math.abs(x - offset - old.z) > 0.1)
+      const x = Math.min(old.x + old.len / 2 - 1, 74);
+      if (Math.abs(old.z - north) > 0.1)
         s.objects.push({
           ...make(
             "road",
             x,
-            (x - offset + old.z) / 2,
+            (old.z + north) / 2,
             Math.PI / 2,
-            Math.abs(x - offset - old.z),
+            Math.abs(old.z - north),
           ),
           feeder: true,
         });
-    }
-    s.radius = Math.max(54, s.radius);
+    } else s.objects = s.objects.filter((o) => o !== old);
+    s.radius = Math.max(s.radius, 54, Math.abs(north) + 3);
   }
   for (const o of s.objects) {
     o.id = String(o.id ?? make(o.type, 0, 0).id);
@@ -169,12 +183,12 @@ function renew(s, o, random, live) {
   o.renewals = { day: s.day, decisions };
   return decisions;
 }
-function highway(offset = 70) {
+function highway(z = -51) {
   return {
-    ...make("road", offset / 2, -offset / 2, -Math.PI / 4, 150),
+    ...make("road", 0, z, 0, 180),
     fixed: true,
     highway: true,
-    corner: true,
+    north: true,
   };
 }
 export function fresh() {

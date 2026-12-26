@@ -349,7 +349,7 @@ function ribbon(g, o, width, color, off, lift) {
   m.userData.own = true;
   g.add(m);
 }
-export function model(o) {
+export function model(o, exits = []) {
   const g = new THREE.Group(),
     t = o.type,
     { w, d } = ITEMS[t];
@@ -387,14 +387,60 @@ export function model(o) {
           o.x + x * Math.cos(o.a) + z * Math.sin(o.a),
           o.z - x * Math.sin(o.a) + z * Math.cos(o.a),
         );
-      ribbon(g, o, 5.6, 0x353f4b, 0, 0.23);
+      ribbon(g, o, 5.6, 0x37414c, 0, 0.23);
+      // Split the divider, reflectors and shoulders at live street entrances.
+      const clear = (x, pad = 3) => exits.every((at) => Math.abs(x - at) > pad);
+      for (let x = -o.len / 2 + 0.75; x < o.len / 2; x += 1.5) {
+        if (!clear(x)) continue;
+        const y = ground(x, 0);
+        const slope = Math.atan2(
+          ground(x + 0.75, 0) - ground(x - 0.75, 0),
+          1.5,
+        );
+        add(g, 0xa7acaa, x, y + 0.39, 0, 1.51, 0.33, 0.21).rotation.z = slope;
+        if (Math.floor(x) % 3 === 0)
+          add(g, 0xffbc52, x, y + 0.58, 0, 0.17, 0.065, 0.23, box, true);
+      }
       for (const side of [-1, 1]) {
-        ribbon(g, o, 0.09, 0xffc35b, side * 0.11, 0.27);
-        ribbon(g, o, 0.12, 0xf6f4df, side * 2.55, 0.27);
+        ribbon(g, o, 0.06, 0xf2b64c, side * 0.19, 0.27);
+        ribbon(g, o, 0.24, 0x737b82, side * 2.68, 0.24);
+        for (const lane of [0.73, 1.94])
+          ribbon(g, o, 0.68, 0x404a54, side * lane, 0.245);
         for (let x = -o.len / 2; x < o.len / 2; x += 3) {
+          if (!clear(x, 2.6)) continue;
           const z = side * 1.33;
+          const edge = side * 2.51;
+          add(
+            g,
+            0xf6f4df,
+            x,
+            ground(x, edge) + 0.28,
+            edge,
+            3.02,
+            0.018,
+            0.085,
+          ).rotation.z = Math.atan2(
+            ground(x + 1.5, edge) - ground(x - 1.5, edge),
+            3,
+          );
+          if (side === -1) {
+            add(
+              g,
+              0xb9c5c7,
+              x,
+              ground(x, edge) + 0.59,
+              -2.74,
+              3.02,
+              0.16,
+              0.09,
+            ).rotation.z = Math.atan2(
+              ground(x + 1.5, edge) - ground(x - 1.5, edge),
+              3,
+            );
+            add(g, DARK, x, ground(x, edge) + 0.4, -2.74, 0.1, 0.44, 0.1);
+          }
           add(g, 0xf8f2e2, x, ground(x, z) + 0.3, z, 1.45, 0.02, 0.085);
-          if (x % 15 === 0) {
+          if (x % 18 === 0 && clear(x, 4)) {
             const y = ground(x, side * 2.65);
             add(g, DARK, x, y + 1.55, side * 2.65, 0.09, 3, 0.09);
             add(g, TRIM, x, y + 3, side * 2.35, 0.16, 0.12, 0.8);
@@ -426,7 +472,11 @@ export function model(o) {
       }
       return g;
     }
-    for (const e of [-1.38, 1.38]) ribbon(g, o, 0.56, 0xd6cfc0, e, 0.16);
+    for (const side of [-1, 1]) {
+      ribbon(g, o, 0.56, 0xb9babb, side * 1.38, 0.16);
+      ribbon(g, o, 0.09, 0xe6e1d9, side * 1.13, 0.18);
+      ribbon(g, o, 0.045, 0xeeeade, side * 0.99, 0.125);
+    }
     const c = Math.cos(o.a),
       s = Math.sin(o.a);
     for (let x = -o.len / 2 + 0.6; x < o.len / 2; x += 1.6)
