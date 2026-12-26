@@ -1,3 +1,9 @@
+import {
+  schedule,
+  serviceStep,
+  invalidateRoutes,
+  units,
+} from "./src/dispatch.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fresh, make, normalize, linked, apartments } from "./src/sim.js";
@@ -87,12 +93,32 @@ test("emergencies apply damage once, local services and paid response protect fa
     assert.equal(u.cond, 100 - rule.damage);
     assert.equal(s.money, before - rule.loss);
     startIncident(s, rule, a);
+    if (units[rule.type]) {
+      assert.ok(!rescue(s));
+      s.objects.push(make("road", 17.5, -15, Math.PI / 2, 40));
+      // Join town to the horizontal street at the apartment.
+      s.objects.push(
+        make("road", 0, 5, 0, 36),
+        make("road", 17.5, -43.75, Math.PI / 2, 17.5),
+      );
+      settle(s);
+      invalidateRoutes(s);
+    }
     assert.ok(rescue(s));
     assert.ok(!rescue(s));
+    serviceStep(s, 55);
+    assert.ok(s.incident.safe);
     civicDay(s);
     assert.equal(u.cond, 100 - rule.damage);
     service.x = 7;
-    assert.ok(startIncident(s, rule, a).safe);
+    startIncident(s, rule, a);
+    if (units[rule.type]) {
+      invalidateRoutes(s);
+      schedule(s);
+      assert.ok(!s.incident.safe);
+      serviceStep(s, 20);
+    }
+    assert.ok(s.incident.safe);
     civicDay(s);
     assert.equal(s.money, before - rule.loss * 1.25);
   }
@@ -106,12 +132,12 @@ test("population gates and rain control the disaster pool", () => {
   );
   s.peak = 90;
   s.weather = "Rain";
-  const random = [0, 0.98, 0];
+  const random = [0, 0.3, 0.98, 0, 0.3];
   civicDay(s, () => random.shift());
   assert.equal(s.incident.risk, "Flood");
   s.weather = "Clear";
   delete s.incident;
-  random.push(0, 0.98, 0);
+  random.push(0, 0.3, 0.98, 0, 0.3);
   civicDay(s, () => random.shift());
   assert.equal(s.incident.risk, "Fire");
 });
@@ -197,16 +223,23 @@ test("recycling takes priority and full landfills stop accepting waste", () => {
   const { s } = town(),
     land = make("landfill", 9, 3),
     recycle = make("recycling", 20, 0);
-  s.objects.push(land, recycle);
+  s.objects.push(land, recycle, make("road", 10, 7, 0, 26));
   settle(s);
+  schedule(s);
+  serviceStep(s, 30);
   assert.equal(land.used, 0);
   assert.equal(recycle.used, 15);
   recycle.cond = 0;
   land.stored = landfillLimit(land) - 7;
   distribute(s);
+  s.day++;
+  schedule(s);
+  serviceStep(s, 30);
   assert.equal(land.used, 7);
   neighbourhoodDay(s, () => 1);
   distribute(s);
+  s.day++;
+  schedule(s);
   assert.equal(land.used, 0);
   assert.equal(land.stored, 6000);
 });

@@ -58,6 +58,18 @@ export function distribute(s) {
             : u.capacity * plant.level
           : 0;
     }
+    if (type === "recycling") {
+      for (const plant of plants) plant.used = plant.processed || 0;
+      for (const h of homes) {
+        const need = (h.waste || 0) + (h.picked || 0);
+        h.supplies[type] = {
+          need,
+          received: h.picked || 0,
+          available: plants.some((b) => b.capacity > b.used) ? 1 : 0,
+        };
+      }
+      continue;
+    }
     const pairs = [];
     for (const home of homes) {
       home.supplies[type] = {
@@ -114,13 +126,11 @@ export function neighbourhoodDay(s, random) {
     (o) => o.type === "graveyard" && o.cond > 0,
   );
   for (const o of s.objects) {
-    if (o.type === "landfill")
-      o.stored = Math.min(landfillLimit(o), (o.stored || 0) + (o.used || 0));
     if (!o.units) continue;
     const dirty =
       o.environment?.air > 8 ||
       o.supplies?.water.received < o.supplies?.water.need ||
-      o.supplies?.recycling.received < o.supplies?.recycling.need;
+      o.waste > 0;
     for (const u of o.units) {
       if (!u.occupied || !u.family) continue;
       for (const p of u.family) {

@@ -66,6 +66,117 @@ function bench(g, x, z, r) {
   [0.65, 0.85].forEach((y) => add(s, WOOD, 0, y, -0.27, 1.4, 0.14, 0.07));
   [-0.6, 0.6].forEach((v) => add(s, DARK, v, 0.3, -0.05, 0.08, 0.6, 0.45));
 }
+// Local +Z is forward. The rear lift, crew and light bar animate independently.
+const contact = new THREE.MeshBasicMaterial({
+  color: 0x102335,
+  transparent: true,
+  opacity: 0.36,
+  depthWrite: false,
+});
+export function serviceVehicle(kind) {
+  const g = new THREE.Group(),
+    waste = kind === "waste",
+    police = kind === "security",
+    fire = kind === "firehouse";
+  const paint = waste
+    ? 0x24986e
+    : fire
+      ? 0xea432b
+      : police
+        ? 0x143969
+        : 0xfcfaf2;
+  const accent = waste
+    ? 0x9ccc54
+    : fire
+      ? 0xffdc58
+      : police
+        ? 0xf6f6ee
+        : 0xe6383d;
+  const len = police ? 2.28 : 3.16;
+  const cab = police ? 0.14 : 0.84;
+  const shadow = new THREE.Mesh(pole, contact);
+  shadow.position.y = 0.045;
+  shadow.scale.set(1.72, 0.012, len * 1.24);
+  g.add(shadow);
+  add(g, 0x263844, 0, 0.32, 0, 1.19, 0.32, len);
+  add(g, paint, 0, 0.62, 0, 1.24, 0.48, len);
+  add(g, 0x23445a, 0, 0.99, cab, 1.14, 0.45, police ? 1.36 : 1.16);
+  add(g, police ? TRIM : paint, 0, 1.26, cab, 1.25, 0.13, police ? 1.35 : 1.27);
+  add(g, 0xa6c4cc, 0, 0.35, len / 2, 1.34, 0.16, 0.12);
+  add(g, DARK, 0, 0.64, len / 2, 0.51, 0.22, 0.045);
+  for (const side of [-1, 1]) {
+    for (const z of [-len * 0.32, len * 0.32]) {
+      add(
+        g,
+        0x18232d,
+        0.59 * side,
+        0.32,
+        z,
+        0.57,
+        0.24,
+        0.57,
+        pole,
+      ).rotation.z = Math.PI / 2;
+      add(
+        g,
+        0xa9b5bc,
+        0.719 * side,
+        0.32,
+        z,
+        0.24,
+        0.03,
+        0.24,
+        pole,
+      ).rotation.z = Math.PI / 2;
+    }
+    add(g, 0xffebb4, 0.43 * side, 0.7, len / 2, 0.26, 0.15, 0.05, box, true);
+    add(g, 0xff3425, 0.44 * side, 0.59, -len / 2, 0.19, 0.16, 0.06, box, true);
+    add(g, accent, 0.632 * side, 0.71, 0, 0.04, 0.16, len - 0.07);
+  }
+  if (!police) {
+    add(g, paint, 0, 1.13, -0.65, 1.26, 0.85, 1.87);
+    if (fire) {
+      for (const side of [-1, 1]) {
+        add(g, 0xb9c9d0, 0.64 * side, 1.06, -0.65, 0.05, 0.58, 1.68);
+        add(g, TRIM, 0.3 * side, 1.64, -0.62, 0.07, 0.08, 1.94);
+      }
+      for (let i = 0; i < 7; i++)
+        add(g, TRIM, 0, 1.64, -1.45 + i * 0.27, 0.6, 0.07, 0.065);
+    } else if (waste) {
+      add(g, accent, 0, 1.58, -0.6, 1.3, 0.15, 1.89);
+      add(g, DARK, 0, 1.04, -1.58, 0.92, 0.54, 0.08);
+    } else {
+      add(g, accent, 0, 1.58, -0.64, 0.24, 0.06, 1.04);
+      add(g, accent, 0, 1.58, -0.64, 0.98, 0.06, 0.24);
+      for (const side of [-1, 1]) {
+        add(g, accent, 0.65 * side, 1.18, -0.7, 0.06, 0.49, 0.14);
+        add(g, accent, 0.65 * side, 1.18, -0.7, 0.06, 0.14, 0.5);
+      }
+    }
+  }
+  const lamps = [-1, 1].map((side) => {
+    const light = add(g, TRIM, 0.3 * side, 1.4, cab, 0.47, 0.15, 0.22);
+    light.material = new THREE.MeshBasicMaterial({
+      color: waste ? 0xffb422 : side === 1 ? 0x46acff : 0xff342b,
+    });
+    return light;
+  });
+  const lift = sub(g, 0, 0.57, -len / 2);
+  if (waste) {
+    add(lift, DARK, 0, -0.1, -0.22, 0.86, 0.1, 0.5);
+    add(lift, 0x628047, 0, 0.25, -0.25, 0.65, 0.64, 0.49);
+    add(lift, 0xffd252, 0, 0.59, -0.25, 0.69, 0.1, 0.52);
+  }
+  const crew = sub(g, 0, 0, 0);
+  add(crew, fire ? 0xffba3b : paint, 0, 0.49, 0, 0.38, 0.61, 0.33);
+  add(crew, 0xbd8763, 0, 0.97, 0, 0.34, 0.35, 0.35, ball);
+  add(crew, paint, 0, 1.11, 0, 0.41, 0.2, 0.41, ball);
+  for (const side of [-1, 1])
+    add(crew, DARK, side * 0.11, 0.13, 0, 0.15, 0.26, 0.18);
+  g.userData = { lamps, lift, crew };
+  g.scale.setScalar(0.72);
+  return g;
+}
 export function car(g, x, z, c, r) {
   const s = sub(g, x, 0, z, r);
   add(s, c, 0, 0.45, 0, 1, 0.42, 2);
@@ -465,6 +576,25 @@ export function model(o) {
   }
   if (["flat", "parking", "park", "store"].includes(t))
     add(b, 0x8d8275, 0, -1, 0, w, 2, d);
+  if (t === "bank") {
+    add(b, 0x9a9a91, 0, -0.48, 0, w, 1, d);
+    add(b, 0x1a5063, 0, 1.62, -0.44, 4.54, 3.2, 2.82);
+    for (const side of [-1, 1]) {
+      add(b, GLASS, side * 2.28, 1.61, -0.38, 0.04, 1.8, 2.23, box, true);
+      add(b, 0x65a2ac, side * 0.36, 1.12, 1.01, 0.68, 2.1, 0.05, box, true);
+      add(b, TRIM, side * 0.78, 1.44, 1.51, 0.31, 2.72, 0.31, pole);
+      add(b, TRIM, side * 2, 1.44, 1.51, 0.31, 2.72, 0.31, pole);
+      add(b, 0xf3bf5f, side * 1.5, 1.37, 1.1, 0.65, 1.1, 0.24);
+      add(b, DARK, side * 1.5, 1.54, 1.24, 0.45, 0.34, 0.04);
+    }
+    add(b, TRIM, 0, 2.88, 0, 4.9, 0.25, 3.99);
+    add(b, 0x165466, 0, 3.27, 0, 4.68, 0.61, 3.75);
+    add(b, 0xf3bd56, 0, 3.63, 0, 4.9, 0.18, 3.95);
+    add(b, 0xf9c24c, 0, 3.27, 1.95, 0.96, 0.15, 0.96, pole, true).rotation.x =
+      Math.PI / 2;
+    add(b, 0x245968, 0, 3.27, 2.06, 0.43, 0.43, 0.07).rotation.z = Math.PI / 4;
+    return g;
+  }
   if (t === "landfill" || t === "graveyard") {
     const waste = t === "landfill";
     add(b, waste ? 0x765e47 : 0x79a56a, 0, -0.52, 0, w, 1.1, d);

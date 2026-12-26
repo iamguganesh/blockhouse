@@ -1,3 +1,4 @@
+import { units, dispatch } from "./dispatch.js";
 import { ITEMS, LAKES } from "./config.js";
 
 export const protections = [
@@ -90,6 +91,7 @@ export function hire(o, p, residents) {
   return true;
 }
 export function respond(s) {
+  if (units[s.incident?.service]) return;
   if (s.incident && !s.incident.safe) {
     const event = s.incident;
     const target = s.objects.find((o) => o.id === event.target);
@@ -147,15 +149,18 @@ export function startIncident(s, rule, target) {
     service: rule.type,
     loss: rule.loss,
     damage: rule.damage,
-    safe: !!safe,
+    safe: !units[rule.type] && !!safe,
+    witness: target.units?.flatMap((u) => u.family || [])[0]?.name,
+    guarded: !!target.rich,
   };
   s.incident = incident;
-  if (safe)
+  if (incident.safe)
     incident.response = protectedBy ? ITEMS[rule.type].name : "Estate security";
   return incident;
 }
 export function rescue(s) {
   const e = s.incident;
+  if (units[e?.service]) return dispatch(s);
   if (!e || e.safe || s.money < e.loss / 4) return false;
   s.money -= e.loss / 4;
   e.safe = true;
@@ -170,10 +175,21 @@ export function civicDay(s, random = Math.random) {
   if (e) {
     const o = s.objects.find((b) => b.id === e.target);
     if (o && !e.safe) {
+      if (e.service === "security") {
+        if (e.warned || e.guarded) e.loss = Math.round(e.loss / 2);
+        const victim = o.units?.find((u) => u.account?.cash > 0)?.account;
+        if (victim) {
+          e.stolen = Math.min(victim.cash, Math.floor(e.loss / 3));
+          victim.cash -= e.stolen;
+        }
+      }
       s.money -= e.loss;
       for (const u of o.units || [o]) {
         u.cond = Math.max(0, u.cond - e.damage);
-        for (const p of u.family || []) p.mood = Math.max(-40, p.mood - 8);
+        for (const p of u.family || []) {
+          p.mood = Math.max(-40, p.mood - 8);
+          if (e.service === "clinic") p.health = Math.max(25, p.health - 12);
+        }
       }
     }
     s.lastIncident = { ...e, cancelled: !o };
@@ -190,6 +206,23 @@ export function civicDay(s, random = Math.random) {
     (r) =>
       s.peak >= r.threshold && (r.risk !== "Flood" || s.weather === "Rain"),
   );
+  const patients = s.objects.filter((o) =>
+    o.units?.some((u) => u.family?.some((p) => p.health < 65)),
+  );
+  if (s.peak >= 20 && (patients.length || random() > 0.8)) {
+    const homes = patients.length
+      ? patients
+      : s.objects.filter((o) => o.population);
+    if (homes.length) {
+      startIncident(
+        s,
+        { type: "clinic", risk: "Medical emergency", loss: 900, damage: 0 },
+        homes[Math.floor(random() * homes.length)],
+      );
+      s.incident.opens = Math.floor(random() * 11) + 3;
+      return "";
+    }
+  }
   const rule = pool[Math.floor(random() * pool.length)];
   const targets = s.objects.filter(
     (o) => o.cond > 0 && (o.units?.some((u) => u.occupied) || slots(o)),
@@ -207,5 +240,6 @@ export function civicDay(s, random = Math.random) {
     rule,
     choices[Math.floor(random() * choices.length)],
   );
-  return event.risk + (event.safe ? " · Protected" : " · Open Town for help");
+  event.opens = Math.floor(random() * 12) + 3;
+  return "";
 }

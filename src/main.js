@@ -1,4 +1,15 @@
 import {
+  activeIncident,
+  assigned,
+  invalidateRoutes,
+  responseOption,
+  schedule,
+  serviceStep,
+  units,
+} from "./dispatch.js";
+import { ledger } from "./banking.js";
+import { serviceVehicle } from "./models.js";
+import {
   utilities,
   resourceFor,
   totals,
@@ -323,6 +334,8 @@ function sync() {
     ]),
   );
   assignCars(state);
+  invalidateRoutes(state);
+  schedule(state);
   for (const [id, m] of fleet)
     if (!state.vehicles[id]) {
       scene.remove(m);
@@ -338,6 +351,215 @@ function sync() {
       scene.add(m);
     }
   }
+}
+const binLayer = new THREE.Group();
+scene.add(binLayer);
+const binShape = new THREE.BoxGeometry(0.58, 0.69, 0.55),
+  lidShape = new THREE.BoxGeometry(0.66, 0.11, 0.62);
+const binBase = new THREE.MeshLambertMaterial({ color: 0x235748 });
+const binLid = new THREE.MeshLambertMaterial({ color: 0xf9b743 });
+function bins() {
+  binLayer.clear();
+  for (const o of state.objects)
+    if (o.units && o.waste) {
+      const x = o.x + 1.88 * Math.cos(o.a) + 2.7 * Math.sin(o.a),
+        z = o.z - 1.88 * Math.sin(o.a) + 2.7 * Math.cos(o.a);
+      const body = new THREE.Mesh(binShape, binBase),
+        lid = new THREE.Mesh(lidShape, binLid);
+      body.rotation.y = lid.rotation.y = o.a;
+      body.position.set(x, height(x, z) + 0.38, z);
+      lid.position.copy(body.position);
+      lid.position.y += 0.37;
+      binLayer.add(body, lid);
+    }
+}
+const serviceModels = new Map();
+let tracking = null;
+const streamGeometry = new THREE.BufferGeometry();
+const jet = new THREE.Line(
+  streamGeometry,
+  new THREE.LineBasicMaterial({ color: 0xa6eaff }),
+);
+scene.add(jet);
+function renderDispatch(dt) {
+  const resolved = serviceStep(state, dt);
+  const trips = state.trips || [];
+  jet.visible = false;
+  for (const [t, m] of serviceModels)
+    if (!trips.includes(t)) {
+      scene.remove(m);
+      for (const light of m.userData.lamps) light.material.dispose();
+      serviceModels.delete(t);
+      if (tracking === t) close();
+    }
+  for (const t of trips) {
+    let m = serviceModels.get(t);
+    if (!m) {
+      m = serviceVehicle(t.kind);
+      scene.add(m);
+      serviceModels.set(t, m);
+    }
+    m.position.set(t.x, height(t.x, t.z) + 0.16 + (t.lift || 0), t.z);
+    const dx = Math.sin(t.angle) * 0.45,
+      dz = Math.cos(t.angle) * 0.45;
+    m.rotation.order = "YXZ";
+    const slope = (x, z) =>
+      height(x, z) + elevation(state.objects, { x, z }, t.angle);
+    m.rotation.x = Math.atan2(
+      slope(t.x - dx, t.z - dz) - slope(t.x + dx, t.z + dz),
+      0.9,
+    );
+    m.rotation.y = t.angle;
+    const { lamps, lift, crew } = m.userData;
+    lamps.forEach(
+      (lamp, i) => (lamp.visible = Math.floor(state.clock * 8 + i) % 2 === 0),
+    );
+    const working = t.wait > 0 && !t.returning;
+    lift.visible = working;
+    lift.rotation.x = 1.9 * Math.sin(t.wait * 1.63);
+    crew.visible = working;
+    if (working) {
+      const b = properties.get(t.to)?.o;
+      if (b) {
+        const a = Math.atan2(b.x - t.x, b.z - t.z) - t.angle;
+        crew.position.set(Math.sin(a) * 1.4, 0, Math.cos(a) * 1.4);
+        if (t.kind === "firehouse") {
+          const end = new THREE.Vector3(b.x, height(b.x, b.z) + 1.8, b.z);
+          const start = m.position.clone();
+          start.y += 1.18;
+          const mid = start.clone().lerp(end, 0.5);
+          mid.y += 2;
+          jet.geometry.setFromPoints(
+            new THREE.QuadraticBezierCurve3(start, mid, end).getPoints(16),
+          );
+          jet.frustumCulled = false;
+          jet.visible = true;
+        }
+      }
+    }
+    if (tracking === t) {
+      target.x = t.x;
+      target.z = t.z;
+      $("panel").firstChild.textContent =
+        units[t.kind] +
+        " · " +
+        (t.returning ? "Returning" : working ? "On scene" : "En route");
+    }
+  }
+  if (resolved) {
+    save(state);
+    hud();
+    if (screen) screen();
+    else if (sel && !$("rent") && !$("panel").querySelector("[data-submenu]"))
+      refresh();
+  }
+}
+function watchTrip(t) {
+  close();
+  tracking = t;
+  panel(units[t.kind] + " · Live", [["Stop", close]]);
+}
+function emergencyActions() {
+  const e = activeIncident(state);
+  if (!e || e.safe) return [];
+  const trip = assigned(state);
+  const option = responseOption(state);
+  const cost = units[e.service] ? option?.price : e.loss / 4;
+  const actions = [];
+  if (trip) actions.push(["Follow " + units[e.service], () => watchTrip(trip)]);
+  else if (cost != null)
+    actions.push([
+      (units[e.service] ? "Send " + units[e.service] : "Send help") +
+        (cost ? " " + cash(cost) : ""),
+      () => {
+        if (rescue(state)) {
+          save(state);
+          hud();
+          if (screen) screen();
+        }
+      },
+      cost > state.money,
+    ]);
+  else actions.push(["Roads", () => $("bar").children[1].click()]);
+  if (e.service === "security" && !e.warned)
+    actions.push([
+      "Warn neighbours",
+      () => {
+        e.warned = true;
+        save(state);
+        hud();
+        if (screen) screen();
+      },
+    ]);
+  return actions;
+}
+function alertCard() {
+  const card = $("incident"),
+    e = activeIncident(state);
+  card.hidden = true;
+  if (!e || e.safe || e.dismissed) return;
+  const b = properties.get(e.target)?.o;
+  if (!b) return;
+  card.hidden = false;
+  const trip = assigned(state);
+  const theft = e.service === "security";
+  const witness = e.witness || "A neighbour";
+  const text = trip
+    ? units[e.service] + (trip.wait ? " on scene" : " dispatched")
+    : units[e.service] && !responseOption(state)
+      ? "No route · Connect a street to the scene"
+      : theft
+        ? e.warned
+          ? "Neighbours alerted · Potential loss halved"
+          : witness +
+            " reported " +
+            ["a forced lock", "a stolen bag", "someone breaking in"][e.day % 3]
+        : "Help needed before midnight";
+  card.innerHTML = `<b>${e.risk} · ${label(b)}</b><small>${text}</small>`;
+  for (const [title, fn, off] of [
+    ["Locate", () => focus(b)],
+    ...emergencyActions(),
+    [
+      "×",
+      () => {
+        e.dismissed = true;
+        save(state);
+        alertCard();
+      },
+    ],
+  ]) {
+    const button = document.createElement("button");
+    button.textContent = title;
+    button.onclick = fn;
+    button.disabled = !!off;
+    if (title === "×") button.setAttribute("aria-label", "Dismiss alert");
+    card.append(button);
+  }
+}
+function bankPanel(bank, page = 0) {
+  close();
+  screen = () => bankPanel(bank, page);
+  const rows = ledger(state, bank);
+  const sum = rows.reduce((n, a) => n + a.savings, 0);
+  page = Math.min(page, Math.max(0, Math.ceil(rows.length / 8) - 1));
+  const visible = rows.slice(page * 8, page * 8 + 8);
+  panel(
+    `<b>${bank ? "Branch accounts" : "Household savings"}</b><strong>${cash(sum)}</strong><small>${rows.length} household${rows.length === 1 ? "" : "s"} · Daily deposits after rent and living costs</small>` +
+      visible
+        .map(
+          (a) =>
+            `<div class="ledger">${a.name} · #${a.owner}<b>${cash(a.savings)}</b><small>${!a.bank ? "Outside coverage" : a.change ? (a.change > 0 ? "+" : "") + cash(a.change) : "—"}</small></div>`,
+        )
+        .join(""),
+    [
+      ...(page ? [["Previous", () => bankPanel(bank, page - 1)]] : []),
+      ...(rows.length > (page + 1) * 8
+        ? [["Next", () => bankPanel(bank, page + 1)]]
+        : []),
+      ...(bank ? [["Branch", () => focus(bank)]] : []),
+      ["Close", close],
+    ],
+  );
 }
 function traffic(dt) {
   drive(state, dt);
@@ -644,6 +866,8 @@ function undoOptions() {
 
 let previousThanks;
 function hud() {
+  bins();
+  alertCard();
   nextRequest(state);
   const req = $("requests");
   req.textContent = state.request ? "♥ Request" : "♥ " + (state.favours || 0);
@@ -666,10 +890,10 @@ function hud() {
     event(state);
   $("manage").classList.toggle(
     "danger",
-    !!state.incident && !state.incident.safe,
+    !!activeIncident(state) && !activeIncident(state).safe,
   );
   $("manage").textContent =
-    state.incident && !state.incident.safe
+    activeIncident(state) && !activeIncident(state).safe
       ? "⚠ Town"
       : offers(state).length
         ? "Town •"
@@ -780,6 +1004,7 @@ function panel(html, actions = []) {
   p.append(row);
 }
 function close() {
+  tracking = null;
   wishRing.visible = false;
   planLayer.clear();
   drawZones(state);
@@ -857,7 +1082,7 @@ function overview(tab = "Homes") {
         tab === t,
       ]),
       [
-        state.incident
+        activeIncident(state)
           ? "⚠ City desk"
           : offers(state).length
             ? "City desk · Offers"
@@ -867,6 +1092,7 @@ function overview(tab = "Homes") {
       ["Utilities", utilityDesk],
       ["Land", landShop],
       ["Finances", finances],
+      ["Savings", () => bankPanel()],
       ["Close", close],
       ...actions,
     ],
@@ -892,7 +1118,7 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         "Follow",
@@ -1093,7 +1319,7 @@ function utilityDesk() {
   panel(
     "<b>Utilities</b><strong>Served / demand</strong>" +
       serviceRows() +
-      "<small>Recycling takes priority over landfill. Upgrades add capacity.</small>",
+      "<small>Trucks collect bins from 06:00. Connect homes and waste sites by road.</small>",
     [
       ...["water", "solar", "recycling", "landfill"].map((type) => [
         ITEMS[type].name + " " + cash(ITEMS[type].cost),
@@ -1186,6 +1412,7 @@ function homePanel(o) {
  <small>${o.rich ? "Guarded · Quiet · " : ""}${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
  ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
  ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
+ <small>Bins · ${o.waste || 0} kg ${u.account ? " · Savings " + cash(u.account.savings) : ""}</small>
  ${homeServices(o)}
  ${renewalSummary(o)}`;
   panel(html, [
@@ -1377,7 +1604,7 @@ const flood = piece(beacon, 0x38b7e4, 0, 0.36, 0, 8, 0.24, 8);
 flood.material.transparent = true;
 flood.material.opacity = 0.72;
 function emergencyMarker(time) {
-  const e = state.incident,
+  const e = activeIncident(state),
     o = properties.get(e?.target)?.o;
   beacon.visible = !!o && !e.safe;
   if (!beacon.visible) return;
@@ -1680,14 +1907,14 @@ const cityUnlocks = [...unlocks, ...milestonesList, ...publicBuildings].sort(
 function cityDesk() {
   close();
   screen = cityDesk;
-  const e = state.incident,
+  const e = activeIncident(state),
     last = state.lastIncident;
   const o = state.objects.find((b) => b.id === e?.target);
   const firms = state.objects.filter(slots);
   const jobs = residents.filter((p) => p.job).length;
   const summary =
     e && o
-      ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? "Protected by " + e.response : "Respond before midnight or lose " + cash(e.loss)}</blockquote>`
+      ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? e.response : assigned(state) ? units[e.service] + " dispatched" : units[e.service] && !responseOption(state) ? "No road route to this address" : "Respond before midnight or lose " + cash(e.warned || e.guarded ? Math.round(e.loss / 2) : e.loss)}</blockquote>`
       : last && !last.cancelled
         ? `<small>Day ${last.day} · ${last.risk} · ${last.safe ? last.response : cash(-last.loss)}</small>`
         : "";
@@ -1695,26 +1922,10 @@ function cityDesk() {
     `<b>City desk</b><strong>${jobs}/${firms.reduce((n, b) => n + slots(b), 0)} jobs</strong>` +
       summary,
     [
-      ...(o
-        ? [
-            ["Locate", () => focus(o)],
-            ...(!e.safe
-              ? [
-                  [
-                    "Send help " + cash(e.loss / 4),
-                    () => {
-                      if (rescue(state)) {
-                        hud();
-                        save(state);
-                        cityDesk();
-                      }
-                    },
-                    state.money < e.loss / 4,
-                  ],
-                ]
-              : []),
-          ]
-        : []),
+      ...(o ? [["Locate", () => focus(o)], ...emergencyActions()] : []),
+      ...(state.trips || [])
+        .filter((t) => t.kind === "waste")
+        .map((t) => ["Track waste truck #" + t.id, () => watchTrip(t)]),
       ...offers(state).map((deal) => [
         deal.name + " · " + ITEMS[deal.type].name + " +" + cash(deal.payment),
         () => {
@@ -1847,8 +2058,9 @@ function refresh() {
         [...undoOptions(), ["Done", close]],
       );
     const cover = protections.find((p) => p.type === build.type);
-    if (cover) highlight(build, cover.range);
-    if (resourceFor(build))
+    if (cover && !units[build.type]) highlight(build, cover.range);
+    if (build.type === "bank") highlight(build, 30);
+    if (resourceFor(build) && build.type !== "recycling")
       highlight(
         build,
         build.type === "landfill" ? 18 : resourceFor(build).range,
@@ -1865,7 +2077,9 @@ function refresh() {
       build.type === "landfill"
         ? "Pollution 18 m · " + impact(build)
         : resourceFor(build)
-          ? resourceFor(build).name + " · " + resourceFor(build).range + " m"
+          ? build.type === "recycling"
+            ? "Place beside a road"
+            : resourceFor(build).name + " · " + resourceFor(build).range + " m"
           : build.type === "bridge"
             ? "Connect both ramps"
             : build.type === "circle"
@@ -1977,9 +2191,32 @@ function refresh() {
         ]);
       else html += " · Filtered";
     }
+    if (o.type === "bank") {
+      highlight(o, 30);
+      const customers = ledger(state, o);
+      html +=
+        "<small>30 m · " +
+        customers.length +
+        " accounts · " +
+        cash(customers.reduce((n, a) => n + a.savings, 0)) +
+        " saved</small>";
+      actions.push(["Accounts", () => bankPanel(o)]);
+    }
+    if (
+      ["recycling", "landfill", "security", "clinic", "firehouse"].includes(
+        o.type,
+      )
+    ) {
+      const t = state.trips?.find((t) => t.base === o.id);
+      if (t) actions.push(["Follow " + units[t.kind], () => watchTrip(t)]);
+      else
+        html +=
+          "<small>Fleet · " + (o.cond ? "Ready" : "Needs repair") + "</small>";
+    }
     const resource = resourceFor(o);
     if (resource) {
-      highlight(o, o.type === "landfill" ? 18 : resource.range);
+      if (o.type !== "recycling")
+        highlight(o, o.type === "landfill" ? 18 : resource.range);
       html +=
         "<div>" +
         o.used +
@@ -1988,8 +2225,10 @@ function refresh() {
         " " +
         resource.unit +
         " · " +
-        resource.range +
-        " m coverage</div>";
+        (resource === utilities.recycling
+          ? "by truck"
+          : resource.range + " m coverage") +
+        "</div>";
       if (o.type === "landfill") {
         html +=
           "<small>" +
@@ -2020,8 +2259,8 @@ function refresh() {
     if (o.type === "clinic" || o.type === "school")
       highlight(o, o.type === "clinic" ? 22 : 24);
     const service = protections.find((r) => r.type === o.type);
-    if (service && o.cond) highlight(o, service.range);
-    if (service)
+    if (service && o.cond && !units[o.type]) highlight(o, service.range);
+    if (service && !units[o.type])
       html += " · " + service.risk + " cover " + service.range + " m";
     if (o.investor) html += " · Earnings " + cash(o.sales || 0);
     if (o.type === "store")
@@ -2083,7 +2322,7 @@ const groups = [
       ["gate"],
     ],
   ],
-  ["Services", "◆", [["store"], ["security"], ["lamp"]]],
+  ["Services", "◆", [["store"], ["bank"], ["security"], ["lamp"]]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ["fence"]]],
 ];
 function bar() {
@@ -2483,6 +2722,7 @@ function daily() {
   save(state);
 }
 function hour() {
+  schedule(state);
   staffing(state, residents, true);
   applications(state);
   routines(state);
@@ -2717,6 +2957,7 @@ renderer.setAnimationLoop((now) => {
   cam.lookAt(target);
   sun.position.set(target.x - 12, 24, target.z + 14);
   sun.target.position.copy(target);
+  renderDispatch(dt * speed);
   traffic(dt * speed);
   trimFoliage();
   renderer.render(scene, cam);

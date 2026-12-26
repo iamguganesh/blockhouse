@@ -7,6 +7,7 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  bank: I("Community bank", 5, 4, 4600, 95),
   landfill: I("Landfill", 7, 6, 850, 35),
   graveyard: I("Graveyard", 6, 5, 3000, 75),
   school: I("School", 6, 5, 6200, 155),

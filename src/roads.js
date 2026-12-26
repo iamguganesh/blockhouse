@@ -51,7 +51,7 @@ export function elevation(objects, p, angle) {
 export const bridgeHeight = (x) =>
   Math.min(3, Math.max(0, 12 - Math.abs(x)) * 0.4);
 // Split center lines at crossings and snapped endpoints. Search once from town.
-export function network(objects) {
+export function network(objects, stops) {
   const roads = roadPieces(objects);
   const nodes = new Map(roads.map((r) => [r, []]));
   function node(r, p) {
@@ -89,9 +89,32 @@ export function network(objects) {
         }
     }
   }
+  if (stops) {
+    for (const [building] of stops) {
+      if (building.highway) {
+        const entry = roads.find((r) => r === building);
+        if (entry)
+          stops.set(building, node(entry, local(entry, entry.len / 2 - 1, 0)));
+        continue;
+      }
+      let nearest,
+        limit = 12;
+      const door = facility(building).entrance;
+      for (const r of roads) {
+        if (r.highway || r.bridge || r.ring) continue;
+        const point = project(r, door),
+          gap = dist(point, door);
+        if (gap <= limit) {
+          nearest = { r, point };
+          limit = gap;
+        }
+      }
+      if (nearest) stops.set(building, node(nearest.r, nearest.point));
+    }
+  }
   const queue = [];
   for (const r of roads) {
-    if (r.fixed) {
+    if (r.fixed && !stops) {
       const start = node(r, local(r, r.len / 2 - 1, 0));
       start.cost = 0;
       queue.push(start);
@@ -321,4 +344,57 @@ export function snap(objects, p, range = 1.7) {
       }
     }
   return nearest;
+}
+
+// Insert curb stops before splitting streets, so a depot and a home can
+// share a street without travelling to town first. Never serialize the graph.
+export function serviceMap(objects) {
+  const stops = new Map(
+    objects
+      .filter(
+        (o) =>
+          o.highway ||
+          o.units ||
+          [
+            "recycling",
+            "landfill",
+            "clinic",
+            "security",
+            "firehouse",
+            "store",
+            "factory",
+            "company",
+            "bank",
+          ].includes(o.type),
+      )
+      .map((o) => [o, null]),
+  );
+  network(objects, stops);
+  return (source, target) => {
+    const start = stops.get(source),
+      end = stops.get(target);
+    if (!start || !end) return null;
+    const costs = new Map([[start, 0]]),
+      prev = new Map(),
+      queue = [start];
+    while (queue.length) {
+      queue.sort((a, b) => costs.get(b) - costs.get(a));
+      const n = queue.pop();
+      if (n === end) break;
+      for (const m of n.edges) {
+        const cost = costs.get(n) + dist(n, m);
+        if (cost >= (costs.get(m) ?? Infinity)) continue;
+        costs.set(m, cost);
+        prev.set(m, n);
+        queue.push(m);
+      }
+    }
+    if (!costs.has(end)) return null;
+    const line = [];
+    for (let n = end; n; n = prev.get(n))
+      if (!line.length || dist(n, line[0]) > 0.03)
+        line.unshift({ x: n.x, z: n.z });
+    if (line.length === 1) return [{ ...line[0], angle: 0 }];
+    return curved(lane(line, 0.53));
+  };
 }

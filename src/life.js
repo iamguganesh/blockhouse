@@ -1,3 +1,4 @@
+import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
 import { meetingPlaces, rendezvous, conversation } from "./community.js";
@@ -128,6 +129,7 @@ export function settle(s) {
     lot?.cars.push(u.family[0].id);
   }
   distribute(s);
+  accounts(s);
 }
 // A* with integer half-metre coordinates and a binary min heap.
 export function route(objects, start, end, pad = 0.12) {
@@ -398,6 +400,12 @@ function choices(s, p, home, u, open, crowd) {
       action = "Greeting arrivals";
       why = "Welcoming new neighbours";
       if (hour === 10) score += 6;
+    } else if (t === "bank") {
+      if (p.age < 18 || b.id !== u.account?.bank || hour < 10 || hour >= 18)
+        continue;
+      action = "Checking savings";
+      why = "Reviewing the household account";
+      if ((s.day + p.id) % 5 === 0) score += 13;
     } else if (t === "security") {
       if (hour < 17) continue;
       action = "Checking in with the guard";

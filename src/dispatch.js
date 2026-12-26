@@ -1,0 +1,307 @@
+import { serviceMap, dist, elevation } from "./roads.js";
+import { distribute, landfillLimit } from "./utilities.js";
+
+export const units = {
+  security: "Police",
+  firehouse: "Fire engine",
+  clinic: "Ambulance",
+  waste: "Garbage truck",
+};
+export const activeIncident = (s) =>
+  s.incident && s.clock >= (s.incident.opens || 0) ? s.incident : null;
+const depot = (o) => ["landfill", "recycling"].includes(o.type);
+const lookup = (s, id) => s.objects.find((b) => b.id === id);
+const cache = new WeakMap();
+function routes(s) {
+  let graph = cache.get(s);
+  if (!graph) {
+    graph = serviceMap(s.objects);
+    cache.set(s, graph);
+  }
+  return graph;
+}
+export function invalidateRoutes(s) {
+  cache.delete(s);
+  // A removed street must not let a truck finish its old route across grass.
+  for (const t of s.trips || []) {
+    const from = lookup(s, t.from),
+      to = lookup(s, t.to);
+    const path = from && to && routes(s)(from, to);
+    if (
+      !from?.cond ||
+      !to ||
+      !lookup(s, t.base)?.cond ||
+      !path ||
+      path.length !== t.path.length ||
+      path.some((p, i) => dist(p, t.path[i]) > 0.03)
+    ) {
+      t.cancelled = true;
+      if (t.fee && !t.returning) s.money += t.fee;
+      if (t.kind === "waste")
+        for (const [id, kg] of Object.entries(t.cargo)) {
+          const home = lookup(s, id);
+          if (home) {
+            home.waste = (home.waste || 0) + kg;
+            home.picked = Math.max(0, (home.picked || 0) - kg);
+          }
+        }
+    }
+  }
+  s.trips = (s.trips || []).filter((t) => !t.cancelled);
+}
+function depart(t, from, to, path) {
+  const first = path[0],
+    next = path[1];
+  Object.assign(t, {
+    from: from.id,
+    to: to.id,
+    path,
+    x: first.x,
+    z: first.z,
+    index: 1,
+    angle: next ? Math.atan2(next.x - first.x, next.z - first.z) : t.angle || 0,
+    wait: 0,
+    velocity: 0,
+  });
+}
+function launch(s, kind, base, to, path) {
+  s.nextTrip = (s.nextTrip || 0) + 1;
+  const t = { id: s.nextTrip, kind, base: base.id, cargo: {} };
+  depart(t, base, to, path);
+  (s.trips ??= []).push(t);
+  return t;
+}
+export function assigned(s) {
+  return s.trips?.find(
+    (t) =>
+      t.event === s.incident?.day &&
+      t.kind === s.incident?.service &&
+      !t.returning,
+  );
+}
+export function responseOption(s) {
+  const e = activeIncident(s);
+  if (!e || e.safe || !units[e.service] || assigned(s)) return null;
+  const target = lookup(s, e.target);
+  if (!target) return null;
+  const stations = s.objects
+    .filter((o) => o.cond !== 0 && (o.type === e.service || o.highway))
+    .sort(
+      (a, b) =>
+        Number(!!a.highway) - Number(!!b.highway) ||
+        dist(a, target) - dist(b, target),
+    );
+  for (const base of stations) {
+    const path = routes(s)(base, target);
+    if (path)
+      return {
+        base,
+        target,
+        path,
+        price: base.highway ? Math.ceil(e.loss / 4) : 0,
+      };
+  }
+  return null;
+}
+export function dispatch(s, automatic = false) {
+  const option = responseOption(s);
+  if (!option || option.price > s.money || (automatic && option.price))
+    return false;
+  const { price, base, target, path } = option;
+  s.money -= price;
+  Object.assign(launch(s, s.incident.service, base, target, path), {
+    event: s.incident.day,
+    fee: price,
+  });
+  return true;
+}
+function weight(t) {
+  return Object.values(t.cargo).reduce((n, v) => n + v, 0);
+}
+function available(b) {
+  const room =
+    b.type === "landfill" ? landfillLimit(b) - (b.stored || 0) : Infinity;
+  return Math.min(
+    room,
+    (b.type === "landfill" ? 100 : 80) * b.level - (b.processed || 0),
+  );
+}
+function stop(s, base, from, t) {
+  const load = t ? weight(t) : 0;
+  if (load >= available(base) || load >= 100) return false;
+  const candidates = s.objects
+    .filter(
+      (o) =>
+        o.units &&
+        o.waste > 0 &&
+        !s.trips?.some(
+          (other) => other !== t && other.to === o.id && other.kind === "waste",
+        ),
+    )
+    .sort(
+      (a, b) =>
+        (a.collected || 0) - (b.collected || 0) ||
+        dist(from, a) - dist(from, b),
+    );
+  for (const home of candidates) {
+    const path = routes(s)(from, home);
+    if (!path) continue;
+    if (t) depart(t, from, home, path);
+    else launch(s, "waste", base, home, path);
+    return true;
+  }
+  return false;
+}
+export function schedule(s) {
+  const e = activeIncident(s);
+  if (
+    e &&
+    !e.safe &&
+    units[e.service] &&
+    !assigned(s) &&
+    (e.service !== "security" || s.clock >= (e.opens || 0) + 3)
+  )
+    dispatch(s, true);
+  if (s.clock < 6 || s.clock >= 21) return;
+  if (s.collectionDay !== s.day) {
+    s.collectionDay = s.day;
+    for (const o of s.objects) {
+      if (depot(o)) o.processed = 0;
+      if (o.units) {
+        o.picked = 0;
+        o.generated = 0;
+      }
+    }
+  }
+  let updated = false;
+  for (const o of s.objects)
+    if (o.units && o.population > (o.generated || 0)) {
+      o.waste = (o.waste || 0) + o.population - (o.generated || 0);
+      o.generated = o.population;
+      updated = true;
+    }
+  if (updated) distribute(s);
+  const bases = s.objects
+    .filter((o) => depot(o) && o.cond > 0)
+    .sort(
+      (a, b) => Number(a.type === "landfill") - Number(b.type === "landfill"),
+    );
+  for (const base of bases)
+    if (!s.trips?.some((t) => t.base === base.id)) stop(s, base, base);
+}
+function arrive(s, t) {
+  const base = lookup(s, t.base),
+    target = lookup(s, t.to);
+  if (!base || !target) {
+    t.done = true;
+    return;
+  }
+  if (t.returning) {
+    if (t.kind === "waste") {
+      base.processed = (base.processed || 0) + weight(t);
+      if (base.type === "landfill")
+        base.stored = (base.stored || 0) + weight(t);
+      distribute(s);
+    }
+    t.done = true;
+    return;
+  }
+  if (t.kind === "waste") {
+    const amount = Math.max(
+      0,
+      Math.min(target.waste || 0, Math.min(100, available(base)) - weight(t)),
+    );
+    target.waste -= amount;
+    target.picked = (target.picked || 0) + amount;
+    target.collected = s.day;
+    t.cargo[target.id] = (t.cargo[target.id] || 0) + amount;
+    distribute(s);
+    if (stop(s, base, target, t)) return;
+  } else {
+    const e = s.incident;
+    if (e && e.day === t.event && e.target === target.id && !e.safe) {
+      e.safe = true;
+      e.response = units[t.kind] + " on scene";
+      if (t.kind === "clinic")
+        for (const u of target.units || [])
+          for (const p of u.family || [])
+            p.health = Math.min(100, p.health + 45);
+    }
+  }
+  const path = routes(s)(target, base);
+  if (path) {
+    t.returning = true;
+    depart(t, target, base, path);
+  } else t.done = true;
+}
+export function serviceStep(s, seconds) {
+  if (!s.trips?.length || seconds <= 0) return false;
+  let changed = false;
+  const cars = Object.values(s.vehicles || {}).filter(
+    (v) => v.status === "Arriving" || v.status === "Leaving",
+  );
+  const steps = Math.ceil(seconds * 24),
+    dt = seconds / steps;
+  for (let i = 0; i < steps; i++)
+    for (const t of s.trips) {
+      if (t.done) continue;
+      const p = t.path[t.index];
+      if (!p) {
+        t.wait += dt;
+        if (t.wait >= (t.returning ? 0.5 : t.kind === "waste" ? 1.9 : 2.6)) {
+          arrive(s, t);
+          changed = true;
+        }
+        continue;
+      }
+      const d = dist(t, p),
+        angle = Math.atan2(p.x - t.x, p.z - t.z);
+      const delta = Math.atan2(
+        Math.sin(angle - t.angle),
+        Math.cos(angle - t.angle),
+      );
+      const last = t.index === t.path.length - 1;
+      const max = Math.min(
+        t.kind === "waste" ? 4.2 : 7,
+        p.slow && d < 1.5 ? 3 : 8,
+        last ? Math.sqrt(d * 12) + 0.35 : 8,
+      );
+      t.velocity = Math.min(max, t.velocity + dt * 4);
+      const factor = Math.min(1, (t.velocity * dt) / (d || 1));
+      const next = {
+        x: t.x + (p.x - t.x) * factor,
+        z: t.z + (p.z - t.z) * factor,
+      };
+      const yieldTo = s.trips.some(
+        (v) =>
+          v !== t &&
+          !v.done &&
+          v.id < t.id &&
+          dist(v, next) < 2.3 &&
+          dist(v, next) < dist(v, t) &&
+          Math.abs(
+            (v.x - t.x) * Math.cos(angle) - (v.z - t.z) * Math.sin(angle),
+          ) < 0.86,
+      );
+      const blocked = cars.some(
+        (v) =>
+          dist(v, next) < 2.2 &&
+          dist(v, next) < dist(v, t) &&
+          Math.abs(
+            (v.x - t.x) * Math.cos(angle) - (v.z - t.z) * Math.sin(angle),
+          ) < 0.82 &&
+          Math.abs((v.lift || 0) - (t.lift || 0)) < 1.25,
+      );
+      if (yieldTo || blocked) {
+        t.velocity = 0;
+        continue;
+      }
+      t.angle += Math.max(-dt * 5, Math.min(dt * 5, delta));
+      t.x = next.x;
+      t.z = next.z;
+      t.lift = elevation(s.objects, t, t.angle);
+      if (factor >= 1 || d < 0.01) t.index++;
+    }
+  if (changed) s.trips = s.trips.filter((t) => !t.done);
+  return changed;
+}

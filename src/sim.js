@@ -1,3 +1,4 @@
+import { payday } from "./banking.js";
 import { utilities, neighbourhoodDay } from "./utilities.js";
 import { civicDay } from "./civic.js";
 import { network, accessRoute } from "./roads.js";
@@ -359,6 +360,7 @@ export function accrue(s) {
 export function tick(s, random = Math.random) {
   s.notice = "";
   s.day++;
+  payday(s);
   s.weather = ["Clear", "Cloudy", "Rain", "Clear"][s.day % 4];
   for (const o of s.objects)
     if (!o.fixed && !o.feeder && !o.units)
