@@ -1,3 +1,4 @@
+import { stopGap } from "./junctions.js";
 import { facility } from "./life.js";
 import { dist, driveway, network, elevation } from "./roads.js";
 export { driveway };
@@ -23,7 +24,7 @@ export function overlaps(a, b) {
   }
   return true;
 }
-function advance(c, dt, visible, bridges) {
+function advance(c, dt, visible, bridges, signals) {
   const arriving = c.status === "Arriving";
   const path = arriving ? c.road.arrival : c.road.departure;
   const goal = path[c.index],
@@ -45,6 +46,8 @@ function advance(c, dt, visible, bridges) {
   const heading = c.angle + Math.max(-dt * 4, Math.min(dt * 4, delta));
   const forward = Math.sin(angle),
     across = Math.cos(angle);
+  if (signals && !reverse)
+    cap = Math.min(cap, Math.sqrt(12 * stopGap(signals, c, forward, across)));
   // Yield outside the junction until the vehicle already crossing has cleared it.
   for (const j of c.road.junctions) {
     const gap = dist(c, j);
@@ -103,7 +106,7 @@ function advance(c, dt, visible, bridges) {
     c.velocity = 0;
   }
 }
-export function drive(state, seconds) {
+export function drive(state, seconds, signals) {
   if (seconds <= 0) return;
   const cars = Object.values(state.vehicles);
   const commute =
@@ -142,7 +145,7 @@ export function drive(state, seconds) {
     for (const c of moving) {
       if (!active(c)) continue;
       if (c.pause > 0) c.pause -= seconds / steps;
-      else advance(c, seconds / steps, visible, bridges);
+      else advance(c, seconds / steps, visible, bridges, signals);
     }
 }
 export function assignCars(state) {

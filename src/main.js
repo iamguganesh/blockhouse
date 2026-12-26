@@ -458,7 +458,7 @@ const jet = new THREE.Line(
 );
 scene.add(jet);
 function renderDispatch(dt) {
-  const resolved = serviceStep(state, dt);
+  const resolved = serviceStep(state, dt, through.net());
   const trips = state.trips || [];
   jet.visible = false;
   for (const [t, m] of serviceModels)
@@ -638,7 +638,7 @@ function bankPanel(bank, page = 0) {
   );
 }
 function traffic(dt) {
-  drive(state, dt);
+  drive(state, dt, through.net());
   for (const c of Object.values(state.vehicles)) {
     const m = fleet.get(c.id);
     m.visible = !["Away", "Blocked"].includes(c.status);
@@ -730,12 +730,10 @@ function draw() {
   });
   world.clear();
   const h = state.objects.find((o) => o.highway);
-  const exits = h
-    ? network(state.objects)
-        .get(h)
-        ?.filter((n) => n.cost > 0)
-        .map((n) => n.x - h.x)
-    : [];
+  const exits = through
+    .rebuild(state.objects)
+    .lights.filter((j) => j.highway)
+    .map((j) => j.x - h.x);
   for (const o of state.objects)
     world.add(batch(model(o, o === h ? exits : [])));
   sync();
@@ -2911,10 +2909,7 @@ renderer.setAnimationLoop((now) => {
     )
       refresh();
   }
-  through(
-    state.objects.find((o) => o.highway),
-    dt * speed,
-  );
+  through(state, dt * speed);
   van.visible = !!state.shuttle?.path;
   if (van.visible) {
     const { time, path, length } = state.shuttle;

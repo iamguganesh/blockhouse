@@ -1,3 +1,4 @@
+import { stopGap } from "./junctions.js";
 import { serviceMap, dist, elevation } from "./roads.js";
 import { distribute, landfillLimit } from "./utilities.js";
 
@@ -234,7 +235,7 @@ function arrive(s, t) {
     depart(t, target, base, path);
   } else t.done = true;
 }
-export function serviceStep(s, seconds) {
+export function serviceStep(s, seconds, signals) {
   if (!s.trips?.length || seconds <= 0) return false;
   let changed = false;
   const cars = Object.values(s.vehicles || {}).filter(
@@ -267,6 +268,11 @@ export function serviceStep(s, seconds) {
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
       t.velocity = Math.min(max, t.velocity + dt * 4);
+      if (signals && (t.kind === "waste" || t.returning))
+        t.velocity = Math.min(
+          t.velocity,
+          Math.sqrt(12 * stopGap(signals, t, Math.sin(angle), Math.cos(angle))),
+        );
       const factor = Math.min(1, (t.velocity * dt) / (d || 1));
       const next = {
         x: t.x + (p.x - t.x) * factor,

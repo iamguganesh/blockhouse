@@ -51,7 +51,7 @@ export function elevation(objects, p, angle) {
 export const bridgeHeight = (x) =>
   Math.min(3, Math.max(0, 12 - Math.abs(x)) * 0.4);
 // Split center lines at crossings and snapped endpoints. Search once from town.
-export function network(objects, stops) {
+export function network(objects, stops, includeEnds = false) {
   const roads = roadPieces(objects);
   const nodes = new Map(roads.map((r) => [r, []]));
   function node(r, p) {
@@ -112,6 +112,9 @@ export function network(objects, stops) {
       if (nearest) stops.set(building, node(nearest.r, nearest.point));
     }
   }
+  if (includeEnds)
+    for (const r of roads)
+      for (const side of [-0.5, 0.5]) node(r, local(r, r.len * side, 0));
   const queue = [];
   for (const r of roads) {
     if (r.fixed && !stops) {
@@ -139,7 +142,7 @@ export function network(objects, stops) {
   }
   return nodes;
 }
-function lane(points, offset) {
+export function lane(points, offset) {
   return points.map((p, i) => {
     const a = points[i - 1] || p,
       b = points[i + 1] || p;
@@ -151,7 +154,7 @@ function lane(points, offset) {
     return { x: p.x - dz * k, z: p.z + dx * k };
   });
 }
-function curved(points) {
+export function curved(points) {
   const path = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
     const a = points[i - 1],
