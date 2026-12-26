@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { fresh, make } from "./src/sim.js";
 import { people, settle, routines, resolveVisits, walk } from "./src/life.js";
 import { shuttle, conversation } from "./src/community.js";
-test("an empty neighbourhood gets its first family through the gate", () => {
+test("an empty neighbourhood gets its first family from the highway", () => {
   const s = fresh();
   assert.deepEqual(
     s.objects.map((o) => o.type),
     ["road"],
   );
   assert.equal(people(s).length, 0);
-  assert.ok(s.objects[0].gate);
+  assert.ok(s.objects[0].highway);
+  assert.ok(!s.objects[0].gate);
   const home = make("flat", 0, -4);
   home.units[0].expected = true;
   s.objects.push(home);

@@ -1,0 +1,64 @@
+import * as THREE from "three";
+import { height } from "./config.js";
+
+// Four streams of through traffic in three draw calls.
+export function highwayTraffic(scene) {
+  const count = 72;
+  const box = new THREE.BoxGeometry();
+  const parts = [0xffffff, 0x25465b, 0xffe19b].map((color) => {
+    const m = new THREE.InstancedMesh(
+      box,
+      new THREE.MeshLambertMaterial({ color }),
+      count,
+    );
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(m);
+    return m;
+  });
+  const palette = [
+    0xe8debd, 0x4276a4, 0xfccc63, 0xc54837, 0xf5f6f7, 0x4e867f, 0x49516b,
+  ];
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++)
+    parts[0].setColorAt(i, new THREE.Color(palette[(i * 3) % 7]));
+  let elapsed = 0;
+  return (r, dt) => {
+    for (const m of parts) m.visible = !!r;
+    if (!r) return;
+    elapsed += dt;
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 ? 1 : -1,
+        outer = i % 4 >= 2,
+        truck = outer && i % 5 === 0;
+      const x =
+        r.x +
+        side *
+          (((Math.floor(i / 4) * 10 +
+            (i % 4) * 3.1 +
+            Math.sin(i * 17) * 2.6 +
+            elapsed * (outer ? 7 : 10)) %
+            180) -
+            90);
+      const z = r.z + side * (outer ? 1.94 : 0.73),
+        y = height(x, z) + 0.24;
+      const put = (j, dx, dy, w, h, d) => {
+        dummy.position.set(x + side * dx, y + dy, z);
+        dummy.scale.set(w, h, d);
+        dummy.updateMatrix();
+        parts[j].setMatrixAt(i, dummy.matrix);
+      };
+      put(0, 0, 0.33, truck ? 2.85 : 1.72, 0.47, 0.83);
+      put(
+        1,
+        -0.1,
+        truck ? 0.85 : 0.67,
+        truck ? 2.15 : 0.94,
+        truck ? 0.93 : 0.34,
+        0.74,
+      );
+      put(2, truck ? 1.44 : 0.87, 0.39, 0.035, 0.1, 0.61);
+    }
+    for (const m of parts) m.instanceMatrix.needsUpdate = true;
+  };
+}

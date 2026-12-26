@@ -350,3 +350,102 @@ header,
   color: #aa442c;
   font-size: 12px;
 }
+/* Map controls */
+header,
+nav,
+#tools,
+#view {
+  background: #142b3bf2;
+  color: #e4f2ff;
+  box-shadow: 0 4px 18px #122d4152;
+  border: 1px solid #ffffff25;
+  border-radius: 16px;
+}
+header {
+  padding: 6px 9px;
+  font-variant-numeric: tabular-nums;
+}
+header button,
+#tools button,
+#view button,
+nav button {
+  background: transparent;
+  color: #effaff;
+  box-shadow: none;
+}
+#tools {
+  padding: 3px 6px;
+  align-items: center;
+  left: max(8px, calc(50% - 245px));
+  gap: 1px;
+}
+#tools #population,
+#money {
+  color: #70f2bf;
+  background: none;
+}
+#tools #population {
+  font-size: 14px;
+}
+#speed,
+#tools #requests.active {
+  background: #276283;
+}
+nav button {
+  border-radius: 11px;
+  padding: 7px 0;
+  font-weight: 700;
+}
+nav button span {
+  color: #76cfff;
+  font-size: 24px;
+  margin-bottom: 2px;
+}
+nav button:first-child span {
+  color: #73edbb;
+}
+nav button:nth-child(3) span {
+  color: #ffc968;
+}
+nav button:last-child span {
+  color: #b4db75;
+}
+nav button:hover,
+nav button.on,
+header button:hover,
+#tools button:hover,
+#view button:hover {
+  background: #315671;
+}
+#panel {
+  background: #f4fafaf7;
+  padding: 14px;
+  bottom: calc(86px + env(safe-area-inset-bottom));
+  border: 1px solid #ffffffb0;
+}
+#panel button {
+  border-radius: 9px;
+  background: #244862;
+}
+#panel button:first-child {
+  background: #15775f;
+}
+#panel button:hover {
+  background: #206b91;
+}
+#panel select {
+  background: #deedf1;
+}
+#view {
+  padding: 3px;
+  gap: 2px;
+}
+#view button {
+  padding: 7px 9px;
+}
+#note {
+  font-size: 13px;
+}
+#debug:empty {
+  display: none;
+}

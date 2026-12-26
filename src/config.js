@@ -7,6 +7,7 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  gate: I("Entrance gate", 3.8, 0.65, 950, 12),
   flat: I("House", 5, 5, 8000, 200),
   road: I("Road", 0, 3.32, 120, 3, true),
   path: I("Path", 0, 1, 60, 1, true),
@@ -25,19 +26,27 @@ export const surfaces = {
   gravel: { name: "Gravel", cost: 80, upkeep: 4, color: 0x90867b },
 };
 export const label = (o) =>
-  o.roomsPerFloor === 5
-    ? "Apartment"
-    : o.type === "road"
-      ? surfaces[o.surface || "asphalt"].name + " road"
-      : ITEMS[o.type].name;
+  o.highway
+    ? "Highway"
+    : o.special
+      ? o.special
+      : o.rich
+        ? "Estate " + (o.roomsPerFloor ? "apartments" : "homes")
+        : o.roomsPerFloor === 5
+          ? "Apartment"
+          : o.type === "road"
+            ? surfaces[o.surface || "asphalt"].name + " road"
+            : ITEMS[o.type].name;
 const rates = (o) =>
   o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];
 export const price = (o) =>
-  o.roomsPerFloor === 5
+  (o.rich ? 1.5 : 1) *
+  (o.unlock === 5000 ? 3 : o.unlock ? 1.7 : 1) *
+  (o.roomsPerFloor === 5
     ? 24000
-    : Math.round(rates(o).cost * (o.len ? o.len / 2 : 1));
+    : Math.round(rates(o).cost * (o.len ? o.len / 2 : 1)));
 export const upkeep = (o) =>
-  o.fixed
+  o.fixed || o.feeder
     ? 0
     : o.units
       ? 200 + 85 * (o.units.length - 1)
@@ -66,5 +75,12 @@ export function height(x, z) {
 export const edge = (a) => 60 + 4 * Math.sin(3 * a) + 3 * Math.cos(5 * a);
 export const box2 = (o) => ({
   w: o.len || ITEMS[o.type].w,
-  d: ITEMS[o.type].d,
+  d: o.highway ? 5.6 : ITEMS[o.type].d,
 });
+
+export const unlocks = [
+  { unlock: 1000, type: "store", special: "Market hall", level: 3 },
+  { unlock: 2000, type: "park", special: "Festival gardens", level: 3 },
+  { unlock: 4000, type: "parking", special: "Compact parking", level: 3 },
+  { unlock: 5000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
+];

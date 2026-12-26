@@ -1,3 +1,4 @@
+import { network, accessRoute } from "./roads.js";
 import { closeMonth } from "./progress.js";
 import { ITEMS, box2 } from "./config.js";
 import { settle } from "./life.js";
@@ -11,9 +12,41 @@ export function normalize(s) {
     graphics: s.graphics || "high",
     radius: s.radius ?? (s.v < 4 ? 70 : 22),
   });
+  // Keep the original road as a feeder on existing maps. Place the
+  // highway outside developed land if the default corridor is built up.
+  const old = s.objects.find((o) => o.fixed && o.gate);
+  if (old) {
+    delete old.gate;
+    if (s.objects.length === 1) s.objects = [];
+    else old.fixed = false;
+    const z =
+      [-40, -14, -19, -8, 14, -71].find((z) =>
+        s.objects.every((o) => {
+          const { w, d } = box2(o);
+          return (
+            Math.abs(o.z - z) >
+            2.8 +
+              (Math.abs(Math.sin(o.a)) * w + Math.abs(Math.cos(o.a)) * d) / 2
+          );
+        }),
+      ) ?? -71;
+    s.objects.push({
+      ...make("road", 0, z, 0, 180),
+      fixed: true,
+      highway: true,
+    });
+    if (s.objects.includes(old)) {
+      old.feeder = true;
+      s.objects.push({
+        ...make("road", 72, (z + old.z) / 2, Math.PI / 2, Math.abs(z - old.z)),
+        feeder: true,
+      });
+    }
+  }
   for (const o of s.objects) {
     o.id = String(o.id ?? make(o.type, 0, 0).id);
     o.a ??= 0;
+
     if (o.type === "flat") {
       o.style ??= 0;
       o.units ??= Array.from({ length: o.floors || 1 }, () => ({
@@ -69,6 +102,58 @@ export function setRent(u, rent) {
   delete u.unlisted;
   if (!u.occupied) delete u.expected;
 }
+export const nextMonthDay = (s) => Math.ceil(s.day / 30) * 30 + 1;
+export const raisedRent = (u, amount) => Math.min(5000, u.rent + amount);
+export function announceRent(s, o, amount) {
+  if (
+    !Number.isInteger(amount) ||
+    amount < 50 ||
+    amount % 50 ||
+    amount > 5000 - Math.min(...o.units.map((u) => u.rent))
+  )
+    return false;
+  o.rentNotice = { amount, day: nextMonthDay(s) };
+  return true;
+}
+
+// A household keeps its budget preference between announcements and saves.
+// Only the final decision is rolled at renewal.
+export function leaveChance(s, o, u, amount, live) {
+  const rent = raisedRent(u, amount);
+  if (rent <= u.rent) return 0;
+  const { fair, score } = demand(s, o, u, live);
+  const budget = fair * (u.family[0].budgetFactor ?? 1);
+  return Math.max(
+    0.02,
+    Math.min(
+      0.98,
+      0.09 +
+        (0.65 * (rent - u.rent)) / u.rent +
+        0.75 * (rent / budget - 1) +
+        (55 - score) / 220,
+    ),
+  );
+}
+function renew(s, o, random, live) {
+  const { amount } = o.rentNotice;
+  const decisions = [];
+  for (const [index, u] of o.units.entries()) {
+    const rent = raisedRent(u, amount);
+    if (rent === u.rent || u.unlisted) continue;
+    if (u.occupied) {
+      const left = random() < leaveChance(s, o, u, amount, live);
+      decisions.push({ index, name: u.family[0].name, left });
+      if (left) {
+        u.occupied = false;
+        u.listAfter = s.day + 1;
+      }
+    }
+    setRent(u, rent);
+  }
+  delete o.rentNotice;
+  o.renewals = { day: s.day, decisions };
+  return decisions;
+}
 export function fresh() {
   return normalize({
     v: 4,
@@ -77,7 +162,7 @@ export function fresh() {
     clock: 14,
     radius: 46,
     community: true,
-    objects: [{ ...make("road", 33, 2.5, 0, 84), fixed: true, gate: true }],
+    objects: [{ ...make("road", 0, -40, 0, 180), fixed: true, highway: true }],
   });
 }
 export function load() {
@@ -125,31 +210,14 @@ export function gap(a, b) {
   );
 }
 
-const ends = (o) =>
-  [-0.5, 0.5].map((k) => [
-    o.x + Math.cos(o.a) * o.len * k,
-    o.z - Math.sin(o.a) * o.len * k,
-  ]);
-const touch = (a, b) =>
-  ends(a).some(([x, z]) => {
-    const [[p, q], [r, t]] = ends(b),
-      k = Math.max(
-        0,
-        Math.min(1, ((x - p) * (r - p) + (z - q) * (t - q)) / b.len ** 2),
-      );
-    return Math.hypot(x - p - k * (r - p), z - q - k * (t - q)) < 1.8;
-  });
-export function linked(s) {
-  const roads = s.objects.filter((o) => o.type === "road" && o.cond !== 0),
-    live = new Set(roads.filter((o) => o.fixed));
-  for (const a of live)
-    for (const b of roads)
-      if (!live.has(b) && (touch(a, b) || touch(b, a))) live.add(b);
-  return live;
+export function linked(s, graph = network(s.objects)) {
+  const roads = new Set();
+  for (const [road, nodes] of graph)
+    if (nodes.some((n) => Number.isFinite(n.cost))) roads.add(road);
+  return roads;
 }
-export function demand(s, flat, u) {
-  const live = linked(s),
-    near = (t, r) =>
+export function demand(s, flat, u, live = linked(s)) {
+  const near = (t, r) =>
       s.objects.some(
         (o) =>
           o.type === t &&
@@ -167,7 +235,10 @@ export function demand(s, flat, u) {
     ["security", 12, 16, "Safety"],
     ["lamp", 5, 5, "Dark at night"],
   ])
-    if (near(t, r) && !(t === "parking" && u.occupied && !u.parking)) {
+    if (
+      ((flat.rich && t === "security") || near(t, r)) &&
+      !(t === "parking" && u.occupied && !u.parking)
+    ) {
       score +=
         pts +
         2 *
@@ -181,7 +252,8 @@ export function demand(s, flat, u) {
   const mood = Math.min(...(u.family || [{ mood: 0 }]).map((p) => p.mood));
   score += mood;
   if (mood < -10) why.push("Neighbour disputes");
-  if (near("store", 0.8)) {
+  if (flat.rich) score += 8;
+  if (!flat.rich && near("store", 0.8)) {
     score -= 10;
     why.push("Store noise next door");
   }
@@ -217,13 +289,19 @@ export function applications(s, random = Math.random) {
   const stamp = s.day * 24 + Math.floor(s.clock);
   if (!s.community || stamp % 2 || s.round === stamp) return;
   s.round = stamp;
+  const graph = network(s.objects),
+    live = linked(s, graph);
   for (const f of s.objects.filter((o) => o.units)) {
+    if (!f.units.some((u) => !u.occupied && !u.unlisted && !u.expected))
+      continue;
+    if (f.zoned && !accessRoute(graph, f)) continue;
     for (const u of f.units) {
       if (
         !u.unlisted &&
+        s.day >= (u.listAfter || 0) &&
         !u.occupied &&
         !u.expected &&
-        random() < demand(s, f, u).chance
+        random() < demand(s, f, u, live).chance
       )
         u.expected = true;
     }
@@ -234,28 +312,40 @@ export function accrue(s) {
     for (const u of f.units || [])
       if (u.occupied) s.rentEarned = (s.rentEarned || 0) + u.rent / 720;
 }
-export function tick(s) {
+export function tick(s, random = Math.random) {
   s.notice = "";
   s.day++;
   s.weather = ["Clear", "Cloudy", "Rain", "Clear"][s.day % 4];
   for (const o of s.objects)
-    if (!o.fixed && !o.units) o.cond = Math.max(0, o.cond - 0.6 / o.level);
+    if (!o.fixed && !o.feeder && !o.units)
+      o.cond = Math.max(0, o.cond - 0.6 / o.level);
 
+  const graph = network(s.objects),
+    live = linked(s, graph);
   const flats = s.objects.filter((o) => o.type === "flat");
-  for (const f of flats)
+  const decisions = [];
+  for (const f of flats) {
+    for (const u of f.units) u.cond = Math.max(0, u.cond - 0.2);
+    if (f.rentNotice?.day === s.day) {
+      decisions.push(...renew(s, f, random, live));
+      continue;
+    }
+    const available = !s.community && (!f.zoned || accessRoute(graph, f));
     for (const u of f.units) {
-      u.cond = Math.max(0, u.cond - 0.2);
-      const d = demand(s, f, u).score;
+      if (!u.occupied && !available) continue;
+      const d = demand(s, f, u, live).score;
       if (
         !s.community &&
+        !u.unlisted &&
+        s.day >= (u.listAfter || 0) &&
         !u.occupied &&
-        Math.random() < demand(s, f, u).chance
+        random() < demand(s, f, u, live).chance
       ) {
         u.occupied = true;
       } else if (
         u.occupied &&
         (d < 40 || u.family?.some((p) => p.mood <= -35)) &&
-        Math.random() < 0.12
+        random() < 0.12
       ) {
         s.notice =
           u.family[0].name +
@@ -266,14 +356,18 @@ export function tick(s) {
         u.occupied = false;
       }
     }
+  }
   settle(s);
   if ((s.day - 1) % 30) return s.notice;
   const net = closeMonth(s);
+  const left = decisions.filter((d) => d.left).length;
   return (
     "Month closed · " +
     (net >= 0 ? "+" : "−") +
     "₹" +
     Math.abs(net) +
-    " · Tap your balance for details"
+    (decisions.length
+      ? " · " + (decisions.length - left) + " stayed · " + left + " moved out"
+      : " · Tap your balance for details")
   );
 }

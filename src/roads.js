@@ -115,7 +115,8 @@ export function driveway(objects, lot, index, graph = network(objects)) {
   const regions = [...LAKES, ...WOODS];
   const clear = (p) =>
     !obstacles.some((o) => contains(o, p, 0.58)) &&
-    !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6);
+    (objects.some((o) => o.highway && contains(o, p)) ||
+      !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6));
   let best = null;
   for (const sign of [-1, 1]) {
     const approach = local(lot, offset, sign * 2.9);
@@ -184,4 +185,89 @@ export function driveway(objects, lot, index, graph = network(objects)) {
     }
   }
   return best;
+}
+
+// Route a removal van from the highway to the closest connected curb.
+export function accessRoute(graph, home) {
+  const door = facility(home).entrance;
+  let best;
+  for (const [r, nodes] of graph) {
+    if (r.highway) continue;
+    const curb = project(r, door);
+    const walk = dist(curb, door);
+    if (walk > 12) continue;
+    for (const n of nodes) {
+      const score = walk * 100 + n.cost + dist(curb, n);
+      if (!Number.isFinite(score) || score >= best?.score) continue;
+      const line = [curb];
+      for (let p = n; p; p = p.prev)
+        if (dist(p, line[0]) > 0.05) line.unshift({ x: p.x, z: p.z });
+      if (line.length < 2) continue;
+      best = { score, line };
+    }
+  }
+  return best && curved(lane(best.line, 0.52));
+}
+
+export function atDistance(points, distance) {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1],
+      b = points[i],
+      len = dist(a, b);
+    if (distance <= len || i === points.length - 1)
+      return {
+        ...mix(a, b, Math.min(1, distance / (len || 1))),
+        angle: Math.atan2(b.x - a.x, b.z - a.z),
+      };
+    distance -= len;
+  }
+}
+
+// Round interior control points, keeping the two road junctions exact.
+export function street(points, smooth = true) {
+  const line = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1],
+      b = points[i],
+      c = points[i + 1];
+    if (!smooth) {
+      line.push(b);
+      continue;
+    }
+    const r = Math.min(6, dist(a, b) * 0.45, dist(b, c) * 0.45);
+    const u = mix(b, a, r / dist(a, b)),
+      v = mix(b, c, r / dist(b, c));
+    for (let j = 0; j <= 3; j++) {
+      const t = j / 3;
+      line.push(mix(mix(u, b, t), mix(b, v, t), t));
+    }
+  }
+  if (points.length > 1) line.push(points.at(-1));
+  return line
+    .slice(1)
+    .map((b, i) => {
+      const a = line[i];
+      return {
+        type: "road",
+        x: (a.x + b.x) / 2,
+        z: (a.z + b.z) / 2,
+        a: Math.atan2(a.z - b.z, b.x - a.x),
+        len: dist(a, b),
+      };
+    })
+    .filter((r) => r.len > 0.01);
+}
+export function snap(objects, p) {
+  let nearest = p,
+    radius = 1.7;
+  for (const r of objects)
+    if (r.type === "road") {
+      const q = project(r, p),
+        d = dist(p, q);
+      if (d < radius) {
+        radius = d;
+        nearest = q;
+      }
+    }
+  return nearest;
 }

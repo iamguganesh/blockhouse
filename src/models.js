@@ -81,7 +81,16 @@ export function car(g, x, z, c, r) {
 const roof = new THREE.ConeGeometry(0.707, 1, 4).rotateY(Math.PI / 4);
 function apartment(g, o) {
   const top = 1.8 * o.floors;
-  add(g, 0xe7c49f, 0, top / 2, 0, 4.3, top, 3.9);
+  add(
+    g,
+    o.rich ? 0x668795 : [0xe7c49f, 0xd59c80, 0x9dbabe][o.style % 3],
+    0,
+    top / 2,
+    0,
+    4.3,
+    top,
+    3.9,
+  );
   for (let i = 0; i < o.floors; i++) {
     const y = i * 1.8;
     add(g, TRIM, 0, y + 0.08, 0, 4.65, 0.16, 4.5);
@@ -206,7 +215,12 @@ function flat(g, o) {
       ).rotation.x = 0.55;
 }
 function ribbon(g, o, width, color, off, lift) {
-  const geo = new THREE.PlaneGeometry(o.len, width, Math.ceil(o.len), 1);
+  const geo = new THREE.PlaneGeometry(
+    o.len,
+    width,
+    Math.ceil(o.len),
+    o.highway ? 6 : 1,
+  );
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, 0, off);
   const p = geo.attributes.position,
@@ -229,43 +243,70 @@ export function model(o) {
     { w, d } = ITEMS[t];
   g.position.set(o.x, 0, o.z);
   g.rotation.y = o.a;
-  if (t === "road") {
-    if (o.gate) {
-      const gate = sub(g, 6 - o.x, height(6, o.z), 0, Math.PI / 2);
-      for (const side of [-1, 1]) {
-        add(gate, 0xb25e43, side * 1.52, 1.38, 0, 0.32, 3.25, 0.48);
-        add(gate, TRIM, side * 1.52, 2.65, 0, 0.42, 0.22, 0.61);
-        add(
-          gate,
-          0xffcd67,
-          side * 1.52,
-          2.16,
-          0.3,
-          0.24,
-          0.38,
-          0.19,
-          box,
-          true,
-        );
-        add(gate, DARK, side * 1.52, 0.38, 0, 0.42, 0.66, 0.52);
-      }
-      add(gate, 0x285853, 0, 3, 0, 3.82, 0.65, 0.54);
-      add(gate, 0xd56d44, 0, 3.42, 0, 4.15, 0.19, 0.85);
-      for (let i = -1; i <= 1; i++)
-        add(
-          gate,
-          0xffcb6c,
-          i * 0.46,
-          3,
-          0.29,
-          0.22,
-          0.22,
-          0.04,
-          box,
-          true,
-        ).rotation.z = 0.785;
+  if (t === "gate") {
+    const gate = sub(g, 0, height(o.x, o.z), 0);
+    for (const side of [-1, 1]) {
+      add(gate, 0xb25e43, side * 1.52, 1.38, 0, 0.32, 3.25, 0.48);
+      add(gate, TRIM, side * 1.52, 2.65, 0, 0.42, 0.22, 0.61);
+      add(gate, 0xffcd67, side * 1.52, 2.16, 0.3, 0.24, 0.38, 0.19, box, true);
+      add(gate, DARK, side * 1.52, 0.38, 0, 0.42, 0.66, 0.52);
     }
-
+    add(gate, 0x285853, 0, 3, 0, 3.82, 0.65, 0.54);
+    add(gate, 0xd56d44, 0, 3.42, 0, 4.15, 0.19, 0.85);
+    for (let i = -1; i <= 1; i++)
+      add(
+        gate,
+        0xffcb6c,
+        i * 0.46,
+        3,
+        0.29,
+        0.22,
+        0.22,
+        0.04,
+        box,
+        true,
+      ).rotation.z = 0.785;
+    return g;
+  }
+  if (t === "road") {
+    if (o.highway) {
+      ribbon(g, o, 5.6, 0x353f4b, 0, 0.23);
+      for (const side of [-1, 1]) {
+        ribbon(g, o, 0.09, 0xffc35b, side * 0.11, 0.27);
+        ribbon(g, o, 0.12, 0xf6f4df, side * 2.55, 0.27);
+        for (let x = -o.len / 2; x < o.len / 2; x += 3) {
+          const z = side * 1.33;
+          add(
+            g,
+            0xf8f2e2,
+            x,
+            height(x + o.x, o.z + z) + 0.3,
+            z,
+            1.45,
+            0.02,
+            0.085,
+          );
+          if (x % 15 === 0) {
+            const y = height(x + o.x, o.z + side * 2.65);
+            add(g, DARK, x, y + 1.55, side * 2.65, 0.09, 3, 0.09);
+            add(g, TRIM, x, y + 3, side * 2.35, 0.16, 0.12, 0.8);
+            add(
+              g,
+              0xffdf98,
+              x,
+              y + 2.94,
+              side * 2.15,
+              0.2,
+              0.1,
+              0.45,
+              box,
+              true,
+            );
+          }
+        }
+      }
+      return g;
+    }
     const road = surfaces[o.surface || "asphalt"];
     ribbon(g, o, 2.2, road.color, 0, 0.1);
     if (o.surface === "sand" || o.surface === "gravel") {
@@ -316,7 +357,33 @@ export function model(o) {
   );
   if (["flat", "parking", "park", "store"].includes(t))
     add(b, 0x8d8275, 0, -1, 0, w, 2, d);
-  if (t === "flat") flat(b, o);
+  if (t === "flat") {
+    flat(b, o);
+    if (o.rich) {
+      for (const side of [-1, 1]) {
+        add(b, 0x206053, side * 2.39, 0.32, 0, 0.22, 0.63, 4.9);
+        add(b, 0x324653, side * 2.28, 0.53, 2.3, 0.32, 1.1, 0.32);
+        add(b, 0xffce75, side * 2.28, 1.1, 2.3, 0.33, 0.18, 0.33, box, true);
+      }
+      add(b, 0x253b51, 1.4, 1.36, 2.27, 1.1, 0.28, 0.17);
+      add(b, 0xe9bc72, 1.4, 1.36, 2.38, 0.84, 0.08, 0.03, box, true);
+    }
+  }
+  if (o.unlock && !o.units) {
+    for (const side of [-1, 1]) {
+      add(
+        b,
+        0x18536a,
+        side * (w / 2 - 0.22),
+        1.75,
+        d / 2 - 0.22,
+        0.13,
+        3.5,
+        0.13,
+      );
+      add(b, 0xf4b355, side * (w / 2 - 0.22), 3, d / 2 - 0.22, 0.54, 1, 0.1);
+    }
+  }
   if (t === "parking") {
     add(b, 0x5b616a, 0, 0.04, 0, w, 0.08, d);
     const n = facility(o).capacity;

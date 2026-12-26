@@ -1,3 +1,5 @@
+import { highwayTraffic } from "./highway.js";
+import { street, snap, atDistance, accessRoute, network } from "./roads.js";
 import {
   balances,
   collect,
@@ -11,10 +13,11 @@ import {
 } from "./progress.js";
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
-import { zonePlots, zoneSpec, growZones, zoneMarks, drawZones } from "./zones.js";
+import { zonePlots, growZones, zoneMarks, drawZones } from "./zone.js";
 import { batch, gesture } from "./models.js";
 import {
   people,
+  activePeople,
   homes,
   facility,
   settle,
@@ -29,6 +32,7 @@ import { person } from "./models.js";
 import * as THREE from "three";
 import {
   ITEMS,
+  unlocks,
   price,
   label,
   upkeep,
@@ -40,12 +44,16 @@ import {
 } from "./config.js";
 import { model, glowMats, car } from "./models.js";
 import {
-  apartments,
   addFloor,
   occupancy,
   applications,
   accrue,
   setRent,
+  announceRent,
+  raisedRent,
+  leaveChance,
+  nextMonthDay,
+  linked,
   make,
   fresh,
   load,
@@ -209,7 +217,9 @@ function scatter(geo, color, spots, lift, sx, sy) {
   scene.add(m);
 }
 const free = (x, z) =>
-  !inside(LAKES, x, z, 1) && !(Math.abs(z - 2.5) < 3 && x > -11);
+  !inside(LAKES, x, z, 1) &&
+  Math.abs(z + 40) > 3.4 &&
+  !(Math.abs(z - 2.5) < 3 && x > -11);
 const woods = [];
 for (const [a, b, r] of WOODS)
   for (let i = 0; i < r * r * 0.8; i++) {
@@ -272,11 +282,18 @@ scatter(
 );
 const brake = new THREE.MeshBasicMaterial({ color: 0xff3524 });
 const fleet = new Map();
-let residents = [],
+let active = [],
+  residents = [],
   byId,
   properties;
 function sync() {
   residents = people(state);
+  active = activePeople(state);
+  const peak = state.peak || 0;
+  state.peak = Math.max(peak, residents.length);
+  for (const item of unlocks)
+    if (peak < item.unlock && state.peak >= item.unlock)
+      note("Unlocked · " + item.special);
   byId = new Map(residents.map((p) => [p.id, p]));
   properties = new Map(
     state.objects.map((o, i) => [
@@ -313,7 +330,9 @@ function traffic(dt) {
       0,
       1,
     );
-    const ground = height(c.x, c.z) + 0.12;
+    const ground =
+      height(c.x, c.z) +
+      (state.objects.some((r) => r.highway && contains(r, c)) ? 0.24 : 0.12);
     m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
     m.scale.setScalar(c.scale);
     m.rotation.y = c.angle;
@@ -342,6 +361,7 @@ scene.add(mark);
 scene.add(zoneMarks);
 function draw() {
   outline();
+  drawZones(state, build?.to ? zonePlots(build.from, build.to, fits) : []);
   world.traverse((m) => {
     if (m.userData.own) m.geometry.dispose();
     if (m.isInstancedMesh) m.dispose();
@@ -577,11 +597,11 @@ function hud() {
     state.weather +
     " " +
     event(state);
-  $("manage").textContent =
-    "Town · " + homes(state).filter(({ u }) => u.occupied).length + " leased";
+  $("manage").textContent = "Town";
+  $("population").textContent = "Pop. " + residents.length.toLocaleString();
   $("money").textContent = "₹" + state.money.toLocaleString("en-IN");
   $("date").textContent =
-    `Month ${Math.ceil(state.day / 30)}, day ${((state.day - 1) % 30) + 1}`;
+    `M${Math.ceil(state.day / 30)} · D ${((state.day - 1) % 30) + 1}`;
 }
 const corners = (o) => {
   const { w, d } = box2(o),
@@ -625,9 +645,14 @@ const fits = (b) =>
       !inside(LAKES, x, z, 0.5) &&
       !inside(WOODS, x, z, 0),
   ) &&
+  !state.zones?.some((q) =>
+    q.plots.some(([x, z]) => hit({ type: "flat", x, z, a: 0 }, b)),
+  ) &&
   !state.objects.some(
     (o) =>
       o !== b.original &&
+      !(o.type === "road" && !o.highway && b.type === "gate") &&
+      !(b.type === "road" && o.type === "gate") &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
       hit(o, b),
   );
@@ -656,6 +681,8 @@ function panel(html, actions = []) {
 }
 function close() {
   wishRing.visible = false;
+  planLayer.clear();
+  drawZones(state);
   if (follow) {
     cam.zoom = 1;
     zoom(1);
@@ -702,7 +729,11 @@ function overview(tab = "Homes") {
             (i + 1) +
             " · " +
             (o.units
-              ? occupancy(o).filled + "/" + o.units.length + " leased"
+              ? occupancy(o).filled +
+                "/" +
+                o.units.length +
+                " leased" +
+                (o.rentNotice ? " · Rent notice" : "")
               : Math.round(o.cond) + "%"),
           () => focus(o),
         ]);
@@ -752,7 +783,7 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>`,
+    }</p><p>Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         "Follow",
@@ -787,7 +818,7 @@ function changed() {
   hud();
   refresh();
 }
-function rentForm(o, u, apply) {
+function rentForm(o, u, apply, roomOnly = false) {
   const d = demand(state, o, u);
   panel(
     '<b>Monthly rent</b><strong id="amount">₹' +
@@ -798,11 +829,25 @@ function rentForm(o, u, apply) {
       d.fair +
       '<span id="interest"></span></div>',
     [
-      ["Set rent", () => apply(Number($("rent").value))],
+      [
+        "Set rent",
+        () => {
+          if (roomOnly && u.occupied && Number($("rent").value) > u.rent)
+            return announcement(o, u);
+          apply(Number($("rent").value));
+        },
+      ],
       ["Cancel", refresh],
     ],
   );
   const control = $("rent");
+  if (roomOnly && u.occupied) {
+    control.max = u.rent;
+    control.insertAdjacentHTML(
+      "afterend",
+      "<small>Use Announce for building-wide increases next month.</small>",
+    );
+  }
   control.oninput = () => {
     const rent = Number(control.value);
     $("amount").textContent = "₹" + rent;
@@ -835,11 +880,115 @@ function roomTitle(o, i) {
     ? "Floor " + (i + 1)
     : "Floor " + (Math.floor(i / n) + 1) + " · Room " + ((i % n) + 1);
 }
+function rentReaction(o, u) {
+  if (!o.rentNotice) return "";
+  const { amount } = o.rentNotice;
+  const next = raisedRent(u, amount);
+  if (next === u.rent) return "<small>Rent stays at ₹5,000 next month.</small>";
+  const risk = leaveChance(state, o, u, amount);
+  const line =
+    risk > 0.55
+      ? "We may need to find another place."
+      : risk > 0.23
+        ? "Let’s check the budget before we renew."
+        : "I think we can stay here.";
+  return `<blockquote>₹${next} next month? ${line}</blockquote>`;
+}
+function announcement(o, u) {
+  const max =
+    5000 -
+    Math.min(
+      ...o.units.filter((unit) => !unit.unlisted).map((unit) => unit.rent),
+    );
+  const pending = o.rentNotice;
+  const live = linked(state);
+  const day = nextMonthDay(state);
+  function finish(msg) {
+    save(state);
+    refresh();
+    note(msg);
+  }
+  panel(
+    `<b data-submenu>Rent announcement</b><strong id="increase"></strong>
+    <blockquote>From month ${Math.ceil(day / 30)}, monthly rent in this building will rise by <span id="delta"></span> per room.</blockquote>
+    <input id="rent" aria-label="Increase per room" type="range" min="50" max="${max}" step="50" value="${Math.min(max, pending?.amount || 100)}">
+    <div id="preview"></div>
+    <small>Includes listed vacancies. Maximum ₹5,000. Each family decides on day 30 whether to renew or move out.</small>`,
+    [
+      [
+        pending ? "Update notice" : "Announce",
+        () => {
+          if (!announceRent(state, o, Number($("rent").value)))
+            return refresh();
+          finish("Notice posted · Month " + Math.ceil(day / 30));
+        },
+      ],
+      ...(pending
+        ? [
+            [
+              "Withdraw",
+              () => {
+                delete o.rentNotice;
+                finish("Rent notice withdrawn");
+              },
+            ],
+          ]
+        : []),
+      ["Back", refresh],
+    ],
+  );
+  const control = $("rent");
+  control.oninput = () => {
+    const amount = Number(control.value);
+    $("increase").textContent = "+₹" + amount;
+    $("delta").textContent = "₹" + amount;
+    const affected = o.units.filter(
+      (unit) => unit.occupied && unit.rent < 5000,
+    );
+    const risk =
+      affected.reduce(
+        (sum, unit) => sum + leaveChance(state, o, unit, amount, live),
+        0,
+      ) / Math.max(1, affected.length);
+    $("preview").textContent =
+      roomTitle(o, floor) + " · ₹" + u.rent + " → ₹" + raisedRent(u, amount);
+    if (affected.length)
+      $("preview").textContent +=
+        " · " +
+        (risk > 0.55 ? "High" : risk > 0.23 ? "Moderate" : "Low") +
+        " move-out risk";
+  };
+  control.oninput();
+}
+function renewalSummary(o) {
+  const report = o.renewals;
+  if (!report?.decisions.length) return "";
+  const left = report.decisions.filter((d) => d.left).length;
+  return `<details><summary>Month ${Math.ceil(report.day / 30)} · ${report.decisions.length - left} stayed · ${left} moved out</summary>${report.decisions.map((d) => `<small>${roomTitle(o, d.index)} · ${d.name} · ${d.left ? "Moved out" : "Stayed"}</small>`).join("")}</details>`;
+}
 function homePanel(o) {
   floor = Math.min(floor, o.units.length - 1);
   const u = o.units[floor],
     d = demand(state, o, u),
     { filled, total, income } = occupancy(o);
+  const connected = !o.zoned || accessRoute(network(state.objects), o);
+  if (o.units.every((unit) => unit.unlisted))
+    return panel(
+      `<b>${label(o)}</b> · ${o.units.length} ready${connected ? "" : "<small>Connect a street to the highway</small>"}`,
+      [
+        [
+          "Set rent",
+          () =>
+            rentForm(o, u, (rent) => {
+              for (const unit of o.units) setRent(unit, rent);
+              save(state);
+              refresh();
+            }),
+        ],
+        ["More", () => propertyMenu(o)],
+        ["Close", close],
+      ],
+    );
   const options = o.units
     .map(
       (unit, i) =>
@@ -850,38 +999,65 @@ function homePanel(o) {
         ">" +
         roomTitle(o, i) +
         " · " +
-        (unit.occupied ? "Leased" : unit.expected ? "Arriving" : "Vacant") +
+        (unit.occupied
+          ? "Leased"
+          : unit.expected
+            ? "Arriving"
+            : unit.unlisted
+              ? "Set rent"
+              : "Vacant") +
         "</option>",
     )
     .join("");
-  const status = u.occupied
-    ? '<meter max="100" value="' + d.score + '"></meter> ' + d.score + "% happy"
-    : gauge(d.chance);
+  const status = u.unlisted
+    ? "Set rent"
+    : u.occupied
+      ? '<meter max="100" value="' +
+        d.score +
+        '"></meter> ' +
+        d.score +
+        "% happy"
+      : gauge(d.chance);
   const html = `<b>${label(o)}</b><strong>₹${income}/mo</strong>
- <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} floors</div>
- <select id="room" aria-label="Choose rental">${options}</select>
- <div>₹${u.rent}/mo · ${status}</div>
- <small>${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>`;
+ <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} ${o.floors === 1 ? "floor" : "floors"}</div>
+ ${total > 1 ? `<select id="room" aria-label="Choose rental">${options}</select>` : ""}
+ <div>₹${u.rent}/mo · ${connected ? status : "Connect to highway"}</div>
+ <small>${o.rich ? "Guarded · Quiet · " : ""}${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
+ ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
+ ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
+ ${renewalSummary(o)}`;
   panel(html, [
     [
-      "Rent",
+      u.unlisted ? "Set rent" : "Rent",
       () =>
-        rentForm(o, u, (rent) => {
-          setRent(u, rent);
-          save(state);
-          hud();
-          refresh();
-        }),
+        rentForm(
+          o,
+          u,
+          (rent) => {
+            setRent(u, rent);
+            save(state);
+            hud();
+            refresh();
+          },
+          true,
+        ),
+    ],
+    [
+      o.rentNotice ? "Edit notice" : "Announce",
+      () => announcement(o, u),
+      !o.rentNotice &&
+        o.units.every((unit) => unit.unlisted || unit.rent >= 5000),
     ],
     ["Improve", () => improve(o, u)],
     ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
     ["More", () => propertyMenu(o)],
     ["Close", close],
   ]);
-  $("room").onchange = (e) => {
-    floor = Number(e.target.value);
-    refresh();
-  };
+  if ($("room"))
+    $("room").onchange = (e) => {
+      floor = Number(e.target.value);
+      refresh();
+    };
 }
 function improve(o, u) {
   const cost = o.roomsPerFloor === 5 ? 12000 : 6000,
@@ -908,6 +1084,8 @@ function improve(o, u) {
         pay(cost, () => {
           floor = o.units.length;
           addFloor(o, u.rent);
+          if (o.zoned)
+            for (const unit of o.units.slice(floor)) unit.unlisted = true;
         }),
         o.floors >= 12,
       ],
@@ -968,7 +1146,164 @@ function propertyMenu(o) {
     ["Back", refresh],
   ]);
 }
+const frame = new THREE.Group();
+scene.add(frame);
+const timber = new THREE.MeshLambertMaterial({ color: 0xb9783e });
+const beam = new THREE.BoxGeometry();
+for (const side of [-2, 2]) {
+  for (const z of [-2, 2]) {
+    const post = new THREE.Mesh(beam, timber);
+    post.position.set(side, 0.5, z);
+    post.scale.set(0.16, 1, 0.16);
+    frame.add(post);
+  }
+  for (const y of [0.5, 1]) {
+    const bar = new THREE.Mesh(beam, timber);
+    bar.position.set(side, y, 0);
+    bar.scale.set(0.16, 0.055, 4.2);
+    const other = bar.clone();
+    other.rotation.y = Math.PI / 2;
+    other.position.set(0, y, side);
+    frame.add(bar, other);
+  }
+}
+const planLayer = new THREE.Group();
+scene.add(planLayer);
+const ghostGeo = new THREE.BoxGeometry();
+const ghostMat = new THREE.MeshBasicMaterial({
+  transparent: true,
+  opacity: 0.62,
+  depthTest: false,
+});
+function preview(x, z, w, d, a, valid = true) {
+  const m = new THREE.Mesh(ghostGeo, ghostMat);
+  ghostMat.color.set(valid ? 0x43ddff : 0xff6052);
+  m.position.set(x, height(x, z) + 0.28, z);
+  m.rotation.y = a;
+  m.scale.set(w, 0.1, d);
+  m.renderOrder = 4;
+  planLayer.add(m);
+}
+function zonePanel() {
+  const { from, to } = build;
+  const plots = to ? zonePlots(from, to, fits) : [];
+  drawZones(state, plots);
+  planLayer.clear();
+  if (from && !to) preview(...from, 0.6, 0.6, 0);
+  const cost = price(build) * plots.length;
+  const title = !from
+    ? "Tap first corner"
+    : !to
+      ? "Tap opposite corner"
+      : plots.length
+        ? plots.length +
+          (plots.length === 1 ? " lot · " : " lots · ") +
+          cash(cost)
+        : "Need clear land · 5 × 5 m per lot";
+  panel(
+    `<b>${label(build)}</b> · ${title}${build.rich ? "<small>Private security · Quiet interiors</small>" : ""}`,
+    [
+      [
+        "Zone",
+        () => {
+          if (!plots.length || !spend(cost)) return;
+          (state.zones ??= []).push({
+            kind: build.roomsPerFloor ? "apartment" : "house",
+            rich: build.rich,
+            unlock: build.unlock,
+            special: build.special,
+            plots,
+          });
+          close();
+          hud();
+          save(state);
+        },
+        !plots.length || cost > state.money,
+      ],
+      ...(from
+        ? [
+            [
+              "Reset",
+              () => {
+                delete build.from;
+                delete build.to;
+                refresh();
+              },
+            ],
+          ]
+        : []),
+      ["Done", close],
+    ],
+  );
+}
+function roadPanel() {
+  const points = build.points,
+    segments = street(points, !build.straight).map((r) => ({
+      ...r,
+      surface: build.surface,
+    }));
+  const ok = segments.length && segments.every(fits);
+  const cost = segments.reduce((n, r) => n + price(r), 0);
+  const length = segments.reduce((n, r) => n + r.len, 0);
+  planLayer.clear();
+  for (const r of segments) preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
+  if (points.length === 1) preview(points[0].x, points[0].z, 1, 1, 0);
+  panel(
+    `<b>${label(build)}</b> · ${!points.length ? "Tap start" : !length ? "Tap along route" : length.toFixed(1) + " m · " + cash(cost) + (ok ? "" : " · Blocked")}`,
+    [
+      [
+        "Build",
+        () => {
+          if (!ok || !spend(cost)) return;
+          for (const r of segments)
+            state.objects.push({
+              ...make("road", r.x, r.z, r.a, r.len),
+              surface: r.surface,
+            });
+          build.points = [points.at(-1)];
+          changed();
+        },
+        !ok || cost > state.money,
+      ],
+      [
+        build.straight ? "Straight" : "Curved",
+        () => {
+          build.straight = !build.straight;
+          refresh();
+        },
+      ],
+      [
+        "Undo point",
+        () => {
+          points.pop();
+          refresh();
+        },
+        !points.length,
+      ],
+      ["Done", close],
+    ],
+  );
+}
+function milestones() {
+  close();
+  panel(
+    "<b>Population · " +
+      residents.length +
+      "</b>" +
+      unlocks
+        .map(
+          (item) =>
+            `<div class="ledger">${state.peak >= item.unlock ? "✓" : "◇"} ${item.unlock.toLocaleString()} <b>${item.special}</b></div>`,
+        )
+        .join(""),
+    [["Close", close]],
+  );
+}
 function refresh() {
+  if (build && !build.original) {
+    if (build.type === "flat") return zonePanel();
+    if (build.type === "road") return roadPanel();
+  }
   if (build) {
     const it = ITEMS[build.type],
       move = build.original;
@@ -1016,12 +1351,12 @@ function refresh() {
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
             if (build.surface) o.surface = build.surface;
-            if (build.roomsPerFloor === 5) apartments(o, build.rent);
-            if (o.units) {
-              o.units[0].rent = build.rent;
-              o.style = build.style || 0;
-              note("Listed · ₹" + build.rent + " per room");
-            }
+            if (build.unlock)
+              Object.assign(o, {
+                unlock: build.unlock,
+                level: build.level,
+                special: build.special,
+              });
             o.newUntil = state.day * 24 + Math.floor(state.clock) + 6;
             state.objects.push(o);
             rememberBuild(state, o);
@@ -1033,33 +1368,6 @@ function refresh() {
           },
           !ok,
         ],
-        ...(!move && build.type === "flat"
-          ? [
-              [
-                "Rent ₹" + build.rent,
-                () =>
-                  rentForm(
-                    build,
-                    { rent: build.rent, cond: 100, quality: 1 },
-                    (rent) => {
-                      build.rent = rent;
-                      refresh();
-                    },
-                  ),
-              ],
-            ]
-          : []),
-        ...(!move && build.type === "flat" && !build.roomsPerFloor
-          ? [
-              [
-                build.style ? "Bay house" : "Classic house",
-                () => {
-                  build.style = build.style ? 0 : 1;
-                  refresh();
-                },
-              ],
-            ]
-          : []),
         ...(it.line && !move
           ? []
           : [
@@ -1142,7 +1450,16 @@ function refresh() {
   panel(html, actions);
 }
 const groups = [
-  ["Homes", "⌂", [["flat"], ["flat", { roomsPerFloor: 5 }]]],
+  [
+    "Zones",
+    "▦",
+    [
+      ["flat"],
+      ["flat", { roomsPerFloor: 5 }],
+      ["flat", { rich: true }],
+      ["flat", { rich: true, roomsPerFloor: 5 }],
+    ],
+  ],
   [
     "Roads",
     "⇄",
@@ -1152,6 +1469,7 @@ const groups = [
       ["road", { surface: "gravel" }],
       ["path"],
       ["parking"],
+      ["gate"],
     ],
   ],
   ["Services", "◆", [["store"], ["security"], ["lamp"]]],
@@ -1165,7 +1483,12 @@ function bar() {
     b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
-      const options = items.map(([type, props]) => {
+      const extra = unlocks
+        .filter(
+          (u) => state.peak >= u.unlock && items.some(([t]) => t === u.type),
+        )
+        .map((u) => [u.type, u]);
+      const options = [...items, ...extra].map(([type, props]) => {
         const spec = { type, ...props };
         return [
           label(spec) +
@@ -1174,10 +1497,12 @@ function bar() {
             (ITEMS[type].line
               ? "/2 m"
               : props?.roomsPerFloor
-                ? " · 10 rooms"
+                ? props.unlock
+                  ? " · 50 rooms"
+                  : " · 10 rooms"
                 : ""),
           () => {
-            build = { ...spec, group: name, a: 0, rent: 900 };
+            build = { ...spec, group: name, a: 0, points: [] };
             bar();
             refresh();
           },
@@ -1204,6 +1529,7 @@ $("menu").onclick = () => {
         if (s) {
           state = s;
           close();
+          centerTown();
           resize();
           draw();
           hud();
@@ -1236,6 +1562,7 @@ $("menu").onclick = () => {
             "Yes, erase",
             () => {
               state = newTown();
+              centerTown();
               resize();
               close();
               changed();
@@ -1281,6 +1608,26 @@ function tap(x, y) {
   }
   const p = ray.intersectObject(land)[0]?.point;
   if (!build || !p) return close();
+  if (!build.original && build.type === "flat") {
+    if (!build.from) build.from = [p.x, p.z];
+    else build.to = [p.x, p.z];
+    return refresh();
+  }
+  if (!build.original && build.type === "road") {
+    const q = snap(state.objects, { x: p.x, z: p.z }),
+      last = build.points.at(-1);
+    if (!last || Math.hypot(q.x - last.x, q.z - last.z) > 1)
+      build.points.push(q);
+    return refresh();
+  }
+  if (build.type === "gate") {
+    const roads = state.objects.filter((r) => r.type === "road" && !r.highway);
+    const q = snap(roads, p);
+    Object.assign(build, { x: q.x, z: q.z });
+    const road = roads.find((r) => contains(r, q, 0.1));
+    if (road) build.a = road.a + Math.PI / 2;
+    return refresh();
+  }
   if (build.original || !ITEMS[build.type].line) {
     build.x = p.x;
     build.z = p.z;
@@ -1312,8 +1659,8 @@ function tap(x, y) {
   });
   refresh();
 }
-let yaw = 0.8,
-  pitch = 0.62;
+let yaw = 0.32,
+  pitch = 0.84;
 const zoom = (f) => {
   cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, 0.25, 4);
   cam.updateProjectionMatrix();
@@ -1383,6 +1730,7 @@ const rain = new THREE.Points(
   new THREE.PointsMaterial({ color: 0xbde6ff, size: 0.065 }),
 );
 scene.add(rain);
+const through = highwayTraffic(scene);
 const van = new THREE.Group();
 car(van, 0, 0, 0xe49736, 0);
 scene.add(van);
@@ -1438,6 +1786,7 @@ function outline() {
   );
   boundary.computeLineDistances();
 }
+$("population").onclick = milestones;
 $("manage").onclick = () => overview();
 
 $("status").onclick = () => overview();
@@ -1466,6 +1815,7 @@ function landShop() {
 function daily() {
   state.clock = 0;
   const msg = tick(state);
+  if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
   sync();
   save(state);
@@ -1473,11 +1823,12 @@ function daily() {
 function hour() {
   applications(state);
   routines(state);
+  active = activePeople(state);
   hud();
   if (
     sel &&
     !$("rent") &&
-    !$("panel").querySelector("[data-submenu]") &&
+    !$("panel").querySelector("[data-submenu], details[open]") &&
     document.activeElement?.id !== "room"
   )
     refresh();
@@ -1516,32 +1867,58 @@ renderer.setAnimationLoop((now) => {
     }
     rainGeo.attributes.position.needsUpdate = true;
   }
+  const completed = growZones(state, dt * speed);
+  const zone = state.zones?.[0];
+  frame.visible = !!zone;
+  if (zone) {
+    const [x, z] = zone.plots[0];
+    frame.position.set(x, height(x, z), z);
+    frame.scale.y =
+      0.2 + ((zone.time || 0) / 4) * (zone.kind === "apartment" ? 4 : 2.2);
+  }
+  if (completed) {
+    settle(state);
+    draw();
+    hud();
+    save(state);
+    note(label(completed) + " ready · Set rent");
+    if (build?.type === "flat") refresh();
+  }
   const message = shuttle(state, dt * speed);
   if (message) {
     note(message);
     sync();
     hud();
     save(state);
-    if (sel?.units && $("room") && document.activeElement?.id !== "room")
+    if (
+      sel?.units &&
+      !$("rent") &&
+      !$("panel").querySelector("[data-submenu], details[open]") &&
+      document.activeElement?.id !== "room"
+    )
       refresh();
   }
-  van.visible = !!state.shuttle;
+  through(
+    state.objects.find((o) => o.highway),
+    dt * speed,
+  );
+  van.visible = !!state.shuttle?.path;
   if (van.visible) {
-    const t = state.shuttle.time;
-    const x =
-      t < 3
-        ? 4 + 14 * (1 - t / 3) ** 2
-        : t < 4
-          ? 4
-          : 4 + 14 * Math.min(1, (t - 4) / 4) ** 2;
-    const z = 2.5 - Math.cos(Math.min(1, Math.max(0, t - 3)) * Math.PI) * 0.52;
-    van.position.set(x, height(x, z) + 0.13, z);
-    van.rotation.y = -Math.PI / 2 + Math.min(1, Math.max(0, t - 3)) * Math.PI;
+    const { time, path, length } = state.shuttle;
+    const { x, z, angle } = atDistance(
+      path,
+      length * Math.min(1, time / 3, (8 - time) / 4),
+    );
+    van.position.set(x, height(x, z) + 0.16, z);
+    van.rotation.y = angle + Math.PI * Math.min(1, Math.max(0, time - 3));
+    van.scale.setScalar(0.79);
   }
-  const list = residents;
+  const list =
+    follow && !active.includes(follow) ? [...active, follow] : active;
+  const activeSet = new Set(list);
   let arrived = false;
   for (const [p, m] of figures)
-    if (byId.get(p.id) !== p) {
+    if (byId.get(p.id) !== p || !activeSet.has(p)) {
       actors.remove(m);
       figures.delete(p);
       if (p === follow) close();
@@ -1606,7 +1983,7 @@ renderer.setAnimationLoop((now) => {
     if (
       sel &&
       !$("rent") &&
-      !$("panel").querySelector("[data-submenu]") &&
+      !$("panel").querySelector("[data-submenu], details[open]") &&
       document.activeElement?.id !== "room"
     )
       refresh();
@@ -1628,7 +2005,7 @@ renderer.setAnimationLoop((now) => {
     }
   }
   $("debug").textContent = debug
-    ? `Day ${state.day} · ${list.length} residents · ${renderer.info.render.calls} draws · D skips day`
+    ? `Day ${state.day} · ${residents.length} residents · ${renderer.info.render.calls} draws · D skips day`
     : "";
   const light = THREE.MathUtils.clamp(
     Math.sin(((clock - 6) / 24) * Math.PI * 2) * 1.8 + 0.3,
@@ -1653,11 +2030,20 @@ renderer.setAnimationLoop((now) => {
   showSpeech();
 });
 resize();
+function centerTown() {
+  const anchor =
+    state.objects.find((o) => o.units) ||
+    state.objects.find((o) => !o.fixed && !o.feeder);
+  if (anchor) target.set(anchor.x, 0, anchor.z);
+  else target.set(10, 0, (state.objects.find((o) => o.highway)?.z ?? -40) + 6);
+  cam.zoom = anchor ? 1 : 0.74;
+  cam.updateProjectionMatrix();
+}
+centerTown();
 draw();
 hud();
 bar();
-if (state.community && !homes(state).length)
-  note("Choose Homes, then tap the land to welcome your first family.");
+if (state.community && !homes(state).length) note("Roads → Zones → Set rent");
 for (const [t, fn] of [
   ["+", () => zoom(1.3)],
   ["−", () => zoom(1 / 1.3)],

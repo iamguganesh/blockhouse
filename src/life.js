@@ -8,6 +8,7 @@ export function local(o, x, z) {
   return { x: o.x + x * c + z * s, z: o.z - x * s + z * c };
 }
 export function contains(o, p, pad = 0) {
+  if (o.type === "gate") return false;
   const { w, d } = box2(o),
     x = p.x - o.x,
     z = p.z - o.z,
@@ -77,6 +78,7 @@ export function settle(s) {
   for (const { o, u } of homes(s)) {
     if (!u.occupied) {
       delete u.family;
+      delete u.parking;
       continue;
     }
     if (!u.family) {
@@ -105,6 +107,8 @@ export function settle(s) {
         activity: "Home",
       }));
     }
+    u.family[0].budgetFactor ??= 0.8 + Math.random() * 0.4;
+    delete u.listAfter;
     const lot = s.objects
       .filter(
         (b) =>
@@ -243,6 +247,14 @@ function choices(s, p, home, u, open, crowd) {
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
   for (const b of open) {
+    if (
+      b.highway ||
+      (b !== home &&
+        open.length > 60 &&
+        distance(b, home) > 22 &&
+        b.type !== "road")
+    )
+      continue;
     const t = b.type,
       own = b === home;
     const seen = p.history.find((h) => h.id === b.id);
@@ -347,6 +359,10 @@ function choices(s, p, home, u, open, crowd) {
         why = "Found a comfortable reading spot";
       }
       if (p.trait === "Quiet") score += 3;
+    } else if (t === "gate") {
+      action = "Greeting arrivals";
+      why = "Welcoming new neighbours";
+      if (hour === 10) score += 6;
     } else if (t === "security") {
       if (hour < 17) continue;
       action = "Checking in with the guard";
@@ -437,16 +453,44 @@ function recordVisit(s, p, b, stamp) {
   if (p.interest && hobbies[p.interest].includes(b.type))
     p.mood = Math.min(20, p.mood + 1);
 }
+// Rotate the outdoor simulation through households in dense towns.
+// All households still pay rent and make their own monthly decisions.
+export function activePeople(s) {
+  const all = people(s);
+  const limit = s.graphics === "low" ? 48 : 96;
+  if (all.length <= limit) return all;
+  const start = ((s.day - 1) * limit) % all.length;
+  return all.filter(
+    (p, i) =>
+      p.movingIn ||
+      p.id === s.request?.resident ||
+      (i - start + all.length) % all.length < limit,
+  );
+}
 export function routines(s) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour,
-    residents = people(s);
+    residents = activePeople(s);
+  const active = new Set(residents);
   const trips = new Map(),
     open = s.objects.filter((o) => o.cond > 0),
     crowd = new Map();
   for (const p of residents) crowd.set(p.dest, (crowd.get(p.dest) || 0) + 1);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
+      if (!active.has(p)) {
+        if (p.dest !== o.id || p.activity !== "Home") {
+          Object.assign(p, facility(o).entrance, {
+            activity: "Home",
+            dest: o.id,
+            plan: "Home",
+          });
+          delete p.path;
+          delete p.partner;
+          delete p.meeting;
+        }
+        continue;
+      }
       if (p.movingIn && p.path?.length) continue;
       if (p.movingIn) {
         delete p.movingIn;
@@ -553,7 +597,7 @@ export function routines(s) {
 export function resolveVisits(s) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour,
-    residents = people(s),
+    residents = activePeople(s),
     open = s.objects.filter((b) => b.cond > 0);
   const groups = new Map();
   for (const p of residents) {

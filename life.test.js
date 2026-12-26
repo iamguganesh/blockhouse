@@ -181,6 +181,7 @@ test("sharing food uses a single plate and rain gear is only visible during wet 
 test("a full month includes shopping, gatherings, disagreements and shelter", () => {
   const s = fresh();
   s.objects.push(make("store", 0, 7), make("parking", 6, -2));
+  s.objects.forEach((o, i) => (o.id = "month" + i));
   settle(s);
   const seen = new Set();
   for (let day = 1; day <= 30; day++) {

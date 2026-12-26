@@ -20,6 +20,7 @@ test("residents use every build category and remember individual places", () => 
     make("fence", -2, 5),
     make("store", 8, 8),
     make("security", -4, -10),
+    make("gate", 7, 2.5),
   );
   s.objects.forEach((b, i) => (b.id = "spot" + i));
   settle(s);

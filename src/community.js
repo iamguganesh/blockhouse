@@ -8,26 +8,48 @@ export const meetingPlaces = LAKES.map(([x, z, r], i) => ({
   cond: 100,
   level: 1,
 }));
-// The gate shuttle drops off one household at a time.
+import { accessRoute, network, dist } from "./roads.js";
 export function shuttle(s, dt) {
   if (!s.community) return;
-  const queue = homes(s).filter(({ u }) => u.expected);
-  const first = queue[0];
+  if (!s.shuttle && !s.objects.some((o) => o.units?.some((u) => u.expected)))
+    return;
+  const first = !s.shuttle ? homes(s).find(({ u }) => u.expected) : null;
   if (!s.shuttle && !first) return;
-  const bus = (s.shuttle ??= {
-    time: 0,
-    id: first.o.id,
-    room: first.o.units.indexOf(first.u),
-  });
+  if (!s.shuttle) {
+    const path = accessRoute(network(s.objects), first.o);
+    if (first.o.zoned && !path) {
+      delete first.u.expected;
+      return;
+    }
+    const route = path || [
+      { x: 18, z: 2.5 },
+      { x: 4, z: 2.5 },
+    ];
+    const length = route
+      .slice(1)
+      .reduce((sum, p, i) => sum + dist(p, route[i]), 0);
+    s.shuttle = {
+      path: route,
+      length,
+      time: 0,
+      id: first.o.id,
+      room: first.o.units.indexOf(first.u),
+    };
+  }
+  const bus = s.shuttle;
   bus.time += dt;
   if (bus.time >= 3 && !bus.dropped) {
     bus.dropped = true;
-    if (
-      first?.o.id === bus.id &&
-      (bus.room ?? 0) === first.o.units.indexOf(first.u)
-    ) {
-      const { o, u } = first;
-      const start = { x: 4, z: 1.15 };
+    const home = s.objects.find((o) => o.id === bus.id);
+    const unit = home?.units?.[bus.room ?? 0];
+    if (unit?.expected && !unit.occupied) {
+      const o = home,
+        u = unit;
+      if (o.zoned && !accessRoute(network(s.objects), o)) {
+        delete u.expected;
+        return;
+      }
+      const start = bus.path?.at(-1) || { x: 4, z: 1.15 };
       const path = route(s.objects, start, facility(o).entrance);
       if (path) {
         delete u.expected;
@@ -47,10 +69,10 @@ export function shuttle(s, dt) {
             why: "Finding the new front door",
           }),
         );
-        return u.family[0].name + " arrived at the gate";
+        return u.family[0].name + " moved in";
       }
       delete u.expected;
-      return "Clear the route from the gate to the front door";
+      return "Clear the route from the road to the front door";
     }
   }
   if (bus.time >= 8) delete s.shuttle;
@@ -68,7 +90,7 @@ const lines = {
   road: [
     [
       "Which way is the shortcut?",
-      "Past the gate. Unless we want the scenic route.",
+      "Past the bend. Unless we want the scenic route.",
     ],
     ["Is that the last car home?", "I think someone is still out buying milk."],
     ["Who taught you to ride a bike?", "My sister. And a very patient hedge."],
@@ -146,7 +168,7 @@ export function rendezvous(s, residents) {
     .sort((u, v) => (a.relations[v.id] || 0) - (a.relations[u.id] || 0))[0];
   const spots = [
     ...s.objects.filter(
-      (o) => ["bench", "road"].includes(o.type) && o.cond > 0,
+      (o) => !o.highway && ["bench", "road"].includes(o.type) && o.cond > 0,
     ),
     ...meetingPlaces,
   ];

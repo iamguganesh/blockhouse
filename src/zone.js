@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { make, apartments } from "./sim.js";
+import { make, apartments, addFloor } from "./sim.js";
 import { height } from "./config.js";
 
 const GAP_X = 6.5, // house is 5 wide, leaves 1.5 for a fence
@@ -31,26 +31,41 @@ export function growZones(s, dt) {
   zone.time = 0;
   const [x, z] = zone.plots.shift();
   const o = make("flat", x, z, 0);
+  o.zoned = true;
+  o.rich = !!zone.rich;
   if (zone.kind === "apartment") apartments(o);
+  if (zone.unlock) {
+    Object.assign(o, { special: zone.special, unlock: zone.unlock });
+    while (o.floors < 10) addFloor(o);
+  }
+  if (o.rich) for (const u of o.units) u.quality = 2;
   for (const u of o.units) u.unlisted = true;
   s.objects.push(o);
   if (!zone.plots.length) s.zones.shift();
-  return true;
+  return o;
 }
 
 export const zoneMarks = new THREE.Group();
 const slab = new THREE.BoxGeometry(5, 0.12, 5);
 const soil = new THREE.MeshBasicMaterial({
-  color: 0xffd05b,
+  color: 0x4cefa7,
+  depthTest: false,
+  depthWrite: false,
   transparent: true,
-  opacity: 0.4,
+  opacity: 0.62,
 });
+const purchased = soil.clone();
+purchased.color.set(0xffb741);
 export function drawZones(s, preview = []) {
   zoneMarks.clear();
   const plots = [...(s.zones || []).flatMap((q) => q.plots), ...preview];
   for (const [x, z] of plots) {
-    const m = new THREE.Mesh(slab, soil);
+    const m = new THREE.Mesh(
+      slab,
+      preview.some(([a, b]) => a === x && b === z) ? soil : purchased,
+    );
     m.position.set(x, height(x, z) + 0.25, z);
+    m.renderOrder = 3;
     zoneMarks.add(m);
   }
 }
