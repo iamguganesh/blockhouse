@@ -63,8 +63,10 @@ export function occupancy(o) {
     income: leased.reduce((a, u) => a + u.rent, 0),
   };
 }
+
 export function setRent(u, rent) {
   u.rent = Math.max(100, Math.min(5000, Math.round(rent / 50) * 50));
+  delete u.unlisted;
   if (!u.occupied) delete u.expected;
 }
 export function fresh() {
