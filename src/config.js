@@ -7,6 +7,20 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  landfill: I("Landfill", 7, 6, 850, 35),
+  graveyard: I("Graveyard", 6, 5, 3000, 75),
+  school: I("School", 6, 5, 6200, 155),
+  clinic: I("Health clinic", 5, 4, 4300, 120),
+  water: I("Water tower", 3.2, 3.2, 1400, 48),
+  solar: I("Solar array", 5, 4, 2100, 65),
+  recycling: I("Recycling centre", 4, 3, 1600, 55),
+  firehouse: I("Fire station", 5, 4, 5500, 160),
+  pump: I("Flood pump", 3, 3, 4200, 105),
+  shelter: I("Emergency shelter", 6, 5, 8500, 190),
+  factory: I("Factory", 8, 6, 0, 0),
+  company: I("Company office", 6, 6, 0, 0),
+  circle: I("Roundabout", 10, 10, 6000, 70),
+  bridge: I("Flyover", 24, 3.5, 15000, 145),
   gate: I("Entrance gate", 3.8, 0.65, 950, 12),
   flat: I("House", 5, 5, 8000, 200),
   road: I("Road", 0, 3.32, 120, 3, true),
@@ -41,7 +55,11 @@ const rates = (o) =>
   o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];
 export const price = (o) =>
   (o.rich ? 1.5 : 1) *
-  (o.unlock === 5000 ? 3 : o.unlock ? 1.7 : 1) *
+  (o.unlock === 5000
+    ? 3
+    : o.unlock && ["store", "parking", "park"].includes(o.type)
+      ? 1.7
+      : 1) *
   (o.roomsPerFloor === 5
     ? 24000
     : Math.round(rates(o).cost * (o.len ? o.len / 2 : 1)));
@@ -81,6 +99,8 @@ export const box2 = (o) => ({
 export const unlocks = [
   { unlock: 1000, type: "store", special: "Market hall", level: 3 },
   { unlock: 2000, type: "park", special: "Festival gardens", level: 3 },
+  { unlock: 3000, type: "circle", group: "Roads", special: "Roundabout" },
   { unlock: 4000, type: "parking", special: "Compact parking", level: 3 },
+  { unlock: 4500, type: "bridge", group: "Roads", special: "Flyover" },
   { unlock: 5000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
 ];

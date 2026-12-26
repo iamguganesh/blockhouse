@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { make, apartments, addFloor } from "./sim.js";
-import { height } from "./config.js";
+import { height, ITEMS } from "./config.js";
 
 const GAP_X = 6.5, // house is 5 wide, leaves 1.5 for a fence
   GAP_Z = 7.5, // leaves 2.5 for the front entrance
@@ -27,9 +27,15 @@ export function growZones(s, dt) {
   const zone = s.zones?.[0];
   if (!zone) return false;
   zone.time = (zone.time || 0) + dt;
-  if (zone.time < BUILD_SECONDS) return false;
+  if (zone.time < (zone.investor ? 10 : BUILD_SECONDS)) return false;
   zone.time = 0;
   const [x, z] = zone.plots.shift();
+  if (zone.investor) {
+    const o = { ...make(zone.kind, x, z, zone.a), investor: zone.investor };
+    s.objects.push(o);
+    s.zones.shift();
+    return o;
+  }
   const o = make("flat", x, z, 0);
   o.zoned = true;
   o.rich = !!zone.rich;
@@ -65,6 +71,13 @@ export function drawZones(s, preview = []) {
       preview.some(([a, b]) => a === x && b === z) ? soil : purchased,
     );
     m.position.set(x, height(x, z) + 0.25, z);
+    const zone = s.zones?.find(
+      (q) => q.investor && q.plots[0][0] === x && q.plots[0][1] === z,
+    );
+    if (zone) {
+      m.scale.set(ITEMS[zone.kind].w / 5, 1, ITEMS[zone.kind].d / 5);
+      m.rotation.y = zone.a;
+    }
     m.renderOrder = 3;
     zoneMarks.add(m);
   }

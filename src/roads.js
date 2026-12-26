@@ -9,9 +9,50 @@ function project(r, p) {
   const t = (p.x - r.x) * Math.cos(r.a) - (p.z - r.z) * Math.sin(r.a);
   return local(r, Math.max(-r.len / 2, Math.min(r.len / 2, t)), 0);
 }
+function roadPieces(objects) {
+  return objects.flatMap((o) => {
+    if (o.cond === 0) return [];
+    if (o.type === "road") return [o];
+    if (o.type === "bridge")
+      return [{ ...o, type: "road", len: 24, bridge: true }];
+    if (o.type !== "circle") return [];
+    const points = Array.from({ length: 17 }, (_, i) =>
+      local(
+        o,
+        3.7 * Math.cos((i * Math.PI) / 8),
+        3.7 * Math.sin((i * Math.PI) / 8),
+      ),
+    );
+    return street(points, false).map((r) => ({ ...r, ring: o.id }));
+  });
+}
+function atRamp(r, p) {
+  return (
+    !r.bridge ||
+    Math.abs((p.x - r.x) * Math.cos(r.a) - (p.z - r.z) * Math.sin(r.a)) > 11.5
+  );
+}
+export function elevation(objects, p, angle) {
+  for (const o of objects)
+    if (
+      o.type === "bridge" &&
+      o.cond !== 0 &&
+      Math.abs((p.x - o.x) * Math.sin(o.a) + (p.z - o.z) * Math.cos(o.a)) <
+        1.75 &&
+      Math.abs((p.x - o.x) * Math.cos(o.a) - (p.z - o.z) * Math.sin(o.a)) <
+        12 &&
+      Math.abs(Math.sin(angle + o.a)) > 0.82
+    ) {
+      const along = (p.x - o.x) * Math.cos(o.a) - (p.z - o.z) * Math.sin(o.a);
+      return bridgeHeight(along);
+    }
+  return 0;
+}
+export const bridgeHeight = (x) =>
+  Math.min(3, Math.max(0, 12 - Math.abs(x)) * 0.4);
 // Split center lines at crossings and snapped endpoints. Search once from town.
 export function network(objects) {
-  const roads = objects.filter((o) => o.type === "road" && o.cond !== 0);
+  const roads = roadPieces(objects);
   const nodes = new Map(roads.map((r) => [r, []]));
   function node(r, p) {
     const n = { ...p, cost: Infinity, edges: [] };
@@ -31,7 +72,7 @@ export function network(objects) {
       const t = side(a) / (side(a) - side(b));
       if (t >= 0 && t <= 1) {
         const p = mix(a, b, t);
-        if (dist(project(s, p), p) < 0.001) {
+        if (atRamp(r, p) && atRamp(s, p) && dist(project(s, p), p) < 0.001) {
           connect(node(r, p), node(s, p));
           continue;
         }
@@ -43,7 +84,8 @@ export function network(objects) {
         for (const sign of [-1, 1]) {
           const p = local(u, (sign * u.len) / 2, 0),
             q = project(v, p);
-          if (dist(p, q) < 1.65) connect(node(u, p), node(v, q));
+          if (atRamp(v, q) && dist(p, q) < (u.ring && v.ring ? 0.01 : 1.65))
+            connect(node(u, p), node(v, q));
         }
     }
   }
@@ -122,6 +164,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
     const approach = local(lot, offset, sign * 2.9);
     if (!clear(approach)) continue;
     for (const [r, list] of graph) {
+      if (r.bridge || r.ring) continue;
       const turn = project(r, approach),
         gap = dist(turn, approach);
       if (gap > 4 || dist(turn, bay) < 2.4) continue;
@@ -192,7 +235,7 @@ export function accessRoute(graph, home) {
   const door = facility(home).entrance;
   let best;
   for (const [r, nodes] of graph) {
-    if (r.highway) continue;
+    if (r.highway || r.bridge || r.ring) continue;
     const curb = project(r, door);
     const walk = dist(curb, door);
     if (walk > 12) continue;
@@ -257,14 +300,22 @@ export function street(points, smooth = true) {
     })
     .filter((r) => r.len > 0.01);
 }
-export function snap(objects, p) {
+export function snap(objects, p, range = 1.7) {
   let nearest = p,
-    radius = 1.7;
-  for (const r of objects)
+    radius = range;
+  for (const r of roadPieces(objects))
     if (r.type === "road") {
-      const q = project(r, p),
-        d = dist(p, q);
-      if (d < radius) {
+      let q = project(r, p);
+      if (!r.highway && !r.ring)
+        for (const side of [-0.5, 0.5]) {
+          const end = local(r, r.len * side, 0);
+          if (dist(end, p) < Math.min(1.6, range)) {
+            q = end;
+            break;
+          }
+        }
+      const d = dist(p, q);
+      if (atRamp(r, q) && d < radius) {
         radius = d;
         nearest = q;
       }

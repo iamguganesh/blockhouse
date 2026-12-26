@@ -40,8 +40,8 @@ test("curved streets join the highway, charge by length and unlock listings", ()
   setRent(o.units[0], 500);
   applications(s, () => 0);
   assert.ok(!o.units[0].expected);
-  const start = snap(s.objects, { x: 7, z: -39 });
-  assert.equal(start.z, -40);
+  const start = snap(s.objects, { x: 19, z: -51 });
+  assert.ok(Math.abs(start.x - start.z - 70) < 0.01);
   const pts = [start, { x: 7, z: -23 }, { x: -4, z: -6 }, { x: -9, z: 5 }];
   const parts = street(pts);
   assert.ok(parts.length > 2);

@@ -1,3 +1,22 @@
+import {
+  utilities,
+  resourceFor,
+  totals,
+  publicBuildings,
+  landfillLimit,
+} from "./utilities.js";
+import {
+  offers,
+  slots,
+  accept,
+  rescue,
+  protections,
+  hire,
+  staffing,
+  respond,
+  milestones as milestonesList,
+} from "./civic.js";
+import { elevation } from "./roads.js";
 import { highwayTraffic } from "./highway.js";
 import { street, snap, atDistance, accessRoute, network } from "./roads.js";
 import {
@@ -218,7 +237,7 @@ function scatter(geo, color, spots, lift, sx, sy) {
 }
 const free = (x, z) =>
   !inside(LAKES, x, z, 1) &&
-  Math.abs(z + 40) > 3.4 &&
+  Math.abs(x - z - 70) > 5 &&
   !(Math.abs(z - 2.5) < 3 && x > -11);
 const woods = [];
 for (const [a, b, r] of WOODS)
@@ -291,7 +310,9 @@ function sync() {
   active = activePeople(state);
   const peak = state.peak || 0;
   state.peak = Math.max(peak, residents.length);
-  for (const item of unlocks)
+  staffing(state, residents);
+  respond(state);
+  for (const item of cityUnlocks)
     if (peak < item.unlock && state.peak >= item.unlock)
       note("Unlocked · " + item.special);
   byId = new Map(residents.map((p) => [p.id, p]));
@@ -332,6 +353,7 @@ function traffic(dt) {
     );
     const ground =
       height(c.x, c.z) +
+      elevation(state.objects, c, c.angle) +
       (state.objects.some((r) => r.highway && contains(r, c)) ? 0.24 : 0.12);
     m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
     m.scale.setScalar(c.scale);
@@ -340,7 +362,13 @@ function traffic(dt) {
       dz = Math.cos(c.angle) * 0.6;
     m.children[0].rotation.x =
       (1 - blend) *
-      Math.atan2(height(c.x - dx, c.z - dz) - height(c.x + dx, c.z + dz), 1.2);
+      Math.atan2(
+        height(c.x - dx, c.z - dz) +
+          elevation(state.objects, { x: c.x - dx, z: c.z - dz }, c.angle) -
+          height(c.x + dx, c.z + dz) -
+          elevation(state.objects, { x: c.x + dx, z: c.z + dz }, c.angle),
+        1.2,
+      );
     for (const lamp of m.userData.tail)
       lamp.material = c.braking ? brake : lamp.userData.normal;
     if (sel?.id === c.lot && m.userData.status !== c.status) refresh();
@@ -359,7 +387,43 @@ const mark = new THREE.Mesh(
 mark.visible = false;
 scene.add(mark);
 scene.add(zoneMarks);
+const puffs = new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(1, 1),
+  new THREE.MeshLambertMaterial({
+    color: 0x676969,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+  }),
+  240,
+);
+puffs.frustumCulled = false;
+scene.add(puffs);
+const puff = new THREE.Object3D();
+let factories = [];
+function smoke(time) {
+  let n = 0;
+  for (const o of factories) {
+    if (o.cond === 0 || n >= 240) continue;
+    const y = properties.get(o.id).base;
+    for (let i = 0; i < 12; i++) {
+      const x = (i % 3) * 2 - 2,
+        t = (time * 0.24 + i / 12) % 1;
+      puff.position.set(
+        o.x + x * Math.cos(o.a) - 1.55 * Math.sin(o.a) + t * t * 3,
+        y + 6 + t * 4,
+        o.z - x * Math.sin(o.a) - 1.55 * Math.cos(o.a),
+      );
+      puff.scale.setScalar((o.filters ? 0.26 : 0.68) * (0.45 + t));
+      puff.updateMatrix();
+      puffs.setMatrixAt(n++, puff.matrix);
+    }
+  }
+  puffs.count = n;
+  if (n) puffs.instanceMatrix.needsUpdate = true;
+}
 function draw() {
+  factories = state.objects.filter((o) => o.type === "factory");
   outline();
   drawZones(state, build?.to ? zonePlots(build.from, build.to, fits) : []);
   world.traverse((m) => {
@@ -411,11 +475,14 @@ const wishRing = new THREE.LineLoop(
 wishRing.visible = false;
 wishRing.renderOrder = 4;
 scene.add(wishRing);
-function highlight(home) {
-  target.set(home.x, 0, home.z);
+function highlight(home, range = 12) {
+  wishRing.material.color.set(
+    home.type === "factory" || home.type === "landfill" ? 0xff583d : 0xffd05b,
+  );
+  if (range === 12) target.set(home.x, 0, home.z);
   const pts = Array.from({ length: 100 }, (_, i) => {
-    const x = home.x + 12 * Math.cos((i * Math.PI) / 50),
-      z = home.z + 12 * Math.sin((i * Math.PI) / 50);
+    const x = home.x + range * Math.cos((i * Math.PI) / 50),
+      z = home.z + range * Math.sin((i * Math.PI) / 50);
     return new THREE.Vector3(x, height(x, z) + 0.2, z);
   });
   wishRing.geometry.dispose();
@@ -597,7 +664,16 @@ function hud() {
     state.weather +
     " " +
     event(state);
-  $("manage").textContent = "Town";
+  $("manage").classList.toggle(
+    "danger",
+    !!state.incident && !state.incident.safe,
+  );
+  $("manage").textContent =
+    state.incident && !state.incident.safe
+      ? "⚠ Town"
+      : offers(state).length
+        ? "Town •"
+        : "Town";
   $("population").textContent = "Pop. " + residents.length.toLocaleString();
   $("money").textContent = "₹" + state.money.toLocaleString("en-IN");
   $("date").textContent =
@@ -630,6 +706,27 @@ const hit = (a, b) => {
     );
   });
 };
+function allowsJunction(o, b) {
+  const special = o.type === "road" ? b : o,
+    road = o.type === "road" ? o : b;
+  if (road.type !== "road" || road.highway) return false;
+  if (special.type === "bridge") return true;
+  if (special.type !== "circle") return false;
+  const { x, z } = special;
+  const along = Math.max(
+    -road.len / 2,
+    Math.min(
+      road.len / 2,
+      (x - road.x) * Math.cos(road.a) - (z - road.z) * Math.sin(road.a),
+    ),
+  );
+  return (
+    Math.hypot(
+      x - road.x - along * Math.cos(road.a),
+      z - road.z + along * Math.sin(road.a),
+    ) > 3.15
+  );
+}
 const fits = (b) =>
   [
     ...corners(b),
@@ -646,13 +743,16 @@ const fits = (b) =>
       !inside(WOODS, x, z, 0),
   ) &&
   !state.zones?.some((q) =>
-    q.plots.some(([x, z]) => hit({ type: "flat", x, z, a: 0 }, b)),
+    q.plots.some(([x, z]) =>
+      hit({ type: q.investor ? q.kind : "flat", x, z, a: q.a || 0 }, b),
+    ),
   ) &&
   !state.objects.some(
     (o) =>
       o !== b.original &&
       !(o.type === "road" && !o.highway && b.type === "gate") &&
       !(b.type === "road" && o.type === "gate") &&
+      !allowsJunction(o, b) &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
       hit(o, b),
   );
@@ -756,6 +856,15 @@ function overview(tab = "Homes") {
         () => overview(t),
         tab === t,
       ]),
+      [
+        state.incident
+          ? "⚠ City desk"
+          : offers(state).length
+            ? "City desk · Offers"
+            : "City desk",
+        cityDesk,
+      ],
+      ["Utilities", utilityDesk],
       ["Land", landShop],
       ["Finances", finances],
       ["Close", close],
@@ -778,12 +887,12 @@ function profile(p) {
     .filter((q) => q.id in p.relations)
     .map((q) => q.name + " " + p.relations[q.id]);
   panel(
-    `<b>${p.name}</b> · ${p.trait} · ${p.interest || ""}<p>${doing(p)}<br>${p.why || ""}</p><p>Recent activities · ${
+    `<b>${p.name}</b> · ${p.age} yr · Health ${p.health}% · ${p.trait} · ${p.interest || ""}<p>${doing(p)}<br>${p.why || ""}</p><p>Recent activities · ${
       p.history
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         "Follow",
@@ -966,6 +1075,58 @@ function renewalSummary(o) {
   const left = report.decisions.filter((d) => d.left).length;
   return `<details><summary>Month ${Math.ceil(report.day / 30)} · ${report.decisions.length - left} stayed · ${left} moved out</summary>${report.decisions.map((d) => `<small>${roomTitle(o, d.index)} · ${d.name} · ${d.left ? "Moved out" : "Stayed"}</small>`).join("")}</details>`;
 }
+function serviceRows(home) {
+  return Object.entries(utilities)
+    .map(([type, u]) => {
+      const stats = home ? home.supplies[type] : totals(state, type);
+      const need = stats.need;
+      const supplied =
+        home && !need ? Math.min(stats.available, u.use) : stats.received;
+      const expected = home && !need ? u.use : need;
+      return `<div class="utility"><span>${u.name}</span><meter min="0" max="${expected || 1}" low="${expected * 0.99}" optimum="${expected || 1}" value="${supplied}"></meter>${supplied}/${expected} ${u.unit}</div>`;
+    })
+    .join("");
+}
+function utilityDesk() {
+  close();
+  screen = utilityDesk;
+  panel(
+    "<b>Utilities</b><strong>Served / demand</strong>" +
+      serviceRows() +
+      "<small>Recycling takes priority over landfill. Upgrades add capacity.</small>",
+    [
+      ...["water", "solar", "recycling", "landfill"].map((type) => [
+        ITEMS[type].name + " " + cash(ITEMS[type].cost),
+        () => {
+          close();
+          build = { type, group: "Services", a: 0 };
+          bar();
+          refresh();
+        },
+      ]),
+      ["Close", close],
+    ],
+  );
+}
+function impact(o) {
+  const affected = state.objects.filter(
+    (b) =>
+      b.units &&
+      Math.hypot(b.x - o.x, b.z - o.z) < (o.type === "factory" ? 24 : 18),
+  );
+  return (
+    affected.length +
+    (affected.length === 1
+      ? " residential building · "
+      : " residential buildings · ") +
+    affected.reduce((n, b) => n + b.population, 0) +
+    " residents exposed"
+  );
+}
+function homeServices(o) {
+  const { air, noise } = o.environment;
+  return `<details><summary>Utilities${air ? " · Pollution −" + air : ""}${noise ? " · Noise −" + noise : ""}</summary>${serviceRows(o)}${!o.population ? "<small>Estimate for one resident</small>" : ""}</details>`;
+}
 function homePanel(o) {
   floor = Math.min(floor, o.units.length - 1);
   const u = o.units[floor],
@@ -1025,6 +1186,7 @@ function homePanel(o) {
  <small>${o.rich ? "Guarded · Quiet · " : ""}${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
  ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
  ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
+ ${homeServices(o)}
  ${renewalSummary(o)}`;
   panel(html, [
     [
@@ -1167,6 +1329,71 @@ for (const side of [-2, 2]) {
     frame.add(bar, other);
   }
 }
+const crane = new THREE.Group(),
+  boom = new THREE.Group();
+scene.add(crane);
+crane.add(boom);
+function piece(parent, color, x, y, z, w, h, d) {
+  const m = new THREE.Mesh(beam, new THREE.MeshStandardMaterial({ color }));
+  m.position.set(x, y, z);
+  m.scale.set(w, h, d);
+  parent.add(m);
+  return m;
+}
+const mast = piece(crane, 0xffb835, 0, 0, 0, 0.28, 1, 0.28);
+piece(boom, 0xffb835, 1.3, 0, 0, 6.5, 0.26, 0.25);
+piece(boom, 0x33546a, -1.5, 0.1, 0, 0.9, 0.77, 0.72);
+piece(boom, 0xffdb88, 0.2, 0.43, 0, 0.82, 0.71, 0.61);
+const cable = piece(boom, 0x374858, 3.3, 0, 0, 0.05, 1, 0.05);
+const loadBlock = piece(boom, 0xd98c58, 3.3, 0, 0, 1.6, 0.5, 0.84);
+const beacon = new THREE.Group();
+scene.add(beacon);
+const alertRing = new THREE.Mesh(
+  new THREE.TorusGeometry(3.65, 0.1, 6, 44),
+  new THREE.MeshBasicMaterial({
+    color: 0xff5533,
+    depthTest: false,
+    transparent: true,
+  }),
+);
+alertRing.rotation.x = Math.PI / 2;
+alertRing.renderOrder = 6;
+beacon.add(alertRing);
+const warningStem = piece(beacon, 0xff5c38, 0, 2, 0, 0.42, 1.52, 0.42);
+const warningDot = piece(beacon, 0xff5c38, 0, 0.8, 0, 0.42, 0.4, 0.42);
+const flames = Array.from({ length: 6 }, (_, i) =>
+  piece(
+    beacon,
+    i % 2 ? 0xff5e28 : 0xffb62b,
+    Math.sin(i) * 2.15,
+    0,
+    Math.cos(i) * 2.15,
+    0.7,
+    1,
+    0.7,
+  ),
+);
+const flood = piece(beacon, 0x38b7e4, 0, 0.36, 0, 8, 0.24, 8);
+flood.material.transparent = true;
+flood.material.opacity = 0.72;
+function emergencyMarker(time) {
+  const e = state.incident,
+    o = properties.get(e?.target)?.o;
+  beacon.visible = !!o && !e.safe;
+  if (!beacon.visible) return;
+  beacon.position.set(o.x, height(o.x, o.z) + 0.45, o.z);
+  const y = (o.floors || 1) * 1.8 + 3 + Math.sin(time * 4) * 0.25;
+  warningStem.position.y = y;
+  warningDot.position.y = y - 1.35;
+  alertRing.scale.setScalar(1 + 0.08 * Math.sin(time * 4));
+  flood.visible = e.risk === "Flood";
+  flood.position.y = 0.4 + 0.15 * Math.sin(time * 3);
+  flames.forEach((m, i) => {
+    m.visible = e.risk === "Fire";
+    m.scale.y = 3 + 1.7 * Math.sin(i + time * 7);
+    m.position.y = m.scale.y / 2;
+  });
+}
 const planLayer = new THREE.Group();
 scene.add(planLayer);
 const ghostGeo = new THREE.BoxGeometry();
@@ -1236,6 +1463,138 @@ function zonePanel() {
     ],
   );
 }
+function roadTiles() {
+  const buttons = $("panel").querySelectorAll("button");
+  for (const [i, surface] of ["asphalt", "sand", "gravel"].entries()) {
+    const b = buttons[i],
+      paved = i === 0;
+    b.title = b.textContent;
+    b.setAttribute("aria-label", b.title);
+    b.className = "surface";
+    const stone = Array.from(
+      { length: 100 },
+      (_, j) =>
+        `<circle cx="${(j * 71) % 120}" cy="${(j * j * 11 + j) % 57}" r="${0.4 + (j % 3) * 0.39}" fill="${j % 2 ? "#fff" : "#352f23"}" opacity=".38"/>`,
+    ).join("");
+    b.innerHTML = `<svg viewBox="0 0 120 56" aria-hidden="true"><rect width="120" height="56" fill="#72a86c"/><g transform="rotate(-22 60 28)">
+  <rect x="-10" y="3" width="140" height="50" fill="${["#dbd8c8", "#fbe49f", "#cec4ae"][i]}"/>
+  <rect x="-10" y="8" width="140" height="40" fill="${["#414e5c", "#e2ab55", "#928b81"][i]}"/>
+  ${paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
+  </g></svg>₹${price({ type: "road", surface })}/2 m`;
+  }
+}
+const ringGeo = new THREE.RingGeometry(0.54, 0.76, 24).rotateX(-Math.PI / 2);
+const pinMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
+  depthTest: false,
+  transparent: true,
+});
+const selectedMaterial = pinMaterial.clone();
+selectedMaterial.color.set(0xffce48);
+function pin(p, selected = false) {
+  const m = new THREE.Mesh(ringGeo, selected ? selectedMaterial : pinMaterial);
+  m.position.set(p.x, height(p.x, p.z) + 0.4, p.z);
+  m.renderOrder = 8;
+  if (selected) m.scale.setScalar(1.3);
+  planLayer.add(m);
+}
+function highwayStart() {
+  const h = state.objects.find((o) => o.highway);
+  if (!h) return;
+  const initial = { x: h.x - 13, z: h.z - 13 };
+  if (Math.hypot(initial.x, initial.z) > state.radius) {
+    const feeder = state.objects.find((o) => o.feeder);
+    if (feeder) {
+      initial.x = feeder.x;
+      initial.z = feeder.z;
+    }
+  }
+  build.points = [initial];
+  target.set(initial.x - 6, 0, initial.z + 7);
+  yaw = 0.72;
+  cam.zoom = 0.74;
+  cam.updateProjectionMatrix();
+}
+function previewStreet(points, segments, ok) {
+  planLayer.clear();
+  for (const r of segments) preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
+  for (const r of state.objects) {
+    if (!["road", "circle", "bridge"].includes(r.type)) continue;
+    const len = r.highway ? r.len : r.type === "bridge" ? 24 : r.len || 7.4;
+    const n = r.highway
+      ? 30
+      : r.type === "bridge" || r.type === "circle"
+        ? 1
+        : Math.ceil(len / 7);
+    for (let j = 0; j <= n; j++) {
+      const k = len * (j / n - 0.5),
+        x = r.x + Math.cos(r.a) * k,
+        z = r.z - Math.sin(r.a) * k;
+      if (
+        Math.hypot(x, z) < state.radius &&
+        Math.hypot(x - target.x, z - target.z) < 44 / cam.zoom
+      )
+        pin({ x, z });
+    }
+    if (r.type === "circle")
+      for (const k of [-3.7, 3.7])
+        pin({ x: r.x + k * Math.sin(r.a), z: r.z + k * Math.cos(r.a) });
+  }
+  for (const point of points) pin(point, true);
+}
+function roadPoint(p) {
+  const point = { x: p.x, z: p.z },
+    prev = build.points.at(-1);
+  if (build.free) return point;
+  const candidate = snap(state.objects, point, Math.min(4, 2.35 / cam.zoom));
+  if (
+    candidate !== point &&
+    (!prev || Math.hypot(prev.x - candidate.x, prev.z - candidate.z) > 1)
+  )
+    return candidate;
+  if (prev) {
+    const dx = p.x - prev.x,
+      dz = p.z - prev.z,
+      angle = Math.atan2(dz, dx),
+      aligned = (Math.round((angle * 4) / Math.PI) * Math.PI) / 4;
+    if (Math.abs(angle - aligned) < 0.08)
+      return {
+        x: prev.x + Math.cos(aligned) * Math.hypot(dx, dz),
+        z: prev.z + Math.sin(aligned) * Math.hypot(dx, dz),
+      };
+  }
+  return point;
+}
+function hoverRoad(e) {
+  const points = build.points;
+  ray.setFromCamera(
+    new THREE.Vector2(
+      (e.clientX / innerWidth) * 2 - 1,
+      1 - (e.clientY / innerHeight) * 2,
+    ),
+    cam,
+  );
+  const p = ray.intersectObject(land)[0]?.point;
+  if (!p) return;
+  const q = roadPoint(p);
+  const last = points.at(-1);
+  const next =
+    last && Math.hypot(last.x - q.x, last.z - q.z) < 1
+      ? points
+      : [...points, q];
+  const segments = street(next, !build.straight).map((r) => ({
+    ...r,
+    surface: build.surface,
+  }));
+  const valid = segments.every(fits);
+  previewStreet(next, segments, valid);
+  const info = $("routeInfo");
+  if (info && segments.length)
+    info.textContent = valid
+      ? cash(segments.reduce((n, r) => n + price(r), 0)) +
+        " · Release or tap to add"
+      : "Blocked";
+}
 function roadPanel() {
   const points = build.points,
     segments = street(points, !build.straight).map((r) => ({
@@ -1245,42 +1604,212 @@ function roadPanel() {
   const ok = segments.length && segments.every(fits);
   const cost = segments.reduce((n, r) => n + price(r), 0);
   const length = segments.reduce((n, r) => n + r.len, 0);
-  planLayer.clear();
-  for (const r of segments) preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
-  if (points.length === 1) preview(points[0].x, points[0].z, 1, 1, 0);
+  previewStreet(points, segments, ok);
+  const connected =
+    ok && linked({ objects: [...state.objects, ...segments] }).has(segments[0]);
+  const status = !points.length
+    ? "Tap a white point or open land"
+    : !length
+      ? "Tap to extend"
+      : length.toFixed(1) +
+        " m · " +
+        cash(cost) +
+        (ok ? (connected ? " · ✓ Linked" : " · Isolated") : " · Blocked");
+  panel('<b id="routeInfo">' + status + "</b>", [
+    [
+      "Build",
+      () => {
+        if (!ok || !spend(cost)) return;
+        for (const r of segments)
+          state.objects.push({
+            ...make("road", r.x, r.z, r.a, r.len),
+            surface: r.surface,
+          });
+        build.points = [points.at(-1)];
+        changed();
+      },
+      !ok || cost > state.money,
+    ],
+    [
+      build.straight ? "Straight" : "Curved",
+      () => {
+        build.straight = !build.straight;
+        refresh();
+      },
+    ],
+    [
+      "Undo point",
+      () => {
+        points.pop();
+        refresh();
+      },
+      !points.length,
+    ],
+    [
+      build.free ? "Free" : "Snap",
+      () => {
+        build.free = !build.free;
+        refresh();
+      },
+    ],
+    ...(points.length < 2 && state.objects.some((o) => o.highway)
+      ? [
+          [
+            "Highway",
+            () => {
+              highwayStart();
+              refresh();
+            },
+          ],
+        ]
+      : []),
+    [
+      "New",
+      () => {
+        build.points = [];
+        refresh();
+      },
+      !points.length,
+    ],
+    ["Done", close],
+  ]);
+}
+const cityUnlocks = [...unlocks, ...milestonesList, ...publicBuildings].sort(
+  (a, b) => a.unlock - b.unlock,
+);
+function cityDesk() {
+  close();
+  screen = cityDesk;
+  const e = state.incident,
+    last = state.lastIncident;
+  const o = state.objects.find((b) => b.id === e?.target);
+  const firms = state.objects.filter(slots);
+  const jobs = residents.filter((p) => p.job).length;
+  const summary =
+    e && o
+      ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? "Protected by " + e.response : "Respond before midnight or lose " + cash(e.loss)}</blockquote>`
+      : last && !last.cancelled
+        ? `<small>Day ${last.day} · ${last.risk} · ${last.safe ? last.response : cash(-last.loss)}</small>`
+        : "";
   panel(
-    `<b>${label(build)}</b> · ${!points.length ? "Tap start" : !length ? "Tap along route" : length.toFixed(1) + " m · " + cash(cost) + (ok ? "" : " · Blocked")}`,
+    `<b>City desk</b><strong>${jobs}/${firms.reduce((n, b) => n + slots(b), 0)} jobs</strong>` +
+      summary,
+    [
+      ...(o
+        ? [
+            ["Locate", () => focus(o)],
+            ...(!e.safe
+              ? [
+                  [
+                    "Send help " + cash(e.loss / 4),
+                    () => {
+                      if (rescue(state)) {
+                        hud();
+                        save(state);
+                        cityDesk();
+                      }
+                    },
+                    state.money < e.loss / 4,
+                  ],
+                ]
+              : []),
+          ]
+        : []),
+      ...offers(state).map((deal) => [
+        deal.name + " · " + ITEMS[deal.type].name + " +" + cash(deal.payment),
+        () => {
+          close();
+          build = { type: deal.type, deal, a: 0 };
+          refresh();
+        },
+      ]),
+      ["Milestones", milestones],
+      ["Close", close],
+      ...firms.map((b, i) => [
+        label(b) + " " + (i + 1) + " · " + b.staff + "/" + slots(b),
+        () => {
+          focus(b);
+          jobPanel(b);
+        },
+      ]),
+    ],
+  );
+}
+function jobPanel(o) {
+  const workers = residents.filter((p) => p.job === o.id);
+  const pool = residents.filter((p) => !p.job && !p.movingIn && p.age >= 18);
+  const update = () => {
+    staffing(state, residents);
+    routines(state);
+    save(state);
+    jobPanel(o);
+  };
+  panel(
+    `<b data-submenu>${label(o)}</b><strong>${workers.length}/${slots(o)} jobs</strong>
+ <small>08–${o.type === "store" ? "13" : "16"} · ${cash((o.type === "store" ? 5 : 12) * workers.length)}/day · ${o.manual ? "Manual hiring" : "One hire per hour"}</small>
+ ${workers.length < slots(o) && pool.length ? '<select id="candidate" aria-label="Hire resident">' + pool.map((p) => '<option value="' + p.id + '">' + p.name + " #" + p.id + "</option>").join("") + "</select>" : ""}`,
+    [
+      ...(workers.length < slots(o) && pool.length
+        ? [
+            [
+              "Hire",
+              () => {
+                hire(o, byId.get(Number($("candidate").value)), residents);
+                update();
+              },
+            ],
+          ]
+        : []),
+      [
+        o.manual ? "Enable auto" : "Pause auto",
+        () => {
+          o.manual = !o.manual;
+          update();
+        },
+      ],
+      ["Back", refresh],
+      ...workers.map((p) => [
+        "Release " + p.name + " #" + p.id,
+        () => {
+          delete p.job;
+          delete p.chosen;
+          delete p.dest;
+          o.manual = true;
+          update();
+        },
+      ]),
+    ],
+  );
+}
+function dealPanel() {
+  const { deal, x, z, a } = build;
+  const ok = x !== undefined && fits(build);
+  if (x !== undefined) showMark(build, ok ? 0x41dfb7 : 0xef5341);
+  const factory = deal.type === "factory";
+  if (factory && x !== undefined) highlight(build, 24);
+  panel(
+    `<b>${deal.name}</b><strong>+${cash(deal.payment)}</strong><small>${label(build)} · ${slots(build)} jobs · ${x === undefined ? "Tap a plot" : ok ? "Investor funds construction" : "Choose clear land"}</small>${factory ? `<small>Noise 15 m · Pollution 24 m${x !== undefined ? "<br>" + impact(build) : ""}</small>` : ""}`,
     [
       [
-        "Build",
+        "Allocate",
         () => {
-          if (!ok || !spend(cost)) return;
-          for (const r of segments)
-            state.objects.push({
-              ...make("road", r.x, r.z, r.a, r.len),
-              surface: r.surface,
-            });
-          build.points = [points.at(-1)];
-          changed();
+          if (ok && accept(state, deal.type, x, z, a)) {
+            close();
+            hud();
+            save(state);
+            note("Land allocated · +" + cash(deal.payment));
+          }
         },
-        !ok || cost > state.money,
+        !ok,
       ],
       [
-        build.straight ? "Straight" : "Curved",
+        "Turn",
         () => {
-          build.straight = !build.straight;
+          build.a += Math.PI / 2;
           refresh();
         },
       ],
-      [
-        "Undo point",
-        () => {
-          points.pop();
-          refresh();
-        },
-        !points.length,
-      ],
-      ["Done", close],
+      ["Cancel", cityDesk],
     ],
   );
 }
@@ -1290,7 +1819,7 @@ function milestones() {
     "<b>Population · " +
       residents.length +
       "</b>" +
-      unlocks
+      cityUnlocks
         .map(
           (item) =>
             `<div class="ledger">${state.peak >= item.unlock ? "✓" : "◇"} ${item.unlock.toLocaleString()} <b>${item.special}</b></div>`,
@@ -1301,6 +1830,7 @@ function milestones() {
 }
 function refresh() {
   if (build && !build.original) {
+    if (build.deal) return dealPanel();
     if (build.type === "flat") return zonePanel();
     if (build.type === "road") return roadPanel();
   }
@@ -1316,17 +1846,35 @@ function refresh() {
           : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + price(build)}`,
         [...undoOptions(), ["Done", close]],
       );
+    const cover = protections.find((p) => p.type === build.type);
+    if (cover) highlight(build, cover.range);
+    if (resourceFor(build))
+      highlight(
+        build,
+        build.type === "landfill" ? 18 : resourceFor(build).range,
+      );
+    if (build.type === "school" || build.type === "clinic")
+      highlight(build, build.type === "clinic" ? 22 : 24);
     const ok = fits(build),
       cost = move ? 0 : price(build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const access =
       ok && build.type === "parking" && !driveway(layout, build, 0);
     const home = build.type === state.request?.type && requester(state)?.home;
-    const guidance = home
-      ? nearby(home, build)
-        ? "♥ Within reach"
-        : "Outside request area"
-      : "Good spot";
+    const guidance =
+      build.type === "landfill"
+        ? "Pollution 18 m · " + impact(build)
+        : resourceFor(build)
+          ? resourceFor(build).name + " · " + resourceFor(build).range + " m"
+          : build.type === "bridge"
+            ? "Connect both ramps"
+            : build.type === "circle"
+              ? "Connect streets to the rim"
+              : home
+                ? nearby(home, build)
+                  ? "♥ Within reach"
+                  : "Outside request area"
+                : "Good spot";
     const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
@@ -1415,6 +1963,67 @@ function refresh() {
       const trips = statuses.filter((t) => t === "Leaving" || t === "Arriving");
       if (trips.length) html += " · " + trips.join(", ");
     }
+    if (slots(o)) {
+      actions.push(["Jobs · " + o.staff + "/" + slots(o), () => jobPanel(o)]);
+      if (o.investor) html += " · " + o.investor;
+    }
+    if (o.type === "factory") {
+      highlight(o, 24);
+      html += "<small>Noise 15 m · Pollution 24 m · " + impact(o) + "</small>";
+      if (!o.filters)
+        actions.push([
+          "Air filters ₹8500",
+          pay(8500, () => (o.filters = true)),
+        ]);
+      else html += " · Filtered";
+    }
+    const resource = resourceFor(o);
+    if (resource) {
+      highlight(o, o.type === "landfill" ? 18 : resource.range);
+      html +=
+        "<div>" +
+        o.used +
+        "/" +
+        o.capacity +
+        " " +
+        resource.unit +
+        " · " +
+        resource.range +
+        " m coverage</div>";
+      if (o.type === "landfill") {
+        html +=
+          "<small>" +
+          (o.stored || 0) +
+          "/" +
+          landfillLimit(o) +
+          " kg buried · " +
+          impact(o) +
+          "</small>";
+        actions.push([
+          "Haul away ₹950",
+          pay(950, () => (o.stored = 0)),
+          !o.stored,
+        ]);
+      }
+    }
+    if (o.type === "graveyard")
+      html +=
+        "<details><summary>Memorials · " +
+        (o.memorials?.length || 0) +
+        "/" +
+        o.level * 30 +
+        "</summary>" +
+        (o.memorials || [])
+          .map((m) => "<small>" + m.name + " · Day " + m.day + "</small>")
+          .join("") +
+        "</details>";
+    if (o.type === "clinic" || o.type === "school")
+      highlight(o, o.type === "clinic" ? 22 : 24);
+    const service = protections.find((r) => r.type === o.type);
+    if (service && o.cond) highlight(o, service.range);
+    if (service)
+      html += " · " + service.risk + " cover " + service.range + " m";
+    if (o.investor) html += " · Earnings " + cash(o.sales || 0);
     if (o.type === "store")
       html +=
         " · Sales ₹" +
@@ -1425,10 +2034,12 @@ function refresh() {
         " waiting";
     actions.push(
       ["Repair ₹" + repair, pay(repair, () => (o.cond = 100)), !repair],
-      ["Upgrade ₹" + cost, pay(cost, () => o.level++), o.level >= 3],
+      ...(!o.investor
+        ? [["Upgrade ₹" + cost, pay(cost, () => o.level++), o.level >= 3]]
+        : []),
     );
   }
-  if (!o.fixed) actions.push(["More", () => propertyMenu(o)]);
+  if (!o.fixed && !o.investor) actions.push(["More", () => propertyMenu(o)]);
   const visitors = residents.filter(
     (p) => p.dest === o.id && !["Home", "Sheltering"].includes(p.activity),
   );
@@ -1483,11 +2094,16 @@ function bar() {
     b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
-      const extra = unlocks
+      const extra = [...unlocks, ...publicBuildings]
         .filter(
-          (u) => state.peak >= u.unlock && items.some(([t]) => t === u.type),
+          (u) =>
+            state.peak >= u.unlock &&
+            (u.group === name || items.some(([t]) => t === u.type)),
         )
         .map((u) => [u.type, u]);
+      if (name === "Services")
+        for (const rule of protections.slice(1))
+          if (state.peak >= rule.threshold) extra.push([rule.type]);
       const options = [...items, ...extra].map(([type, props]) => {
         const spec = { type, ...props };
         return [
@@ -1503,12 +2119,19 @@ function bar() {
                 : ""),
           () => {
             build = { ...spec, group: name, a: 0, points: [] };
+            if (
+              type === "road" &&
+              !state.objects.some((o) => o.type === "road" && !o.highway)
+            )
+              highwayStart();
             bar();
             refresh();
           },
         ];
       });
+      if (name === "Services") options.unshift(["Utilities", utilityDesk]);
       panel("<b>" + name + "</b>", [...options, ["Close", close]]);
+      if (name === "Roads") roadTiles();
     };
     $("bar").append(b);
   }
@@ -1614,7 +2237,7 @@ function tap(x, y) {
     return refresh();
   }
   if (!build.original && build.type === "road") {
-    const q = snap(state.objects, { x: p.x, z: p.z }),
+    const q = roadPoint(p),
       last = build.points.at(-1);
     if (!last || Math.hypot(q.x - last.x, q.z - last.z) > 1)
       build.points.push(q);
@@ -1680,7 +2303,16 @@ el.onpointerdown = (e) => {
 };
 el.onpointermove = (e) => {
   const old = pts.get(e.pointerId);
-  if (!old) return;
+  if (!old) {
+    if (
+      build?.type === "road" &&
+      !build.original &&
+      !pts.size &&
+      e.pointerType === "mouse"
+    )
+      hoverRoad(e);
+    return;
+  }
   const two = () => {
     const [a, b] = [...pts.values()];
     return [
@@ -1695,6 +2327,11 @@ el.onpointermove = (e) => {
   moved += Math.abs(dx) + Math.abs(dy);
   if (before) {
     const now = two();
+    const factor = 16 / cam.zoom / innerHeight;
+    target.x -=
+      factor * (Math.cos(yaw) * dx + (Math.sin(yaw) * dy) / Math.sin(pitch));
+    target.z +=
+      factor * (Math.sin(yaw) * dx - (Math.cos(yaw) * dy) / Math.sin(pitch));
     yaw += Math.atan2(
       Math.sin(now[1] - before[1]),
       Math.cos(now[1] - before[1]),
@@ -1702,6 +2339,16 @@ el.onpointermove = (e) => {
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
+  if (
+    build?.type === "road" &&
+    !build.original &&
+    e.pointerType === "touch" &&
+    build.points.length &&
+    moved > 10
+  ) {
+    hoverRoad(e);
+    return;
+  }
   const k = 32 / cam.zoom / innerHeight,
     c = Math.cos(yaw),
     n = Math.sin(yaw),
@@ -1711,7 +2358,21 @@ el.onpointermove = (e) => {
 };
 el.onpointerup = (e) => {
   pts.delete(e.pointerId);
-  if (!pts.size && !multi && moved < 10) tap(e.clientX, e.clientY);
+  if (!pts.size && multi && build?.type === "road" && !build.original)
+    refresh();
+  if (
+    !pts.size &&
+    !multi &&
+    (moved < 10 ||
+      (e.pointerType === "touch" &&
+        build?.type === "road" &&
+        !build.original &&
+        build.points.length))
+  )
+    tap(e.clientX, e.clientY);
+};
+el.onpointerleave = () => {
+  if (!pts.size && build?.type === "road" && !build.original) refresh();
 };
 el.onpointercancel = (e) => pts.delete(e.pointerId);
 el.onwheel = (e) => zoom(e.deltaY < 0 ? 1.1 : 0.9);
@@ -1815,12 +2476,14 @@ function landShop() {
 function daily() {
   state.clock = 0;
   const msg = tick(state);
+
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
   sync();
   save(state);
 }
 function hour() {
+  staffing(state, residents, true);
   applications(state);
   routines(state);
   active = activePeople(state);
@@ -1867,21 +2530,47 @@ renderer.setAnimationLoop((now) => {
     }
     rainGeo.attributes.position.needsUpdate = true;
   }
+  smoke(state.clock * 2.5);
+  emergencyMarker(state.clock * 2.5);
   const completed = growZones(state, dt * speed);
   const zone = state.zones?.[0];
-  frame.visible = !!zone;
+  crane.visible = frame.visible = !!zone;
   if (zone) {
     const [x, z] = zone.plots[0];
     frame.position.set(x, height(x, z), z);
-    frame.scale.y =
-      0.2 + ((zone.time || 0) / 4) * (zone.kind === "apartment" ? 4 : 2.2);
+    const fraction = (zone.time || 0) / (zone.investor ? 10 : 4);
+    frame.rotation.y = zone.a || 0;
+    const dims = ITEMS[zone.kind] || ITEMS.flat;
+    frame.scale.set(
+      dims.w / 5,
+      0.2 +
+        fraction *
+          (zone.kind === "company"
+            ? 10
+            : zone.kind === "apartment" || zone.kind === "factory"
+              ? 4
+              : 2.2),
+      dims.d / 5,
+    );
+    crane.position.copy(frame.position);
+    crane.position.x -= dims.w / 2 + 0.45;
+    boom.rotation.y = 0.76 * Math.sin(fraction * 9);
+    boom.position.y = frame.scale.y + 3.1;
+    cable.scale.y = 1.5 + 0.85 * Math.sin(fraction * 21);
+    cable.position.y = -cable.scale.y / 2;
+    loadBlock.position.y = -cable.scale.y;
+    mast.scale.y = boom.position.y;
+    mast.position.y = mast.scale.y / 2;
   }
   if (completed) {
     settle(state);
     draw();
     hud();
     save(state);
-    note(label(completed) + " ready · Set rent");
+    note(
+      label(completed) +
+        (completed.investor ? " open · Hiring" : " ready · Set rent"),
+    );
     if (build?.type === "flat") refresh();
   }
   const message = shuttle(state, dt * speed);
@@ -1909,7 +2598,11 @@ renderer.setAnimationLoop((now) => {
       path,
       length * Math.min(1, time / 3, (8 - time) / 4),
     );
-    van.position.set(x, height(x, z) + 0.16, z);
+    van.position.set(
+      x,
+      height(x, z) + 0.16 + elevation(state.objects, { x, z }, angle),
+      z,
+    );
     van.rotation.y = angle + Math.PI * Math.min(1, Math.max(0, time - 3));
     van.scale.setScalar(0.79);
   }
@@ -2035,7 +2728,10 @@ function centerTown() {
     state.objects.find((o) => o.units) ||
     state.objects.find((o) => !o.fixed && !o.feeder);
   if (anchor) target.set(anchor.x, 0, anchor.z);
-  else target.set(10, 0, (state.objects.find((o) => o.highway)?.z ?? -40) + 6);
+  else {
+    target.set(14, 0, -39);
+    yaw = 0.72;
+  }
   cam.zoom = anchor ? 1 : 0.74;
   cam.updateProjectionMatrix();
 }

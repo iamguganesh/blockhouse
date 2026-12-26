@@ -449,3 +449,38 @@ header button:hover,
 #debug:empty {
   display: none;
 }
+#panel button.surface {
+  width: calc((100% - 12px) / 3);
+  padding: 4px 4px 7px;
+  overflow: hidden;
+  background: #193a50;
+}
+#panel button.surface:hover {
+  background: #177461;
+}
+.surface svg {
+  display: block;
+  width: 100%;
+  margin-bottom: 5px;
+  border-radius: 6px;
+}
+#panel #routeInfo {
+  font-size: 14px;
+}
+#tools #manage.danger {
+  background: #bf4527;
+  color: white;
+}
+#panel .utility {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  gap: 8px;
+  font-size: 12px;
+  color: #275263;
+}
+#panel .utility meter {
+  width: 100%;
+}
+#panel .utility span {
+  font-size: 12px;
+}

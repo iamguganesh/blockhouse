@@ -1,8 +1,9 @@
 import { facility } from "./life.js";
-import { dist, driveway, network } from "./roads.js";
+import { dist, driveway, network, elevation } from "./roads.js";
 export { driveway };
 // Separating axes for two oriented footprints, including a small safety margin.
 export function overlaps(a, b) {
+  if (Math.abs((a.lift || 0) - (b.lift || 0)) > 1.25) return false;
   const dx = b.x - a.x,
     dz = b.z - a.z;
   if (Math.abs(dx) > 2.6 || Math.abs(dz) > 2.6) return false;
@@ -22,7 +23,7 @@ export function overlaps(a, b) {
   }
   return true;
 }
-function advance(c, dt, visible) {
+function advance(c, dt, visible, bridges) {
   const arriving = c.status === "Arriving";
   const path = arriving ? c.road.arrival : c.road.departure;
   const goal = path[c.index],
@@ -81,6 +82,7 @@ function advance(c, dt, visible) {
     angle: heading,
     scale: c.scale,
   };
+  next.lift = elevation(bridges, next, heading);
   if (visible.some((o) => o !== c && overlaps(next, o))) {
     c.velocity = 0;
     c.braking = true;
@@ -109,6 +111,7 @@ export function drive(state, seconds) {
   const active = (c) => c.status === "Leaving" || c.status === "Arriving";
   const visible = cars.filter((c) => active(c) || c.status === "Parked");
   const moving = visible.filter(active);
+  const bridges = state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
     if (!c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
       continue;
@@ -139,7 +142,7 @@ export function drive(state, seconds) {
     for (const c of moving) {
       if (!active(c)) continue;
       if (c.pause > 0) c.pause -= seconds / steps;
-      else advance(c, seconds / steps, visible);
+      else advance(c, seconds / steps, visible, bridges);
     }
 }
 export function assignCars(state) {

@@ -1,3 +1,4 @@
+import { bridgeHeight } from "./roads.js";
 import * as THREE from "three";
 import { facility } from "./life.js";
 import { ITEMS, height, surfaces } from "./config.js";
@@ -270,24 +271,20 @@ export function model(o) {
   }
   if (t === "road") {
     if (o.highway) {
+      const ground = (x, z) =>
+        height(
+          o.x + x * Math.cos(o.a) + z * Math.sin(o.a),
+          o.z - x * Math.sin(o.a) + z * Math.cos(o.a),
+        );
       ribbon(g, o, 5.6, 0x353f4b, 0, 0.23);
       for (const side of [-1, 1]) {
         ribbon(g, o, 0.09, 0xffc35b, side * 0.11, 0.27);
         ribbon(g, o, 0.12, 0xf6f4df, side * 2.55, 0.27);
         for (let x = -o.len / 2; x < o.len / 2; x += 3) {
           const z = side * 1.33;
-          add(
-            g,
-            0xf8f2e2,
-            x,
-            height(x + o.x, o.z + z) + 0.3,
-            z,
-            1.45,
-            0.02,
-            0.085,
-          );
+          add(g, 0xf8f2e2, x, ground(x, z) + 0.3, z, 1.45, 0.02, 0.085);
           if (x % 15 === 0) {
-            const y = height(x + o.x, o.z + side * 2.65);
+            const y = ground(x, side * 2.65);
             add(g, DARK, x, y + 1.55, side * 2.65, 0.09, 3, 0.09);
             add(g, TRIM, x, y + 3, side * 2.35, 0.16, 0.12, 0.8);
             add(
@@ -334,6 +331,53 @@ export function model(o) {
       );
     return g;
   }
+  if (t === "circle") {
+    const ring = new THREE.RingGeometry(2.48, 4.92, 48);
+    ring.rotateX(-Math.PI / 2);
+    const pos = ring.attributes.position;
+    const ground = (x, z) =>
+      height(
+        o.x + x * Math.cos(o.a) + z * Math.sin(o.a),
+        o.z - x * Math.sin(o.a) + z * Math.cos(o.a),
+      );
+    for (let i = 0; i < pos.count; i++)
+      pos.setY(i, ground(pos.getX(i), pos.getZ(i)) + 0.19);
+    const road = new THREE.Mesh(ring, mat(0x455462));
+    road.userData.own = true;
+    g.add(road);
+    for (let i = 0; i < 24; i++) {
+      const angle = (i * Math.PI) / 12,
+        x = 3.7 * Math.cos(angle),
+        z = 3.7 * Math.sin(angle);
+      add(g, TRIM, x, ground(x, z) + 0.23, z, 0.09, 0.03, 0.46).rotation.y =
+        -angle;
+    }
+    const island = sub(g, 0, height(o.x, o.z) + 0.22, 0);
+    add(island, 0x80b06a, 0, -0.32, 0, 4.9, 0.84, 4.9, pole);
+    tree(island, 0, 0);
+    for (const side of [-1, 1])
+      add(island, 0xfdb943, side * 1.4, 0.28, 0, 0.86, 0.6, 0.86, ball);
+    return g;
+  }
+  if (t === "bridge") {
+    const y = (x) =>
+      height(o.x + x * Math.cos(o.a), o.z - x * Math.sin(o.a)) +
+      bridgeHeight(x);
+    for (let i = -12; i < 12; i++) {
+      const x = i + 0.5,
+        h = (y(i) + y(i + 1)) / 2,
+        slope = Math.atan(y(i + 1) - y(i));
+      const deck = sub(g, x, h, 0);
+      deck.rotation.z = slope;
+      add(deck, 0x475461, 0, -0.05, 0, 1.13, 0.34, 3.35);
+      for (const side of [-1, 1])
+        add(deck, 0xd3dfdc, 0, 0.31, side * 1.58, 1.15, 0.41, 0.13);
+      if (i % 2 === 0) add(deck, 0xffcf68, 0, 0.14, 0, 0.77, 0.02, 0.1);
+      if (i === -5 || i === 4)
+        add(g, 0x879798, x, h - 2.05, 0, 0.74, 3.75, 2.76);
+    }
+    return g;
+  }
   if (t === "path") {
     ribbon(g, o, 1, 0xcdb68f, 0, 0.09);
     return g;
@@ -355,8 +399,195 @@ export function model(o) {
       ),
     ),
   );
+  if (["company", "factory", "firehouse", "shelter", "pump"].includes(t)) {
+    add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
+    const color = {
+      company: 0x266482,
+      factory: 0xb56342,
+      firehouse: 0xc33735,
+      shelter: 0x428472,
+      pump: 0x338acc,
+    }[t];
+    const levels = t === "company" ? 6 : t === "factory" ? 2 : 1;
+    for (let i = 0; i < levels; i++) {
+      const y = i * 1.66;
+      add(b, color, 0, y + 0.85, -0.2, w - 0.6, 1.68, d - 0.9);
+      add(b, TRIM, 0, y + 1.69, -0.2, w - 0.35, 0.14, d - 0.68);
+      for (const side of [-1, 1]) {
+        add(
+          b,
+          GLASS,
+          side * (w / 2 - 0.29),
+          y + 0.97,
+          -0.2,
+          0.06,
+          0.74,
+          d - 1.4,
+          box,
+          true,
+        );
+        for (let j = -1; j <= 1; j++)
+          add(
+            b,
+            GLASS,
+            j * w * 0.26,
+            y + 0.95,
+            -0.2 + side * (d / 2 - 0.44),
+            w * 0.22,
+            0.76,
+            0.06,
+            box,
+            true,
+          );
+      }
+    }
+    add(b, DARK, 0, 0.72, d / 2 - 0.56, w * 0.33, 1.45, 0.2);
+    add(b, 0xffca61, 0, 1.51, d / 2 - 0.35, w * 0.46, 0.16, 0.65);
+    if (t === "factory") {
+      for (const x of [-2, 0, 2]) {
+        add(b, 0x647484, x, 3.95, -1.55, 0.7, 4.3, 0.7, pole);
+        add(b, 0xffe9d8, x, 5.55, -1.55, 0.74, 0.5, 0.74, pole);
+        add(b, 0xe75637, x, 6, -1.55, 0.78, 0.4, 0.78, pole);
+      }
+    } else if (t === "company") {
+      add(b, 0x374e61, 0, 10.45, 0, 3, 0.95, 3);
+      add(b, TRIM, 0.8, 11, 0, 0.11, 2.7, 0.11);
+      add(b, 0xff5742, 0.8, 12.4, 0, 0.23, 0.24, 0.23, ball, true);
+    } else if (t === "pump") {
+      add(b, 0x9ed8ec, 0, 2.2, 0, 1.76, 1.27, 1.76, pole);
+      add(b, color, 0, 2.88, 0, 1.93, 0.22, 1.93, pole);
+    } else {
+      add(b, color, 0, 2.12, 0, 1.85, 0.91, 0.38);
+      add(b, TRIM, 0, 2.12, 0.2, 1.15, 0.2, 0.05);
+      add(b, TRIM, 0, 2.12, 0.2, 0.21, 0.76, 0.05);
+    }
+    return g;
+  }
   if (["flat", "parking", "park", "store"].includes(t))
     add(b, 0x8d8275, 0, -1, 0, w, 2, d);
+  if (t === "landfill" || t === "graveyard") {
+    const waste = t === "landfill";
+    add(b, waste ? 0x765e47 : 0x79a56a, 0, -0.52, 0, w, 1.1, d);
+    for (const side of [-1, 1]) {
+      add(
+        b,
+        waste ? 0x81878b : 0x38684d,
+        side * (w / 2 - 0.14),
+        0.36,
+        0,
+        0.26,
+        0.78,
+        d,
+      );
+      if (!waste) tree(b, side * 2.06, -1.84, true);
+    }
+    if (waste) {
+      for (let i = 0; i < 18; i++) {
+        const x = ((i % 6) - 2.5) * 0.91,
+          z = (Math.floor(i / 6) - 1) * 1.3;
+        add(
+          b,
+          [0x68574b, 0xa99576, 0x697e76, 0x9b624c][i % 4],
+          x,
+          0.3,
+          z,
+          1.35,
+          0.64 + (i % 5) * 0.21,
+          1.5,
+          ball,
+        );
+      }
+      add(b, 0xf6b231, -2.35, 0.68, 2.25, 1.1, 1.34, 0.2);
+    } else {
+      add(b, 0xdad0b1, 0, 0.08, 0, 0.88, 0.06, d);
+      for (const x of [-1.9, -0.96, 0.96, 1.9])
+        for (const z of [-0.65, 0.55, 1.75]) {
+          add(b, 0xc9cbc1, x, 0.41, z, 0.5, 0.8, 0.2);
+          add(b, 0x7b858e, x, 0.14, z + 0.1, 0.68, 0.22, 0.49);
+        }
+    }
+    return g;
+  }
+  if (t === "school" || t === "clinic") {
+    const school = t === "school";
+    add(b, 0x737c86, 0, -0.5, 0, w, 1, d);
+    add(b, school ? 0xcc7956 : 0xeef4ee, 0, 1.62, -0.28, w - 0.4, 3.24, d - 1);
+    add(
+      b,
+      school ? 0x375675 : 0x248e96,
+      0,
+      3.3,
+      -0.28,
+      w - 0.13,
+      0.26,
+      d - 0.61,
+    );
+    for (const x of [-1, 0, 1])
+      for (const y of [0.97, 2.46]) {
+        add(
+          b,
+          GLASS,
+          (x * (w - 0.8)) / 3,
+          y,
+          d / 2 - 0.74,
+          (w - 1.6) / 3,
+          0.96,
+          0.14,
+          box,
+          true,
+        );
+      }
+    add(b, DARK, 0, 0.85, d / 2 - 0.61, 1, 1.7, 0.15);
+    if (school) {
+      add(b, TRIM, 0, 3.78, 0, 1.04, 1.04, 0.33);
+      add(b, DARK, 0, 3.96, 0.18, 0.07, 0.4, 0.05);
+      add(b, DARK, 0.15, 3.78, 0.18, 0.33, 0.07, 0.05);
+    } else {
+      add(b, 0x148374, 0, 3.74, 0.2, 1.65, 0.45, 0.4);
+      add(b, 0x148374, 0, 3.74, 0.2, 0.45, 1.53, 0.4);
+    }
+    return g;
+  }
+  if (["water", "solar", "recycling"].includes(t)) {
+    add(b, 0x849590, 0, -0.5, 0, w, 1, d);
+    if (t === "water") {
+      for (const x of [-0.85, 0.85])
+        for (const z of [-0.85, 0.85]) add(b, TRIM, x, 1.6, z, 0.19, 3.2, 0.19);
+      add(b, 0x297eaf, 0, 3.48, 0, 2.73, 1.9, 2.73, pole);
+      add(b, TRIM, 0, 3.7, 0, 2.78, 0.34, 2.78, pole);
+      add(b, 0x64c3d8, 0, 4.62, 0, 2.96, 0.5, 2.96, cone);
+      add(b, 0x58bbe7, 0, 1.38, 0, 0.36, 2.8, 0.36, pole);
+      add(b, 0x25637c, 0, 0.57, 1.24, 1.4, 1.14, 0.5);
+    } else if (t === "solar") {
+      for (const z of [-0.92, 0.92])
+        for (const side of [-1, 1]) {
+          add(b, DARK, side * 1.16, 0.47, z, 0.14, 0.9, 0.14);
+          const panel = sub(b, side * 1.16, 1, z);
+          panel.rotation.x = 0.38;
+          add(panel, TRIM, 0, 0, 0, 2.18, 0.12, 1.61);
+          for (const x of [-0.7, 0, 0.7])
+            for (const v of [-0.38, 0.38])
+              add(panel, 0x214b88, x, 0.07, v, 0.66, 0.045, 0.71);
+        }
+    } else {
+      add(b, 0x337663, 0, 0.92, -0.61, 3.7, 1.8, 1.42);
+      add(b, 0xe6edc1, 0, 1.9, -0.55, 3.92, 0.24, 1.75);
+      for (const i of [-1, 0, 1]) {
+        add(
+          b,
+          [0x335e92, 0x46aa65, 0xe4a436][i + 1],
+          i * 1.15,
+          0.49,
+          0.74,
+          0.98,
+          0.98,
+          1.09,
+        );
+        add(b, DARK, i * 1.15, 1, 0.74, 1.06, 0.1, 1.16);
+      }
+    }
+    return g;
+  }
   if (t === "flat") {
     flat(b, o);
     if (o.rich) {

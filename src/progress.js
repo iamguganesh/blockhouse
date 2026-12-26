@@ -116,7 +116,7 @@ export function closeMonth(s) {
   ].slice(0, 12);
   s.rentEarned = 0;
   s.collected = 0;
-  for (const o of s.objects) if (o.type === "store") o.sales = 0;
+  for (const o of s.objects) if (o.sales) o.sales = 0;
   return net;
 }
 export function rememberBuild(s, o) {

@@ -31,19 +31,23 @@ export function highwayTraffic(scene) {
       const side = i % 2 ? 1 : -1,
         outer = i % 4 >= 2,
         truck = outer && i % 5 === 0;
-      const x =
-        r.x +
+      const along =
         side *
-          (((Math.floor(i / 4) * 10 +
-            (i % 4) * 3.1 +
-            Math.sin(i * 17) * 2.6 +
-            elapsed * (outer ? 7 : 10)) %
-            180) -
-            90);
-      const z = r.z + side * (outer ? 1.94 : 0.73),
+        (((Math.floor(i / 4) * (r.len / 18) +
+          (i % 4) * 3.1 +
+          Math.sin(i * 17) * 1.7 +
+          elapsed * (outer ? 7 : 10)) %
+          r.len) -
+          r.len / 2);
+      const lateral = side * (outer ? 1.94 : 0.73),
+        c = Math.cos(r.a),
+        n = Math.sin(r.a),
+        x = r.x + c * along + n * lateral,
+        z = r.z - n * along + c * lateral,
         y = height(x, z) + 0.24;
       const put = (j, dx, dy, w, h, d) => {
-        dummy.position.set(x + side * dx, y + dy, z);
+        dummy.rotation.y = r.a;
+        dummy.position.set(x + side * dx * c, y + dy, z - side * dx * n);
         dummy.scale.set(w, h, d);
         dummy.updateMatrix();
         parts[j].setMatrixAt(i, dummy.matrix);

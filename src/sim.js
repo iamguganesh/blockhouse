@@ -1,3 +1,5 @@
+import { utilities, neighbourhoodDay } from "./utilities.js";
+import { civicDay } from "./civic.js";
 import { network, accessRoute } from "./roads.js";
 import { closeMonth } from "./progress.js";
 import { ITEMS, box2 } from "./config.js";
@@ -12,36 +14,45 @@ export function normalize(s) {
     graphics: s.graphics || "high",
     radius: s.radius ?? (s.v < 4 ? 70 : 22),
   });
-  // Keep the original road as a feeder on existing maps. Place the
-  // highway outside developed land if the default corridor is built up.
-  const old = s.objects.find((o) => o.fixed && o.gate);
+  // Reuse an occupied map's former access road as a local feeder.
+  const old = s.objects.find(
+    (o) => o.fixed && (o.gate || o.highway) && !o.corner,
+  );
   if (old) {
-    delete old.gate;
-    if (s.objects.length === 1) s.objects = [];
-    else old.fixed = false;
-    const z =
-      [-40, -14, -19, -8, 14, -71].find((z) =>
-        s.objects.every((o) => {
-          const { w, d } = box2(o);
-          return (
-            Math.abs(o.z - z) >
-            2.8 +
-              (Math.abs(Math.sin(o.a)) * w + Math.abs(Math.cos(o.a)) * d) / 2
-          );
-        }),
-      ) ?? -71;
-    s.objects.push({
-      ...make("road", 0, z, 0, 180),
-      fixed: true,
-      highway: true,
-    });
-    if (s.objects.includes(old)) {
+    const connected = s.objects.some(
+      (o) =>
+        o !== old &&
+        o.type === "road" &&
+        Math.abs(o.z - old.z) <= (Math.abs(Math.sin(o.a)) * o.len) / 2 + 1.7,
+    );
+    if (connected || s.objects.some((o) => o.units)) {
+      delete old.gate;
+      delete old.highway;
+      old.fixed = false;
       old.feeder = true;
-      s.objects.push({
-        ...make("road", 72, (z + old.z) / 2, Math.PI / 2, Math.abs(z - old.z)),
-        feeder: true,
-      });
+    } else s.objects = s.objects.filter((o) => o !== old);
+    const offset = Math.max(
+      70,
+      ...s.objects.filter((o) => !o.len).map((o) => o.x - o.z + 11),
+    );
+    const h = highway(offset);
+    s.objects.push(h);
+    if (s.objects.includes(old)) {
+      // Join outside the developed area if the old alignment ends early.
+      const x = Math.min(old.x + old.len / 2 - 1, offset + old.z);
+      if (Math.abs(x - offset - old.z) > 0.1)
+        s.objects.push({
+          ...make(
+            "road",
+            x,
+            (x - offset + old.z) / 2,
+            Math.PI / 2,
+            Math.abs(x - offset - old.z),
+          ),
+          feeder: true,
+        });
     }
+    s.radius = Math.max(54, s.radius);
   }
   for (const o of s.objects) {
     o.id = String(o.id ?? make(o.type, 0, 0).id);
@@ -122,7 +133,10 @@ export function leaveChance(s, o, u, amount, live) {
   const rent = raisedRent(u, amount);
   if (rent <= u.rent) return 0;
   const { fair, score } = demand(s, o, u, live);
-  const budget = fair * (u.family[0].budgetFactor ?? 1);
+  const budget =
+    fair *
+    (u.family[0].budgetFactor ?? 1) *
+    (u.family.some((p) => p.job) ? 1.12 : 1);
   return Math.max(
     0.02,
     Math.min(
@@ -154,15 +168,23 @@ function renew(s, o, random, live) {
   o.renewals = { day: s.day, decisions };
   return decisions;
 }
+function highway(offset = 70) {
+  return {
+    ...make("road", offset / 2, -offset / 2, -Math.PI / 4, 150),
+    fixed: true,
+    highway: true,
+    corner: true,
+  };
+}
 export function fresh() {
   return normalize({
     v: 4,
     money: 48000,
     day: 1,
     clock: 14,
-    radius: 46,
+    radius: 54,
     community: true,
-    objects: [{ ...make("road", 0, -40, 0, 180), fixed: true, highway: true }],
+    objects: [highway()],
   });
 }
 export function load() {
@@ -257,6 +279,28 @@ export function demand(s, flat, u, live = linked(s)) {
     score -= 10;
     why.push("Store noise next door");
   }
+  if (flat.clinic) score += 5;
+  if (flat.school) score += 5;
+  if (u.family?.some((p) => p.health < 70)) score -= 8;
+  if (flat.environment?.air) {
+    score -= flat.environment.air;
+    why.push("Air pollution");
+  }
+  if (flat.environment?.noise) {
+    score -= flat.environment.noise;
+    why.push("Industrial noise");
+  }
+  if (s.community && flat.supplies)
+    for (const [type, resource] of Object.entries(utilities)) {
+      const { need, received, available } = flat.supplies[type];
+      const ratio =
+        u.occupied && need
+          ? received / need
+          : Math.min(1, available / resource.use);
+      score += ratio * 9 - 3;
+      if (ratio < 1) why.push(resource.name + " shortage");
+    }
+  score = Math.max(1, score);
   const fair = Math.round(450 + u.quality * 200 + score * 5);
   const ratio = u.rent / fair;
   const chance = Math.min(
@@ -352,11 +396,15 @@ export function tick(s, random = Math.random) {
           " moved out " +
           (u.family.some((p) => p.mood <= -35)
             ? "after neighbourhood disputes"
-            : "due to low satisfaction");
+            : f.environment?.air
+              ? "due to pollution"
+              : "due to low satisfaction");
         u.occupied = false;
       }
     }
   }
+  neighbourhoodDay(s, random);
+  s.notice = civicDay(s, random) || s.notice;
   settle(s);
   if ((s.day - 1) % 30) return s.notice;
   const net = closeMonth(s);

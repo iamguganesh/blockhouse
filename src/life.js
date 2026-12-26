@@ -1,3 +1,4 @@
+import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
 import { meetingPlaces, rendezvous, conversation } from "./community.js";
 import { ITEMS, box2, LAKES, WOODS, edge } from "./config.js";
@@ -8,7 +9,7 @@ export function local(o, x, z) {
   return { x: o.x + x * c + z * s, z: o.z - x * s + z * c };
 }
 export function contains(o, p, pad = 0) {
-  if (o.type === "gate") return false;
+  if (["gate", "bridge", "circle"].includes(o.type)) return false;
   const { w, d } = box2(o),
     x = p.x - o.x,
     z = p.z - o.z,
@@ -107,6 +108,11 @@ export function settle(s) {
         activity: "Home",
       }));
     }
+    for (const [index, p] of u.family.entries()) {
+      p.age ??=
+        index && p.id % 4 === 3 ? 10 + (p.id % 6) : 23 + ((p.id * 7) % 41);
+      p.health ??= 100;
+    }
     u.family[0].budgetFactor ??= 0.8 + Math.random() * 0.4;
     delete u.listAfter;
     const lot = s.objects
@@ -121,6 +127,7 @@ export function settle(s) {
     u.parking = lot?.id;
     lot?.cars.push(u.family[0].id);
   }
+  distribute(s);
 }
 // A* with integer half-metre coordinates and a binary min heap.
 export function route(objects, start, end, pad = 0.12) {
@@ -234,6 +241,34 @@ function choices(s, p, home, u, open, crowd) {
     score: 0,
     why: "Time at home",
   };
+  if (hour >= 8 && hour < 15) {
+    const care = open.find(
+      (b) => b.type === "clinic" && distance(home, b) <= 22,
+    );
+    if (p.health < 80 && care)
+      return [
+        { b: care, action: "Health check", why: "Visiting the clinic" },
+        rest,
+      ];
+    const school = open.find(
+      (b) => b.type === "school" && distance(home, b) <= 24,
+    );
+    if (p.age < 18 && school && s.day % 7 < 6)
+      return [{ b: school, action: "In class", why: "School day" }, rest];
+  }
+  const workplace = p.job && open.find((o) => o.id === p.job);
+  if (workplace && hour >= 8 && hour < (workplace.type === "store" ? 13 : 16)) {
+    const offset = ((p.id % 5) - 2) * 0.55;
+    return [
+      {
+        b: workplace,
+        action: "Working",
+        why: "On shift at " + ITEMS[workplace.type].name,
+        point: local(workplace, offset, box2(workplace).d / 2 + 0.5),
+      },
+      rest,
+    ];
+  }
   const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
   if (
     s.weather === "Rain" ||
@@ -383,6 +418,21 @@ function choices(s, p, home, u, open, crowd) {
       score += hour >= 11 && hour < 16 ? 5 : 1;
       if (s.weather === "Clear" && hour >= 11 && hour < 16)
         why = "Escaping the midday sun";
+    } else if (t === "graveyard") {
+      if (p.memorial !== b.id || hour < 15 || hour > 18) continue;
+      action = "Leaving flowers";
+      why = "Remembering family";
+      score += 16;
+    } else if (utilities[t]) {
+      if (distance(home, b) > utilities[t].range || !b.used) continue;
+      action =
+        t === "water"
+          ? "Filling a water bottle"
+          : t === "solar"
+            ? "Checking solar output"
+            : "Dropping off recycling";
+      if ((t === "water" && hour === 9) || (t === "recycling" && hour === 17))
+        score += 8;
     } else if (t === "fence") {
       action = b.cond < 99 ? "Mending the fence" : "Painting the fence";
       score += b.cond < 90 ? 6 : 0;
@@ -450,6 +500,7 @@ function recordVisit(s, p, b, stamp) {
     /Watering|Mending|Painting/.test(p.activity)
   )
     b.cond = Math.min(100, b.cond + 2);
+  if (b.type === "clinic") p.health = Math.min(100, p.health + 12);
   if (p.interest && hobbies[p.interest].includes(b.type))
     p.mood = Math.min(20, p.mood + 1);
 }
@@ -507,6 +558,10 @@ export function routines(s) {
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
       const urgent =
+        (p.job &&
+          (hour === 8 ||
+            hour === 16 ||
+            (p.plan !== "Working" && hour < 13 && hour >= 8))) ||
         p.weather !== s.weather ||
         (p.plan === "Polishing the car" &&
           s.vehicles?.[p.id]?.status !== "Parked") ||
@@ -641,6 +696,12 @@ export function resolveVisits(s) {
         group.length,
         ...group.filter((p) => !meeting.includes(p)),
       );
+    for (let i = group.length - 1; i >= 0; i--) {
+      if (group[i].plan === "Working") {
+        group[i].activity = "Working";
+        group.splice(i, 1);
+      }
+    }
     if (!group.length) continue;
     const { capacity, points } = facility(b);
     group.sort(

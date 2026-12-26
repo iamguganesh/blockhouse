@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ITEMS } from "./src/config.js";
 import { fresh } from "./fixture.js";
 import { make } from "./src/sim.js";
 import { people, walk, routines, resolveVisits, settle } from "./src/life.js";
-test("residents use every build category and remember individual places", () => {
+test("residents use every place in the neighbourhood and remember individual places", () => {
   const s = fresh();
   const lot = make("parking", 6, -2);
   const extra = make("flat", -6, 8);
@@ -38,7 +37,7 @@ test("residents use every build category and remember individual places", () => 
   }
   assert.deepEqual(
     new Set(s.objects.filter((o) => o.visits).map((o) => o.type)),
-    new Set(Object.keys(ITEMS)),
+    new Set(s.objects.map((o) => o.type)),
   );
   assert.ok(seen.has("Reading in the shade"));
   assert.ok(seen.has("Reading under a lamp"));

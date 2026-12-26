@@ -1,0 +1,156 @@
+export const utilities = {
+  water: { name: "Water", unit: "L/day", use: 120, capacity: 7200, range: 24 },
+  solar: { name: "Power", unit: "kWh/day", use: 4, capacity: 200, range: 23 },
+  recycling: { name: "Waste", unit: "kg/day", use: 1, capacity: 80, range: 28 },
+};
+export const pollutionRange = 24,
+  noiseRange = 15;
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export function exposure(home, factories) {
+  let air = 0,
+    noise = 0;
+  for (const f of factories) {
+    if (f.cond === 0) continue;
+    const d = distance(home, f);
+    if (f.type === "landfill") {
+      air += Math.max(0, 1 - d / 18) * 24;
+      continue;
+    }
+    air += Math.max(0, 1 - d / pollutionRange) * (f.filters ? 12 : 38);
+    noise += Math.max(0, 1 - d / noiseRange) * (home.rich ? 12 : 28);
+  }
+  return {
+    air: Math.min(40, Math.round(air)),
+    noise: Math.min(28, Math.round(noise)),
+  };
+}
+// Recompute after occupancy, layout or condition changes. Closest homes
+// reserve supply first and can draw from multiple nearby facilities.
+export function distribute(s) {
+  const homes = s.objects.filter((o) => o.units);
+  const factories = s.objects.filter(
+    (o) => o.type === "factory" || o.type === "landfill",
+  );
+  for (const h of homes) {
+    h.population = h.units.reduce((n, u) => n + (u.family?.length || 0), 0);
+    h.clinic = s.objects.some(
+      (b) => b.type === "clinic" && b.cond > 0 && distance(b, h) < 22,
+    );
+    h.school = s.objects.some(
+      (b) => b.type === "school" && b.cond > 0 && distance(b, h) < 24,
+    );
+    h.environment = exposure(h, factories);
+    h.supplies = {};
+  }
+  for (const [type, u] of Object.entries(utilities)) {
+    const plants = s.objects.filter(
+      (o) => o.type === type || (type === "recycling" && o.type === "landfill"),
+    );
+    for (const plant of plants) {
+      plant.used = 0;
+      plant.capacity =
+        plant.cond > 0
+          ? plant.type === "landfill"
+            ? Math.min(
+                100 * plant.level,
+                landfillLimit(plant) - (plant.stored || 0),
+              )
+            : u.capacity * plant.level
+          : 0;
+    }
+    const pairs = [];
+    for (const home of homes) {
+      home.supplies[type] = {
+        need: home.population * u.use,
+        received: 0,
+        available: 0,
+      };
+      for (const plant of plants) {
+        const d = distance(home, plant);
+        if (d <= u.range) pairs.push({ home, plant, d });
+      }
+    }
+    pairs.sort(
+      (a, b) =>
+        Number(a.plant.type === "landfill") -
+          Number(b.plant.type === "landfill") || a.d - b.d,
+    );
+    for (const { home, plant } of pairs) {
+      const stats = home.supplies[type];
+      const amount = Math.min(
+        stats.need - stats.received,
+        plant.capacity - plant.used,
+      );
+      stats.received += amount;
+      plant.used += amount;
+    }
+    for (const { home, plant } of pairs)
+      home.supplies[type].available += plant.capacity - plant.used;
+  }
+}
+export function totals(s, type) {
+  const result = { need: 0, received: 0, capacity: 0 };
+  for (const o of s.objects) {
+    if (o.type === type || (type === "recycling" && o.type === "landfill"))
+      result.capacity += o.capacity || 0;
+    if (o.supplies) {
+      result.need += o.supplies[type].need;
+      result.received += o.supplies[type].received;
+    }
+  }
+  return result;
+}
+export const landfillLimit = (o) => 6000 * (o.level || 1);
+export const resourceFor = (o) =>
+  o.type === "landfill" ? utilities.recycling : utilities[o.type];
+export const publicBuildings = [
+  { type: "clinic", unlock: 20, special: "Health clinic", group: "Services" },
+  { type: "school", unlock: 45, special: "School", group: "Services" },
+  { type: "graveyard", unlock: 75, special: "Graveyard", group: "Services" },
+];
+export function neighbourhoodDay(s, random) {
+  if (!s.community) return;
+  const cemeteries = s.objects.filter(
+    (o) => o.type === "graveyard" && o.cond > 0,
+  );
+  for (const o of s.objects) {
+    if (o.type === "landfill")
+      o.stored = Math.min(landfillLimit(o), (o.stored || 0) + (o.used || 0));
+    if (!o.units) continue;
+    const dirty =
+      o.environment?.air > 8 ||
+      o.supplies?.water.received < o.supplies?.water.need ||
+      o.supplies?.recycling.received < o.supplies?.recycling.need;
+    for (const u of o.units) {
+      if (!u.occupied || !u.family) continue;
+      for (const p of u.family) {
+        p.health = Math.max(
+          30,
+          Math.min(
+            100,
+            (p.health ?? 100) + (dirty ? -2 : 2) + (o.clinic ? 2 : 0),
+          ),
+        );
+        if ((s.day - 1) % 30 === 0) p.age = (p.age || 30) + 1;
+      }
+      const elder = u.family.find((p) => p.age >= 78);
+      if (!elder || (s.day - 1) % 30 || random() > 0.12) continue;
+      const cemetery = cemeteries
+        .filter((c) => (c.memorials?.length || 0) < 30 * c.level)
+        .sort((a, b) => distance(o, a) - distance(o, b))[0];
+      if (cemetery)
+        (cemetery.memorials ??= []).push({ name: elder.name, day: s.day });
+      u.family = u.family.filter((p) => p !== elder);
+      for (const p of u.family) {
+        p.mood -= cemetery ? 2 : 8;
+        if (cemetery) p.memorial = cemetery.id;
+      }
+      if (!u.family.length) {
+        u.occupied = false;
+        u.listAfter = s.day + 1;
+      } else u.family[0].budgetFactor ??= elder.budgetFactor ?? 1;
+      s.notice =
+        elder.name + " passed away" + (cemetery ? " · Memorial placed" : "");
+    }
+  }
+}
