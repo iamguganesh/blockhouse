@@ -1,6 +1,9 @@
+import { roadside, roadLoads } from "./streets.js";
+import { gameAudio } from "./audio.js";
+import { forestIndex, plantedInWay } from "./forest.js";
 import { owns, borders, tileAt } from "./land.js";
 import { atlas } from "./atlas.js";
-import { grain, lakes, footprints } from "./scenery.js";
+import { grain, lakes, footprints, lampPools } from "./scenery.js";
 const pictures = import.meta.glob("./icons/*.webp", {
   eager: true,
   query: "?url",
@@ -123,6 +126,7 @@ function newTown() {
     s.graphics = "low";
   return s;
 }
+const sound = gameAudio();
 let state = load() || newTown(),
   speed = 1,
   sel = null,
@@ -208,11 +212,13 @@ land.receiveShadow = true;
 const world = new THREE.Group();
 scene.add(land, world, sun.target);
 const animateLakes = lakes(scene),
+  pools = lampPools(scene),
   shadowBases = footprints(scene);
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const foliage = [];
-let lastView = null;
+let lastView = null,
+  cleared = new Set();
 function trimFoliage() {
   const low = state.graphics === "low";
   const radius =
@@ -230,6 +236,7 @@ function trimFoliage() {
     const out = m.instanceMatrix.array;
     for (let i = 0; i < spots.length; i++) {
       const [x, z] = spots[i];
+      if (cleared.has(spots[i][3] || spots[i])) continue;
       if (
         (x - target.x) ** 2 + (z - target.z) ** 2 > radius * radius ||
         (low && cam.zoom < 0.6 && m.userData.groundCover && i % 2)
@@ -295,6 +302,7 @@ for (let i = 0; i < 2000; i++) {
     z = -61 - rnd() * 25;
   if (free(x, z)) woods.push([x, z, 0.66 + 1.25 * rnd()]);
 }
+const clearance = forestIndex(woods);
 scatter(
   new THREE.CylinderGeometry(0.5, 0.7, 1, 7),
   0x74503a,
@@ -323,6 +331,7 @@ for (let j = 0; j < 4; j++)
         x + r * Math.cos(angle),
         z + r * Math.sin(angle),
         k * (0.93 + 0.1 * Math.sin(i * 11 + j)),
+        crowns[i],
       ];
     }),
     j === 3 ? 2.87 : 2.02 + 0.1 * j,
@@ -426,8 +435,18 @@ let active = [],
   residents = [],
   byId,
   properties;
+function updateRoads() {
+  const net = through.net();
+  net.busy = roadLoads(
+    state.objects,
+    residents.length,
+    Math.floor(state.clock),
+  );
+  net.interval = Math.max(1.6, 4 - residents.length / 100);
+}
 function sync() {
   residents = people(state);
+  updateRoads();
   active = activePeople(state);
   const peak = state.peak || 0;
   state.peak = Math.max(peak, residents.length);
@@ -603,6 +622,7 @@ function emergencyActions() {
     ]);
   return actions;
 }
+let heardIncident;
 function alertCard() {
   const card = $("incident"),
     e = activeIncident(state);
@@ -610,6 +630,10 @@ function alertCard() {
   if (!e || e.safe || e.dismissed) return;
   const b = properties.get(e.target)?.o;
   if (!b) return;
+  if (heardIncident !== e) {
+    sound.play("alert");
+    heardIncident = e;
+  }
   card.hidden = false;
   const trip = assigned(state);
   const theft = e.service === "security";
@@ -757,8 +781,10 @@ function smoke(time) {
 function draw() {
   factories = state.objects.filter((o) => o.type === "factory");
   lastView = null;
+  cleared = clearance(state.objects);
   outline();
   shadowBases(state.objects);
+  pools.rebuild(state.objects);
   drawZones(state);
   world.traverse((m) => {
     if (m.userData.own) m.geometry.dispose();
@@ -1076,7 +1102,9 @@ const fits = (b) =>
     ]),
   ].every(
     ([x, z]) =>
-      owns(state, x, z) && !inside(LAKES, x, z, 0.5) && !inside(WOODS, x, z, 0),
+      owns(state, x, z) &&
+      !inside(LAKES, x, z, 0.5) &&
+      (b.type === "road" || !inside(WOODS, x, z, 0)),
   ) &&
   !state.zones?.some((q) =>
     q.plots.some(([x, z, a, lotW, lotD]) =>
@@ -1097,7 +1125,7 @@ const fits = (b) =>
     (o) =>
       o !== b.original &&
       !(o.type === "road" && !o.highway && b.type === "gate") &&
-      !(b.type === "road" && o.type === "gate") &&
+      !(b.type === "road" && (o.type === "gate" || o.type === "tree")) &&
       !allowsJunction(o, b) &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
       hit(o, b),
@@ -2023,6 +2051,16 @@ function roadNotice(segments) {
     ? "Outside your land · Open map"
     : "Blocked · Adjust the route";
 }
+function treeNotice(segments) {
+  const count =
+    clearance(segments, cleared).size +
+    plantedInWay(state.objects, segments, hit).length;
+  return count ? " · Clears " + count + (count === 1 ? " tree" : " trees") : "";
+}
+function removeTrees(segments) {
+  const trees = new Set(plantedInWay(state.objects, segments, hit));
+  if (trees.size) state.objects = state.objects.filter((o) => !trees.has(o));
+}
 function placeRoad(points, finish = false) {
   const segments = planStreets(points, build.mode).map((r) => ({
     ...r,
@@ -2032,6 +2070,9 @@ function placeRoad(points, finish = false) {
   if (!segments.every(fits)) return note(roadNotice(segments));
   const cost = segments.reduce((sum, r) => sum + price(r), 0);
   if (!spend(cost)) return;
+  sound.play("road");
+  if (treeNotice(segments)) sound.play("trees");
+  removeTrees(segments);
   for (const r of segments)
     state.objects.push({
       ...make("road", r.x, r.z, r.a, r.len),
@@ -2069,7 +2110,8 @@ function hoverRoad(e) {
   const info = $("routeInfo");
   if (info && segments.length)
     info.textContent = valid
-      ? cash(segments.reduce((n, r) => n + price(r), 0)) + " · Tap or Enter"
+      ? cash(segments.reduce((n, r) => n + price(r), 0)) +
+        (treeNotice(segments) || " · Tap or Enter")
       : roadNotice(segments);
 }
 function roadPanel() {
@@ -2096,7 +2138,8 @@ function roadPanel() {
           ? connected
             ? " · ✓ Linked"
             : " · Isolated"
-          : " · " + roadNotice(segments));
+          : " · " + roadNotice(segments)) +
+        (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
     [
@@ -2286,7 +2329,46 @@ function milestones() {
     [["Close", close]],
   );
 }
+function signalPanel() {
+  const q = build.at;
+  const road = q?.road;
+  let hint = "Tap a local road for a pedestrian crossing";
+  let valid = false;
+  if (q) {
+    const near = through
+      .net()
+      .lights.find((j) => Math.hypot(q.x - j.x, q.z - j.z) < 5);
+    valid =
+      !near &&
+      !Number.isFinite(road.signal) &&
+      Math.abs(q.along) <= road.len / 2 - 3;
+    hint = valid
+      ? "Crossing · Cars stop for people"
+      : near || Number.isFinite(road.signal)
+        ? "Already signalled nearby"
+        : "Leave 3 m at each end";
+    showMark(
+      { ...road, x: q.x, z: q.z, len: 1.5 },
+      valid ? 0x46dda4 : 0xf47359,
+    );
+  } else mark.visible = false;
+  panel(hint, [
+    [
+      "Install ₹750",
+      () => {
+        if (!valid || !spend(750)) return;
+        road.signal = q.along;
+        sound.play("build");
+        close();
+        changed();
+      },
+      !valid || state.money < 750,
+    ],
+    ["Done", close],
+  ]);
+}
 function refresh() {
+  if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
     if (build.deal) return dealPanel();
     if (build.type === "flat" || build.commercial) return zonePanel();
@@ -2346,6 +2428,7 @@ function refresh() {
           () => {
             if (!ok) return;
             if (move) {
+              if (build.type === "road") removeTrees([build]);
               for (const p of people(state))
                 if (p.dest === move.id) {
                   if (!p.path?.length)
@@ -2358,6 +2441,7 @@ function refresh() {
               return;
             }
             if (!spend(cost)) return;
+            sound.play("build");
             const o = make(build.type, build.x, build.z, build.a, build.len);
             if (build.surface) o.surface = build.surface;
             if (build.unlock)
@@ -2407,6 +2491,21 @@ function refresh() {
   };
   if (o.units) return homePanel(o);
   if (!o.fixed) {
+    if (o.type === "road") {
+      html +=
+        " · " +
+        (o.load || 0) +
+        "% capacity" +
+        (o.load > 100 ? " · Traffic noise" : "");
+      if (Number.isFinite(o.signal))
+        actions.push([
+          "Remove lights",
+          () => {
+            delete o.signal;
+            changed();
+          },
+        ]);
+    }
     const repair = Math.ceil(((100 - o.cond) * price(o)) / 300),
       cost = Math.ceil(price(o) * 0.5);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
@@ -2626,11 +2725,29 @@ function bar() {
           },
         ];
       });
-      if (name === "Services") options.unshift(["Utilities", utilityDesk]);
+      if (name === "Services") {
+        options.unshift(["Utilities", utilityDesk]);
+        options.push([
+          "Traffic lights · ₹750",
+          () => {
+            build = { signalTool: true, group: name, type: "signal" };
+            bar();
+            refresh();
+          },
+        ]);
+      }
       panel("<b>" + name + "</b>", [...options, ["Close", close]]);
       if (name === "Roads") roadTiles();
       const buttons = $("panel").querySelectorAll("button");
-      if (name === "Services") buttons[0].className = "utility";
+      if (name === "Services") {
+        buttons[0].className = "utility";
+        const tool = buttons[catalog.length + 1];
+        tool.title = tool.textContent;
+        tool.setAttribute("aria-label", tool.title);
+        tool.className = "tile";
+        tool.innerHTML =
+          '<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true"><path stroke="#99afba" stroke-width="6" d="M32 39v20m-10 0h20"/><rect x="18" y="1" width="28" height="49" rx="7" fill="#112331" stroke="#acc2ca" stroke-width="2"/><circle fill="#ff645c" cx="32" cy="11" r="6"/><circle fill="#ffbe44" cx="32" cy="25" r="6"/><circle fill="#44ec98" cx="32" cy="39" r="6"/></svg><span>₹750</span>';
+      }
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
         const card = buttons[i + Number(name === "Services")];
@@ -2679,6 +2796,13 @@ $("menu").onclick = () => {
           draw();
           hud();
         } else note("No saved game");
+      },
+    ],
+    [
+      "Sound · " + sound.label(),
+      () => {
+        sound.cycle();
+        $("menu").click();
       },
     ],
     [
@@ -2753,6 +2877,23 @@ function tap(x, y) {
   }
   const p = pickTerrain();
   if (!build || !p) return close();
+  if (build.signalTool) {
+    build.at = roadside(state.objects, p);
+    return refresh();
+  }
+  if (build.type === "lamp") {
+    const near = roadside(state.objects, p);
+    Object.assign(build, near ? near.lamp : { x: p.x, z: p.z });
+    if (near)
+      build.a =
+        near.road.a +
+        ((near.lamp.x - near.x) * Math.sin(near.road.a) +
+          (near.lamp.z - near.z) * Math.cos(near.road.a) >
+        0
+          ? Math.PI
+          : 0);
+    return refresh();
+  }
   if (!build.original && (build.type === "flat" || build.commercial)) {
     return zonePick(p);
   }
@@ -3072,6 +3213,7 @@ function daily() {
   save(state);
 }
 function hour() {
+  updateRoads();
   schedule(state);
   staffing(state, residents, true);
   applications(state);
@@ -3123,6 +3265,7 @@ let last = performance.now();
 routines(state);
 renderer.setAnimationLoop((now) => {
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
+    sound.update(now, state, null, target, cam.zoom, yaw, false);
     last = now;
     return;
   }
@@ -3238,12 +3381,15 @@ renderer.setAnimationLoop((now) => {
     let m = figures.get(p);
     if (!m) {
       m = person(p.id);
+      m.scale.setScalar(
+        p.age < 13 ? 0.73 : p.age < 18 ? 0.89 : 0.97 + (p.id % 6) * 0.015,
+      );
       actors.add(m);
       m.userData.p = p;
       figures.set(p, m);
     }
     const walking = p.path?.length;
-    walk(
+    const waiting = walk(
       p,
       dt *
         speed *
@@ -3254,13 +3400,14 @@ renderer.setAnimationLoop((now) => {
             : p.trait === "Quiet"
               ? 2.4
               : 2.9),
+      through.net().lights,
     );
     if (walking && !p.path.length) arrived = true;
     // Ease the final few steps from the entrance to the interaction point.
     const gap = Math.hypot(m.position.x - p.x, m.position.z - p.z);
     const stepping =
       m.userData.placed && gap > 0.04 && gap < 7 && !p.path?.length;
-    const moving = p.path?.length || stepping;
+    const moving = (walking && !waiting) || stepping;
     const fraction = stepping ? Math.min(1, (dt * speed * 3) / gap) : 1;
     const x = m.position.x + (p.x - m.position.x) * fraction,
       z = m.position.z + (p.z - m.position.z) * fraction;
@@ -3280,6 +3427,9 @@ renderer.setAnimationLoop((now) => {
       if (point) m.rotation.y = Math.atan2(point.x - p.x, point.z - p.z);
     }
     if (p.meeting && p.seat && b?.type !== "bench") m.position.y -= 0.13;
+    p.simple =
+      (state.graphics === "low" && cam.zoom < 1) ||
+      Math.hypot(x - target.x, z - target.z) > 25;
     p.raining = state.weather === "Rain";
     gesture(m, p, byId.get(p.partner), clock * 2.5, moving);
     if (p === follow) {
@@ -3323,6 +3473,7 @@ renderer.setAnimationLoop((now) => {
     0,
     1,
   );
+  pools.update(light);
   animateLakes(now * 0.001, light);
   scene.background.lerpColors(night, day, light);
   hemi.intensity = 0.52 + light * 0.88;
@@ -3338,6 +3489,16 @@ renderer.setAnimationLoop((now) => {
   sun.target.position.copy(target);
   renderDispatch(dt * speed);
   traffic(dt * speed);
+  sound.update(
+    now,
+    state,
+    through.cars(),
+    target,
+    cam.zoom,
+    yaw,
+    speed,
+    through.net().busy,
+  );
   trimFoliage();
   renderer.render(scene, cam);
   showSpeech();

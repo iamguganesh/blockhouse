@@ -1,3 +1,4 @@
+import { crossing, speedFactor } from "./streets.js";
 import { network, dist, lane, curved, atDistance, elevation } from "./roads.js";
 
 // A crossing is a set of approaches, not every seam in a curved street.
@@ -52,6 +53,15 @@ export function layout(objects) {
     if (lights.some((j) => dist(j, p) < 5)) continue;
     lights.push({ x: p.x, z: p.z, highway: !!p.h, arms });
   }
+  for (const road of objects)
+    if (
+      road.type === "road" &&
+      road.cond !== 0 &&
+      Number.isFinite(road.signal)
+    ) {
+      const j = crossing(road);
+      if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
+    }
   const entries = [],
     ramps = new Map();
   for (const start of all) {
@@ -218,6 +228,21 @@ export function control(j, cars, dt) {
   j.main ??= true;
   j.stage ??= "green";
   j.elapsed = (j.elapsed || 0) + dt;
+  if (j.ped) {
+    if (j.stage === "green" && j.request && j.elapsed >= 3) {
+      j.stage = "amber";
+      j.elapsed = 0;
+      j.request = false;
+    } else if (j.stage === "amber" && j.elapsed >= 1.2) {
+      j.stage = "red";
+      j.elapsed = 0;
+      j.request = false;
+    } else if (j.stage === "red" && j.elapsed >= 4) {
+      j.stage = "green";
+      j.elapsed = 0;
+    }
+    return;
+  }
   if (j.stage !== "green") {
     if (j.elapsed >= 0.85) {
       if (j.stage === "amber") j.stage = "red";
@@ -339,7 +364,7 @@ export function step(net, cars, seconds, others = []) {
             c.s = 0;
             c.x = c.route.points[0].x;
             c.merging = false;
-            entry.next = net.time + 4;
+            entry.next = net.time + (net.interval ?? 4);
             continue;
           }
         }
@@ -386,7 +411,9 @@ export function step(net, cars, seconds, others = []) {
           gap = Math.min(gap, x * dx + z * dz - 2.3);
       }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
-      c.s += c.merging ? 7 * dt : move(c, dt, slow ? 1.25 : 4.2, gap);
+      c.s += c.merging
+        ? 7 * dt
+        : move(c, dt, slow ? 1.25 : 4.2 * speedFactor(net, c), gap);
       Object.assign(c, atDistance(r.points, c.s));
       c.lift = c.rise || elevation(net.bridges, c, c.angle);
       if (c.s >= r.len) {

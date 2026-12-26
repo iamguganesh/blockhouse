@@ -558,6 +558,12 @@ export function model(o, exits = []) {
     }
     const road = surfaces[o.surface || "asphalt"];
     ribbon(g, o, 2.2, road.color, 0, 0.1);
+    if (o.level >= 2)
+      for (const side of [-1, 1])
+        ribbon(g, o, 0.055, 0xf5c043, side * 1.065, 0.15);
+    if (o.level >= 3)
+      for (const side of [-1, 1])
+        ribbon(g, o, 0.057, 0xfff1bc, side * 0.083, 0.145);
     if (o.surface === "sand" || o.surface === "gravel") {
       const sand = o.surface === "sand";
       for (const side of [-1, 1]) {
@@ -1020,8 +1026,10 @@ export function model(o, exits = []) {
   if (t === "lamp") {
     add(b, DARK, 0, 0.1, 0, 0.4, 0.2, 0.4, pole);
     add(b, DARK, 0, 1.4, 0, 0.12, 2.8, 0.12, pole);
-    add(b, 0xfff0b0, 0, 2.9, 0, 0.45, 0.4, 0.45, ball, true);
-    add(b, DARK, 0, 3.15, 0, 0.6, 0.25, 0.6, cone);
+    add(b, DARK, 0, 2.84, 0.45, 0.1, 0.12, 1.05);
+    add(b, DARK, 0, 2.9, 1, 0.47, 0.16, 0.72);
+    add(b, 0xfff0b0, 0, 2.79, 1, 0.42, 0.09, 0.65, box, true);
+    add(b, 0xf3c153, 0, 0.62, 0, 0.14, 0.18, 0.14, pole);
   }
   if (t === "tree") tree(b, 0, 0, o.id.charCodeAt(o.id.length - 1) % 2);
   if (t === "bench") bench(b, 0, 0, 0);
@@ -1035,17 +1043,15 @@ export function model(o, exits = []) {
 
 export function person(id) {
   const g = new THREE.Group();
-  for (const x of [-0.1, 0.1]) add(g, DARK, x, 0.2, 0, 0.13, 0.4, 0.14);
-  add(
-    g,
-    [0xca5040, 0x357aad, 0xf2b84b, 0x775593][id % 4],
-    0,
-    0.61,
-    0,
-    0.42,
-    0.5,
-    0.25,
-  );
+  const shirt = [
+    0xce5546, 0x357aad, 0xf2b84b, 0x775593, 0x479783, 0xe989ae, 0x2c4868,
+  ][id % 7];
+  for (const x of [-0.1, 0.1]) {
+    const leg = sub(g, x, 0.4, 0);
+    add(leg, DARK, 0, -0.18, 0, 0.145, 0.36, 0.15);
+    add(leg, id % 3 ? TRIM : 0x52372d, 0, -0.35, 0.04, 0.16, 0.1, 0.235);
+  }
+  add(g, shirt, 0, 0.61, 0, 0.42, 0.5, 0.25);
   const skin = [0xd39b77, 0x915944, 0xe2ae86][id % 3];
   add(g, skin, 0, 1, 0, 0.38, 0.4, 0.37, ball);
   add(
@@ -1061,7 +1067,8 @@ export function person(id) {
   );
   for (const x of [-0.26, 0.26]) {
     const arm = sub(g, x, 0.8, 0);
-    add(arm, skin, 0, -0.2, 0, 0.12, 0.4, 0.13);
+    add(arm, skin, 0, -0.25, 0, 0.115, 0.29, 0.13);
+    add(arm, shirt, 0, -0.07, 0, 0.15, 0.21, 0.18);
   }
   const food = sub(g, 0, 0, 0);
   add(food, TRIM, 0, 0, 0, 0.42, 0.04, 0.42, pole);
@@ -1069,6 +1076,20 @@ export function person(id) {
   const umbrella = sub(g, 0, 0, 0);
   add(umbrella, DARK, 0.24, 1.18, 0, 0.035, 0.85, 0.035, pole);
   add(umbrella, 0x36a6bc, 0, 1.56, 0, 1.25, 0.34, 1.25, cone);
+  const face = sub(g.children[3], 0, 0, 0);
+  for (const x of [-0.19, 0.19])
+    add(face, 0x33292b, x, 0.04, 0.456, 0.101, 0.135, 0.095, ball);
+  add(face, 0xa64f45, 0, -0.18, 0.455, 0.16, 0.04, 0.05);
+  if (id % 4 === 1) add(face, 0x392829, 0, 0.34, -0.46, 0.57, 0.58, 0.57, ball);
+  if (id % 4 === 2) add(face, shirt, 0, 0.31, 0.37, 1.16, 0.12, 0.89, pole);
+  if (id % 4 === 3)
+    add(face, 0x45312f, 0, -0.03, -0.34, 1.07, 1.35, 0.54, ball);
+  add(g, TRIM, 0, 0.785, 0.115, 0.19, 0.05, 0.044);
+  const pack = sub(g, 0, 0.644, -0.19);
+  add(pack, 0x985732, 0, 0, 0, 0.35, 0.39, 0.16);
+  add(pack, 0xd09956, 0, 0.1, -0.09, 0.36, 0.13, 0.06);
+  g.userData.pack = pack;
+  g.userData.face = face;
   return g;
 }
 
@@ -1108,6 +1129,11 @@ export function batch(root) {
 
 export function gesture(m, p, partner, time, moving) {
   const [left, right, body, head, hair, a, b, food, umbrella] = m.children;
+  m.userData.pack.visible =
+    p.plan === "In class" ||
+    p.activity === "In class" ||
+    (moving && p.plan === "Working");
+  m.userData.face.visible = !p.simple;
   const dance = ["Party", "Festival"].includes(p.activity);
   const phase = time * 5 + p.id,
     stride = Math.sin(time * 12 + p.id);
@@ -1148,6 +1174,13 @@ export function gesture(m, p, partner, time, moving) {
                 ? -0.7
                 : 0;
   }
+  if (!moving && p.activity === "Stretching by the fountain") {
+    a.rotation.z = -(2.48 + 0.33 * beat);
+    b.rotation.z = -a.rotation.z;
+    m.rotation.z = 0.22 * beat;
+  }
+  if (!moving && p.activity === "Checking in with the guard")
+    b.rotation.z = 2.3 + 0.45 * beat;
   const nod = talk && !speaker ? 0.045 * Math.sin(phase * 1.6) : 0;
   head.position.y = 1 + nod;
   hair.position.y = 1.12 + nod;
@@ -1165,26 +1198,43 @@ export function gesture(m, p, partner, time, moving) {
   const props = (m.userData.tools ??= {});
   const kind = moving
     ? null
-    : p.activity.startsWith("Reading")
+    : p.activity.startsWith("Reading") || p.activity === "In class"
       ? "book"
-      : p.activity.startsWith("Watering")
-        ? "can"
-        : p.activity.includes("fence")
-          ? "brush"
-          : p.activity === "Sweeping the steps"
-            ? "broom"
-            : p.activity === "Polishing the car"
-              ? "cloth"
-              : p.activity.includes("tea")
-                ? "cup"
-                : p.activity === "Shopping"
-                  ? "bag"
-                  : null;
+      : p.activity === "Filling a water bottle"
+        ? "bottle"
+        : p.activity === "Leaving flowers"
+          ? "flowers"
+          : ["Working", "Checking savings", "Checking solar output"].includes(
+                p.activity,
+              )
+            ? "tablet"
+            : p.activity.startsWith("Watering")
+              ? "can"
+              : p.activity.includes("fence")
+                ? "brush"
+                : p.activity === "Sweeping the steps"
+                  ? "broom"
+                  : p.activity === "Polishing the car"
+                    ? "cloth"
+                    : p.activity.includes("tea")
+                      ? "cup"
+                      : p.activity === "Shopping"
+                        ? "bag"
+                        : null;
   for (const [name, prop] of Object.entries(props))
     prop.visible = name === kind;
   if (kind) {
     if (!props[kind]) {
       const tool = (props[kind] = sub(m, 0, 0, 0));
+      if (kind === "tablet") {
+        tool.position.set(0.07, 0.74, 0.34);
+        tool.rotation.x = -0.4;
+        a.rotation.x = -1.2 + 0.27 * beat;
+      }
+      if (kind === "flowers" || kind === "bottle") {
+        b.rotation.x = -1.1 + 0.2 * beat;
+        tool.position.y = 0.6 + 0.09 * beat;
+      }
       if (kind === "book") {
         for (const sign of [-1, 1]) {
           add(tool, 0x29716c, sign * 0.13, 0, 0, 0.26, 0.035, 0.33).rotation.z =
@@ -1218,6 +1268,27 @@ export function gesture(m, p, partner, time, moving) {
           0.17,
           0.09,
         );
+      } else if (kind === "tablet") {
+        add(tool, DARK, 0, 0, 0, 0.32, 0.4, 0.04);
+        add(tool, 0x90ddff, 0, 0, -0.024, 0.28, 0.35, 0.01);
+      } else if (kind === "bottle") {
+        add(tool, 0x51bced, 0, 0, 0, 0.15, 0.34, 0.15, pole);
+        add(tool, TRIM, 0, 0.2, 0, 0.09, 0.06, 0.09, pole);
+      } else if (kind === "flowers") {
+        for (const x of [-0.1, 0, 0.1]) {
+          add(tool, 0x4f9643, x, 0, 0, 0.03, 0.32, 0.03);
+          add(
+            tool,
+            x ? 0xff5484 : 0xffbd36,
+            x,
+            0.16,
+            0,
+            0.16,
+            0.16,
+            0.16,
+            ball,
+          );
+        }
       } else if (kind === "cup")
         add(tool, TRIM, 0, 0, 0, 0.18, 0.2, 0.18, pole);
       else if (kind === "bag") add(tool, 0xd39b47, 0, 0, 0, 0.33, 0.36, 0.2);
@@ -1227,6 +1298,15 @@ export function gesture(m, p, partner, time, moving) {
     tool.visible = true;
     tool.position.set(0.23, 0.62, 0.36);
     b.rotation.x = -1.35;
+    if (kind === "tablet") {
+      tool.position.set(0.07, 0.74, 0.34);
+      tool.rotation.x = -0.4;
+      a.rotation.x = -1.2 + 0.27 * beat;
+    }
+    if (kind === "flowers" || kind === "bottle") {
+      b.rotation.x = -1.1 + 0.2 * beat;
+      tool.position.y = 0.6 + 0.09 * beat;
+    }
     if (kind === "book") {
       tool.position.set(0, 0.72, 0.34);
       tool.rotation.x = 0.65;

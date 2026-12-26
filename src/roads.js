@@ -180,11 +180,13 @@ export function driveway(objects, lot, index, graph = network(objects)) {
     bay = points[index];
   const offset = ((index - (capacity - 1) / 2) * 4.6) / capacity;
   const obstacles = objects.filter((o) => !o.len && o !== lot);
-  const regions = [...LAKES, ...WOODS];
+
   const clear = (p) =>
     !obstacles.some((o) => contains(o, p, 0.58)) &&
     (objects.some((o) => o.highway && contains(o, p)) ||
-      !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6));
+      (!LAKES.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6) &&
+        (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6) ||
+          objects.some((o) => o.type === "road" && contains(o, p)))));
   let best = null;
   for (const sign of [-1, 1]) {
     const approach = local(lot, offset, sign * 2.9);

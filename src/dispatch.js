@@ -1,3 +1,4 @@
+import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { serviceMap, dist, elevation } from "./roads.js";
 import { distribute, landfillLimit } from "./utilities.js";
@@ -263,12 +264,15 @@ export function serviceStep(s, seconds, signals) {
       );
       const last = t.index === t.path.length - 1;
       const max = Math.min(
-        t.kind === "waste" ? 4.2 : 7,
+        t.kind === "waste" ? 4.2 * speedFactor(signals, t) : 7,
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
       t.velocity = Math.min(max, t.velocity + dt * 4);
-      if (signals && (t.kind === "waste" || t.returning))
+      if (
+        signals &&
+        (t.kind === "waste" || t.returning || signals.lights.some((j) => j.ped))
+      )
         t.velocity = Math.min(
           t.velocity,
           Math.sqrt(12 * stopGap(signals, t, Math.sin(angle), Math.cos(angle))),

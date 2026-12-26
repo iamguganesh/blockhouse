@@ -135,3 +135,52 @@ export function footprints(scene) {
     scene.add(decals);
   };
 }
+
+// One additive draw for the warm pools falling on the street at dusk.
+export function lampPools(scene) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d"),
+    gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, "#ffdf95eb");
+  gradient.addColorStop(0.48, "#ffbc596b");
+  gradient.addColorStop(1, "#ffb13a00");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 64, 64);
+  const material = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(canvas),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const shape = new THREE.PlaneGeometry(5.7, 5.7).rotateX(-Math.PI / 2);
+  let pools;
+  return {
+    rebuild(objects) {
+      if (pools) {
+        scene.remove(pools);
+        pools.dispose();
+      }
+      const lamps = objects.filter((o) => o.type === "lamp" && o.cond > 0);
+      pools = new THREE.InstancedMesh(shape, material, lamps.length);
+      const d = new THREE.Object3D();
+      lamps.forEach((o, i) => {
+        const x = o.x + 1.35 * Math.sin(o.a),
+          z = o.z + 1.35 * Math.cos(o.a);
+        d.position.set(x, height(x, z) + 0.28, z);
+        d.rotation.set(
+          -Math.atan2(height(x, z + 1) - height(x, z - 1), 2),
+          0,
+          Math.atan2(height(x + 1, z) - height(x - 1, z), 2),
+        );
+        d.updateMatrix();
+        pools.setMatrixAt(i, d.matrix);
+      });
+      scene.add(pools);
+    },
+    update(day) {
+      pools.visible = day < 0.98;
+      material.opacity = (1 - day) * 0.54;
+    },
+  };
+}

@@ -137,13 +137,16 @@ export function route(objects, start, end, pad = 0.12) {
     (o) =>
       o.cond !== 0 && (o.type === "road" || (pad < 0.5 && o.type === "path")),
   );
+  const crossings = lanes.filter((o) => Number.isFinite(o.signal));
   const barriers = objects.filter((o) => !o.len);
-  const regions = [...LAKES, ...WOODS];
+
   const ok = (p) =>
     Math.abs(p.x) < 163 &&
     p.z >= -80 &&
     p.z < 163 &&
-    !regions.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) &&
+    !LAKES.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) &&
+    (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
+      lanes.some((o) => o.type === "road" && contains(o, p))) &&
     !barriers.some((o) => contains(o, p, pad));
   if (!ok(end)) return null;
 
@@ -199,7 +202,20 @@ export function route(objects, start, end, pad = 0.12) {
         (o) =>
           contains(o, next) && (o.type === "path" || !contains(o, next, -0.58)),
       );
-      const g = p.g + (onLane ? 0.5 : pad > 0.5 ? 1.8 : 0.68);
+      const jaywalking =
+        pad < 0.5 &&
+        !onLane &&
+        crossings.some(
+          (o) =>
+            contains(o, next, -0.5) &&
+            Math.abs(
+              (next.x - o.x) * Math.cos(o.a) -
+                (next.z - o.z) * Math.sin(o.a) -
+                o.signal,
+            ) > 0.5,
+        );
+      const g =
+        p.g + (jaywalking ? 2.6 : onLane ? 0.5 : pad > 0.5 ? 1.8 : 0.68);
       if (best.get(key) <= g) continue;
       const q = { x: p.x + dx, z: p.z + dz, key, g, prev: p };
       if (!ok(q)) continue;
@@ -843,8 +859,30 @@ export function resolveVisits(s) {
     }
   }
 }
-export function walk(p, step) {
+// Check the next steps across the kerb, ignoring walkers following the sidewalk.
+export function waitAtLight(p, lights) {
+  if (!p.path?.length) return false;
+  for (const j of lights) {
+    if (!j.ped || Math.hypot(p.x - j.x, p.z - j.z) > 2.5) continue;
+    const c = Math.cos(j.road.a),
+      s = Math.sin(j.road.a);
+    const side = (q) => (q.x - j.x) * s + (q.z - j.z) * c;
+    const start = side(p);
+    if (Math.abs(start) < 0.99 || Math.abs(start) > 1.95) continue;
+    const next = p.path.at(-1);
+    if (Math.abs(side(next)) >= Math.abs(start)) continue;
+    if (Math.abs((next.x - j.x) * c - (next.z - j.z) * s) > 1.4) continue;
+    if (!p.path.slice(-6).some((q) => side(q) * Math.sign(start) < 0.55))
+      continue;
+    if (j.stage === "red" && j.elapsed < 2.2) return false;
+    j.request = true;
+    return true;
+  }
+  return false;
+}
+export function walk(p, step, lights) {
   while (step > 0 && p.path?.length) {
+    if (lights && waitAtLight(p, lights)) return true;
     const next = p.path.at(-1),
       d = distance(next, p);
     p.angle = Math.atan2(next.x - p.x, next.z - p.z);

@@ -1,0 +1,73 @@
+import { local, contains } from "./life.js";
+export function roadside(objects, p) {
+  let best = null,
+    distance = 3;
+  for (const road of objects) {
+    if (road.type !== "road" || road.highway || road.cond === 0) continue;
+    const x = p.x - road.x,
+      z = p.z - road.z,
+      c = Math.cos(road.a),
+      s = Math.sin(road.a);
+    const along = Math.min(
+      road.len / 2,
+      Math.max(-road.len / 2, x * c - z * s),
+    );
+    const q = local(road, along, 0),
+      d = Math.hypot(p.x - q.x, p.z - q.z);
+    if (d < distance) {
+      distance = d;
+      best = {
+        road,
+        along,
+        ...q,
+        lamp: local(road, along, x * s + z * c < 0 ? -2.12 : 2.12),
+      };
+    }
+  }
+  return best;
+}
+export function crossing(road) {
+  const a = -road.a;
+  return {
+    ...local(road, road.signal, 0),
+    ped: true,
+    road,
+    arms: [
+      { a, main: true },
+      { a: a + Math.PI, main: true },
+    ],
+  };
+}
+export function roadLoads(objects, population, hour) {
+  const sources = objects.filter(
+    (o) => o.units || ["store", "factory", "company"].includes(o.type),
+  );
+  const peak = (hour >= 7 && hour < 10) || (hour >= 16 && hour < 20);
+  const busy = [];
+  for (const road of objects) {
+    if (road.type !== "road" || road.highway) continue;
+    let load = Math.min(44, population / 24);
+    for (const b of sources)
+      if (contains(road, b, 13))
+        load += b.units
+          ? b.units.reduce((sum, u) => sum + (u.family?.length || 0), 0)
+          : b.type === "store"
+            ? 6
+            : 14;
+    const capacity =
+      ({ sand: 18, gravel: 28, asphalt: 42 }[road.surface] || 42) *
+      (road.level || 1) *
+      Math.max(0.35, (road.cond ?? 100) / 100);
+    road.load = Math.round((100 * load * (peak ? 1.45 : 0.8)) / capacity);
+    if (road.load > 100) busy.push(road);
+  }
+  return busy;
+}
+export function speedFactor(net, p) {
+  let factor = 1;
+  if (!p.lift)
+    for (const r of net?.busy || [])
+      if (contains(r, p))
+        factor = Math.min(factor, Math.max(0.33, 100 / r.load));
+  return factor;
+}

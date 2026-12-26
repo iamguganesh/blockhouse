@@ -303,6 +303,12 @@ export function demand(s, flat, u, live = linked(s)) {
     score -= flat.environment.air;
     why.push("Air pollution");
   }
+  if (
+    s.objects.some((o) => o.type === "road" && o.load > 100 && gap(flat, o) < 5)
+  ) {
+    score -= 8;
+    why.push("Traffic noise");
+  }
   if (flat.environment?.noise) {
     score -= flat.environment.noise;
     why.push("Industrial noise");

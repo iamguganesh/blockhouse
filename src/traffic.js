@@ -1,3 +1,4 @@
+import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { facility } from "./life.js";
 import { dist, driveway, network, elevation } from "./roads.js";
@@ -32,7 +33,11 @@ function advance(c, dt, visible, bridges, signals) {
   const reverse = !!goal.reverse;
   const parking = reverse || (arriving && dist(c, c.bay) < 3.8);
   const shift = reverse && !path[c.index + 1]?.reverse;
-  let cap = parking ? 1.65 : goal.slow && d < 1 ? 3.8 : 9;
+  let cap = parking
+    ? 1.65
+    : goal.slow && d < 1
+      ? 3.8
+      : 9 * speedFactor(signals, c);
   if (shift || c.index === path.length - 1)
     cap = Math.min(cap, Math.sqrt(7 * d));
   else if (goal.slow || path[c.index + 1].slow)

@@ -76,7 +76,7 @@ export function highwayTraffic(scene) {
   function rebuild(objects) {
     const id = objects
       .filter((o) => ["road", "bridge", "circle"].includes(o.type))
-      .map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond === 0])
+      .map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond === 0, o.signal])
       .join("|");
     if (id === key && net && net.h === objects.find((o) => o.highway))
       return net;
@@ -167,10 +167,11 @@ export function highwayTraffic(scene) {
       }
     }
     for (const j of net.lights) {
-      for (let k = -4; k <= 4; k++) {
-        const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
-        block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
-      }
+      if (!j.ped)
+        for (let k = -4; k <= 4; k++) {
+          const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
+          block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
+        }
       for (const { a, main } of j.arms) {
         const setback = 2.38;
         const part = (along, side, y, w, h, d, color, lit) =>
@@ -193,9 +194,9 @@ export function highwayTraffic(scene) {
             setback,
             curb,
             1.91 + i * 0.31,
-            0.45,
-            0.245,
-            0.46,
+            0.53,
+            0.28,
+            0.54,
             colors[name],
             true,
           );
@@ -203,7 +204,15 @@ export function highwayTraffic(scene) {
         });
         part(setback, -0.56, 0.215, 0.13, 0.025, 0.98, 0xfff6d8);
         for (let k = -3; k <= 3; k++)
-          part(setback - 0.57, k * 0.28, 0.21, 0.52, 0.024, 0.14, 0xf9f6e7);
+          part(
+            j.ped ? 0.31 : setback - 0.57,
+            k * 0.28,
+            0.21,
+            0.52,
+            0.024,
+            0.14,
+            0xf9f6e7,
+          );
       }
     }
     // Batch identical street furniture across the entire town. Keep each junction independent.
@@ -294,6 +303,7 @@ export function highwayTraffic(scene) {
     shadows.instanceMatrix.needsUpdate = true;
     for (const m of parts) m.instanceMatrix.needsUpdate = true;
   };
+  update.cars = () => cars;
   update.net = () => net;
   update.rebuild = rebuild;
   return update;
