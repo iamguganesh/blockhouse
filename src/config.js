@@ -93,8 +93,8 @@ export function height(x, z) {
 }
 export const edge = (a) => 60 + 4 * Math.sin(3 * a) + 3 * Math.cos(5 * a);
 export const box2 = (o) => ({
-  w: o.len || ITEMS[o.type].w,
-  d: o.highway ? 5.6 : ITEMS[o.type].d,
+  w: o.lotW || o.len || ITEMS[o.type].w,
+  d: o.highway ? 5.6 : o.lotD || ITEMS[o.type].d,
 });
 
 export const unlocks = [

@@ -524,3 +524,105 @@ header button:hover,
   box-shadow: none;
   font-size: 19px;
 }
+#bar button img {
+  display: block;
+  width: 46px;
+  height: 32px;
+  object-fit: contain;
+  margin: auto;
+  filter: drop-shadow(0 2px 2px #001a2e66);
+}
+#bar {
+  padding: 4px;
+  gap: 4px;
+}
+#bar button {
+  padding: 4px 0 5px;
+  font-size: 11px;
+  background: #24475c;
+}
+#bar button.on,
+#bar button:hover {
+  background: #116e67;
+}
+#panel .catalog {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-top: 12px;
+}
+#panel .catalog button.tile {
+  position: relative;
+  background: linear-gradient(150deg, #e0f2f3, #b7dcd8);
+  color: #143948;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+  flex: 0 0 calc((100% - 21px) / 4);
+  border: 1px solid #9ebfbe;
+}
+#panel .catalog button.tile.premium {
+  background: linear-gradient(150deg, #ffefbe, #edcb89);
+  border-color: #c5a459;
+}
+#panel .tile img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.32;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 2px #203e4540);
+}
+#panel .tile i {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #374958;
+  color: #ffd560;
+  width: 19px;
+  font-size: 13px;
+}
+#panel .tile span {
+  display: block;
+  background: #173a50;
+  color: white;
+  padding: 4px 0;
+  font-size: 12px;
+}
+#panel .catalog button.tile:hover,
+#panel .tile:focus-visible {
+  outline: 3px solid #0b9779;
+}
+#panel .catalog button[aria-label="Close"] {
+  position: absolute;
+  right: 12px;
+  top: 9px;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-size: 20px;
+  background: #d7e7e7;
+  color: #224354;
+}
+#panel .catalog button.surface {
+  width: calc((100% - 14px) / 3);
+}
+#panel .catalog button[aria-label*="Commercial"] {
+  background: linear-gradient(145deg, #c0ecff, #82bde5);
+}
+#panel:has(.catalog) {
+  background: #f5fafbfa;
+  box-shadow: 0 6px 22px #10213442;
+}
+#panel .catalog button.utility {
+  flex-basis: 100%;
+  padding: 6px;
+}
+#panel .catalog:has(.premium) button.tile {
+  flex-basis: calc((100% - 28px) / 5);
+}
+#panel .catalog:has(.premium) .tile span {
+  font-size: clamp(10px, 2.85vw, 12px);
+}

@@ -1,3 +1,14 @@
+const pictures = import.meta.glob("./icons/*.webp", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+const icons = Object.fromEntries(
+  Object.entries(pictures).map(([path, url]) => [
+    path.split("/").pop().split(".")[0],
+    url,
+  ]),
+);
 import {
   activeIncident,
   assigned,
@@ -43,7 +54,8 @@ import {
 } from "./progress.js";
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
-import { zonePlots, growZones, zoneMarks, drawZones } from "./zone.js";
+import { frontage, nearestCell, selection, lots } from "./frontage.js";
+import { showCells, growZones, zoneMarks, drawZones } from "./zone.js";
 import { batch, gesture } from "./models.js";
 import {
   people,
@@ -723,17 +735,14 @@ function smoke(time) {
 function draw() {
   factories = state.objects.filter((o) => o.type === "factory");
   outline();
-  drawZones(state, build?.to ? zonePlots(build.from, build.to, fits) : []);
+  drawZones(state);
   world.traverse((m) => {
     if (m.userData.own) m.geometry.dispose();
     if (m.isInstancedMesh) m.dispose();
   });
   world.clear();
   const h = state.objects.find((o) => o.highway);
-  const exits = through
-    .rebuild(state.objects)
-    .lights.filter((j) => j.highway)
-    .map((j) => j.x - h.x);
+  const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
   for (const o of state.objects)
     world.add(batch(model(o, o === h ? exits : [])));
   sync();
@@ -1049,8 +1058,18 @@ const fits = (b) =>
       !inside(WOODS, x, z, 0),
   ) &&
   !state.zones?.some((q) =>
-    q.plots.some(([x, z]) =>
-      hit({ type: q.investor ? q.kind : "flat", x, z, a: q.a || 0 }, b),
+    q.plots.some(([x, z, a, lotW, lotD]) =>
+      hit(
+        {
+          type: q.investor ? q.kind : "flat",
+          x,
+          z,
+          lotW,
+          lotD,
+          a: a ?? q.a ?? 0,
+        },
+        b,
+      ),
     ),
   ) &&
   !state.objects.some(
@@ -1415,6 +1434,22 @@ function utilityDesk() {
       ["Close", close],
     ],
   );
+  $("panel").lastElementChild.classList.add("catalog");
+  ["water", "solar", "recycling", "landfill"].forEach((key, i) => {
+    const b = $("panel").querySelectorAll("button")[i];
+    b.title = b.textContent;
+    b.setAttribute("aria-label", b.title);
+    b.className = "tile";
+    b.innerHTML =
+      '<img alt="" src="' +
+      icons[key] +
+      '"><span>' +
+      cash(ITEMS[key].cost) +
+      "</span>";
+  });
+  const closeButton = $("panel").lastElementChild.lastElementChild;
+  closeButton.setAttribute("aria-label", "Close");
+  closeButton.textContent = "×";
 }
 function impact(o) {
   const affected = state.objects.filter(
@@ -1491,7 +1526,7 @@ function homePanel(o) {
  <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} ${o.floors === 1 ? "floor" : "floors"}</div>
  ${total > 1 ? `<select id="room" aria-label="Choose rental">${options}</select>` : ""}
  <div>₹${u.rent}/mo · ${connected ? status : "Connect to highway"}</div>
- <small>${o.rich ? "Guarded · Quiet · " : ""}${24 + u.quality * 6} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
+ <small>${o.rich ? "Guarded · Quiet · " : ""}${Math.round((24 + u.quality * 6) * Math.sqrt(((o.lotW || 5) * (o.lotD || 5)) / 25))} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
  ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
  ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
  <small>Bins · ${o.waste || 0} kg ${u.account ? " · Savings " + cash(u.account.savings) : ""}</small>
@@ -1720,57 +1755,103 @@ function preview(x, z, w, d, a, valid = true) {
   m.renderOrder = 4;
   planLayer.add(m);
 }
+function clearSelection() {
+  build.startCell = build.endCell = null;
+  build.paint = [];
+}
 function zonePanel() {
-  const { from, to } = build;
-  const plots = to ? zonePlots(from, to, fits) : [];
-  drawZones(state, plots);
-  planLayer.clear();
-  if (from && !to) preview(...from, 0.6, 0.6, 0);
-  const cost = price(build) * plots.length;
-  const title = !from
-    ? "Tap first corner"
-    : !to
-      ? "Tap opposite corner"
-      : plots.length
-        ? plots.length +
-          (plots.length === 1 ? " lot · " : " lots · ") +
-          cash(cost)
-        : "Need clear land · 5 × 5 m per lot";
-  panel(
-    `<b>${label(build)}</b> · ${title}${build.rich ? "<small>Private security · Quiet interiors</small>" : ""}`,
-    [
-      [
-        "Zone",
-        () => {
-          if (!plots.length || !spend(cost)) return;
-          (state.zones ??= []).push({
-            kind: build.roomsPerFloor ? "apartment" : "house",
-            rich: build.rich,
-            unlock: build.unlock,
-            special: build.special,
-            plots,
-          });
-          close();
-          hud();
-          save(state);
-        },
-        !plots.length || cost > state.money,
-      ],
-      ...(from
-        ? [
-            [
-              "Reset",
-              () => {
-                delete build.from;
-                delete build.to;
-                refresh();
-              },
-            ],
-          ]
-        : []),
-      ["Done", close],
-    ],
+  build.mode ??= "Marquee";
+  build.cells ??= frontage(state.objects, fits);
+  const { cells, mode, startCell, endCell } = build;
+  const chosen =
+    mode === "Paint"
+      ? build.paint || []
+      : selection(cells, startCell, endCell, mode);
+  const plots = lots(chosen, !!build.roomsPerFloor).filter(
+    ([x, z, a, lotW, lotD]) => fits({ type: "flat", x, z, a, lotW, lotD }),
   );
+  drawZones(state, plots);
+  showCells(cells, chosen, build.commercial);
+  const cost = plots.length * price(build);
+  const hint = !cells.length
+    ? "Build a street first"
+    : plots.length
+      ? plots
+          .map((p) => (p[3] < 5 ? "S" : p[3] < 7 ? "M" : "L"))
+          .slice(0, 6)
+          .join(" · ") +
+        " · " +
+        cash(cost)
+      : mode === "Fill"
+        ? "Tap a street frontage"
+        : mode === "Paint"
+          ? "Paint from the sidewalk"
+          : !startCell
+            ? "Tap first cell or drag"
+            : !endCell
+              ? "Tap opposite cell"
+              : "Start at sidewalk · " +
+                (build.roomsPerFloor ? "3 × 3" : "2 × 2") +
+                " minimum";
+  panel("<b>" + label(build) + "</b> · " + hint, [
+    [
+      "Zone" + (plots.length ? " " + plots.length : ""),
+      () => {
+        if (!plots.length || !spend(cost)) return;
+        (state.zones ??= []).push({
+          kind: build.commercial
+            ? "store"
+            : build.roomsPerFloor
+              ? "apartment"
+              : "house",
+          rich: build.rich,
+          unlock: build.unlock,
+          special: build.special,
+          plots,
+        });
+        close();
+        hud();
+        save(state);
+      },
+      !plots.length || cost > state.money,
+    ],
+    ...["Marquee", "Fill", "Paint"].map((m) => [
+      m,
+      () => {
+        clearSelection();
+        build.mode = m;
+        refresh();
+      },
+      mode === m,
+    ]),
+    [
+      "Reset",
+      () => {
+        clearSelection();
+        refresh();
+      },
+    ],
+    ["Done", close],
+  ]);
+}
+function zonePick(p, drag = false) {
+  const q = nearestCell(build.cells, p);
+  if (!q) return;
+  if (build.mode === "Paint") {
+    const list = (build.paint ??= []);
+    if (list.includes(q)) {
+      if (!drag) list.splice(list.indexOf(q), 1);
+    } else if (!list.length || list[0].strip === q.strip) list.push(q);
+  } else if (
+    build.mode === "Fill" ||
+    !build.startCell ||
+    (!drag && build.endCell) ||
+    build.startCell.strip !== q.strip
+  ) {
+    build.startCell = q;
+    build.endCell = null;
+  } else build.endCell = q;
+  refresh();
 }
 function roadTiles() {
   const buttons = $("panel").querySelectorAll("button");
@@ -1855,7 +1936,15 @@ function roadPoint(p) {
   const point = { x: p.x, z: p.z },
     prev = build.points.at(-1);
   if (build.free) return point;
-  const candidate = snap(state.objects, point, Math.min(4, 2.35 / cam.zoom));
+  const candidate = snap(state.objects, point, Math.min(3.3, 1.8 / cam.zoom));
+  const h = state.objects.find((o) => o.highway);
+  if (
+    h &&
+    prev?.z === h.z &&
+    point.z > h.z + 2.5 &&
+    Math.abs(point.x - prev.x) < 1.6
+  )
+    return { x: prev.x, z: point.z };
   if (
     candidate !== point &&
     (!prev || Math.hypot(prev.x - candidate.x, prev.z - candidate.z) > 1)
@@ -1874,6 +1963,27 @@ function roadPoint(p) {
   }
   return point;
 }
+let roadHover;
+function placeRoad(points, finish = false) {
+  const segments = street(points, !build.straight).map((r) => ({
+    ...r,
+    surface: build.surface,
+  }));
+  if (!segments.length) return note("Choose an end point");
+  if (!segments.every(fits))
+    return note("Blocked · Move the end or undo a point");
+  const cost = segments.reduce((sum, r) => sum + price(r), 0);
+  if (!spend(cost)) return;
+  for (const r of segments)
+    state.objects.push({
+      ...make("road", r.x, r.z, r.a, r.len),
+      surface: r.surface,
+    });
+  build.points = [points.at(-1)];
+  roadHover = null;
+  changed();
+  if (finish) close();
+}
 function hoverRoad(e) {
   const points = build.points;
   ray.setFromCamera(
@@ -1891,6 +2001,7 @@ function hoverRoad(e) {
     last && Math.hypot(last.x - q.x, last.z - q.z) < 1
       ? points
       : [...points, q];
+  roadHover = next;
   const segments = street(next, !build.straight).map((r) => ({
     ...r,
     surface: build.surface,
@@ -1900,11 +2011,11 @@ function hoverRoad(e) {
   const info = $("routeInfo");
   if (info && segments.length)
     info.textContent = valid
-      ? cash(segments.reduce((n, r) => n + price(r), 0)) +
-        " · Release or tap to add"
+      ? cash(segments.reduce((n, r) => n + price(r), 0)) + " · Tap or Enter"
       : "Blocked";
 }
 function roadPanel() {
+  roadHover = null;
   const points = build.points,
     segments = street(points, !build.straight).map((r) => ({
       ...r,
@@ -1919,26 +2030,13 @@ function roadPanel() {
   const status = !points.length
     ? "Tap a white point or open land"
     : !length
-      ? "Tap to extend"
+      ? "Tap an end · Build or Enter"
       : length.toFixed(1) +
         " m · " +
         cash(cost) +
         (ok ? (connected ? " · ✓ Linked" : " · Isolated") : " · Blocked");
   panel('<b id="routeInfo">' + status + "</b>", [
-    [
-      "Build",
-      () => {
-        if (!ok || !spend(cost)) return;
-        for (const r of segments)
-          state.objects.push({
-            ...make("road", r.x, r.z, r.a, r.len),
-            surface: r.surface,
-          });
-        build.points = [points.at(-1)];
-        changed();
-      },
-      !ok || cost > state.money,
-    ],
+    ["Build", () => placeRoad(points), !ok || cost > state.money],
     [
       build.straight ? "Straight" : "Curved",
       () => {
@@ -1980,7 +2078,10 @@ function roadPanel() {
       },
       !points.length,
     ],
-    ["Done", close],
+    [
+      points.length > 1 ? "Build & finish" : "Done",
+      () => (points.length > 1 ? placeRoad(points, true) : close()),
+    ],
   ]);
 }
 const cityUnlocks = [...unlocks, ...milestonesList, ...publicBuildings].sort(
@@ -2124,7 +2225,7 @@ function milestones() {
 function refresh() {
   if (build && !build.original) {
     if (build.deal) return dealPanel();
-    if (build.type === "flat") return zonePanel();
+    if (build.type === "flat" || build.commercial) return zonePanel();
     if (build.type === "road") return roadPanel();
   }
   if (build) {
@@ -2388,6 +2489,7 @@ const groups = [
     [
       ["flat"],
       ["flat", { roomsPerFloor: 5 }],
+      ["store", { commercial: true, special: "Commercial" }],
       ["flat", { rich: true }],
       ["flat", { rich: true, roomsPerFloor: 5 }],
     ],
@@ -2411,7 +2513,15 @@ function bar() {
   $("bar").replaceChildren();
   for (const [name, icon, items] of groups) {
     const b = document.createElement("button");
-    b.innerHTML = "<span>" + icon + "</span>" + name;
+    b.innerHTML =
+      '<img alt="" src="' +
+      icons[
+        { Zones: "flat", Roads: "road", Services: "bank", Outdoors: "tree" }[
+          name
+        ]
+      ] +
+      '">' +
+      name;
     b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
@@ -2419,13 +2529,15 @@ function bar() {
         .filter(
           (u) =>
             state.peak >= u.unlock &&
-            (u.group === name || items.some(([t]) => t === u.type)),
+            (u.group === name ||
+              items.some(([t, p]) => !p?.commercial && t === u.type)),
         )
         .map((u) => [u.type, u]);
       if (name === "Services")
         for (const rule of protections.slice(1))
           if (state.peak >= rule.threshold) extra.push([rule.type]);
-      const options = [...items, ...extra].map(([type, props]) => {
+      const catalog = [...items, ...extra];
+      const options = catalog.map(([type, props]) => {
         const spec = { type, ...props };
         return [
           label(spec) +
@@ -2453,6 +2565,31 @@ function bar() {
       if (name === "Services") options.unshift(["Utilities", utilityDesk]);
       panel("<b>" + name + "</b>", [...options, ["Close", close]]);
       if (name === "Roads") roadTiles();
+      const buttons = $("panel").querySelectorAll("button");
+      if (name === "Services") buttons[0].className = "utility";
+      catalog.forEach(([type, props], i) => {
+        if (type === "road") return;
+        const card = buttons[i + Number(name === "Services")];
+        const key = props?.roomsPerFloor ? "apartments" : type;
+        card.title = card.textContent;
+        card.setAttribute("aria-label", card.title);
+        card.className = "tile" + (props?.rich ? " premium" : "");
+        card.innerHTML =
+          '<img alt="" src="' +
+          icons[key] +
+          '"><span>₹' +
+          price({ type, ...props }).toLocaleString("en-IN") +
+          (ITEMS[type].line ? "/2m" : "") +
+          "</span>";
+        if (props?.rich || props?.unlock)
+          card.insertAdjacentHTML(
+            "beforeend",
+            "<i>" + (props.rich ? "★" : "↑") + "</i>",
+          );
+      });
+      $("panel").lastElementChild.classList.add("catalog");
+      buttons[buttons.length - 1].textContent = "×";
+      buttons[buttons.length - 1].setAttribute("aria-label", "Close");
     };
     $("bar").append(b);
   }
@@ -2552,14 +2689,23 @@ function tap(x, y) {
   }
   const p = ray.intersectObject(land)[0]?.point;
   if (!build || !p) return close();
-  if (!build.original && build.type === "flat") {
-    if (!build.from) build.from = [p.x, p.z];
-    else build.to = [p.x, p.z];
-    return refresh();
+  if (!build.original && (build.type === "flat" || build.commercial)) {
+    return zonePick(p);
   }
   if (!build.original && build.type === "road") {
     const q = roadPoint(p),
       last = build.points.at(-1);
+    const h = state.objects.find((o) => o.highway);
+    if (h && build.points.length === 1 && last.z === h.z && q.z === h.z) {
+      build.points = [q];
+      return refresh();
+    }
+    if (
+      last &&
+      build.points.length > 1 &&
+      Math.hypot(q.x - last.x, q.z - last.z) < 0.85
+    )
+      return placeRoad(build.points);
     if (!last || Math.hypot(q.x - last.x, q.z - last.z) > 1)
       build.points.push(q);
     return refresh();
@@ -2612,15 +2758,41 @@ const zoom = (f) => {
 const pts = new Map();
 let moved = 0,
   multi = false;
+let zoneDrag;
+function landAt(x, y) {
+  ray.setFromCamera(
+    new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
+    cam,
+  );
+  return ray.intersectObject(land)[0]?.point;
+}
 const el = renderer.domElement;
 el.onpointerdown = (e) => {
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
+    if (
+      build?.type === "road" &&
+      !build.original &&
+      !build.points.length &&
+      e.button === 0 &&
+      !e.shiftKey
+    ) {
+      const p = landAt(e.clientX, e.clientY);
+      if (p) build.dragStart = roadPoint(p);
+    }
+    zoneDrag = null;
+    if (build?.cells && !build.original) {
+      const p = landAt(e.clientX, e.clientY);
+      if (p && nearestCell(build.cells, p)) zoneDrag = { p };
+    }
     moved = 0;
     multi = false;
   }
   pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pts.size > 1) multi = true;
+  if (pts.size > 1) {
+    multi = true;
+    if (build) delete build.dragStart;
+  }
 };
 el.onpointermove = (e) => {
   const old = pts.get(e.pointerId);
@@ -2660,10 +2832,30 @@ el.onpointermove = (e) => {
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
+  if (build?.dragStart && moved > 10 && !build.points.length) {
+    build.points = [build.dragStart];
+    delete build.dragStart;
+  }
+  if (zoneDrag && build?.cells) {
+    if (moved > 10) {
+      if (!zoneDrag.started) {
+        if (build.mode !== "Paint") clearSelection();
+        zonePick(zoneDrag.p, true);
+        zoneDrag.started = true;
+      }
+      const p = landAt(e.clientX, e.clientY);
+      if (p && nearestCell(build.cells, p) !== zoneDrag.last) {
+        zoneDrag.last = nearestCell(build.cells, p);
+        zonePick(p, true);
+      }
+    }
+    return;
+  }
   if (
     build?.type === "road" &&
     !build.original &&
-    e.pointerType === "touch" &&
+    !(e.buttons & 2) &&
+    !e.shiftKey &&
     build.points.length &&
     moved > 10
   ) {
@@ -2678,6 +2870,7 @@ el.onpointermove = (e) => {
   target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -55, 55);
 };
 el.onpointerup = (e) => {
+  if (build) delete build.dragStart;
   pts.delete(e.pointerId);
   if (!pts.size && multi && build?.type === "road" && !build.original)
     refresh();
@@ -2685,7 +2878,8 @@ el.onpointerup = (e) => {
     !pts.size &&
     !multi &&
     (moved < 10 ||
-      (e.pointerType === "touch" &&
+      (e.button === 0 &&
+        !e.shiftKey &&
         build?.type === "road" &&
         !build.original &&
         build.points.length))
@@ -2820,6 +3014,31 @@ function hour() {
   else if (screen) screen();
 }
 addEventListener("keydown", (e) => {
+  if (
+    build?.type === "road" &&
+    !build.original &&
+    !e.target.matches?.("input,textarea,select")
+  ) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat)
+        placeRoad(
+          build.points.length > 1 ? build.points : roadHover || build.points,
+        );
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      build.points.pop();
+      refresh();
+      return;
+    }
+  }
   if (debug && e.key === "d") {
     daily();
     hour();
@@ -2858,11 +3077,11 @@ renderer.setAnimationLoop((now) => {
   const zone = state.zones?.[0];
   crane.visible = frame.visible = !!zone;
   if (zone) {
-    const [x, z] = zone.plots[0];
+    const [x, z, angle, lotW, lotD] = zone.plots[0];
     frame.position.set(x, height(x, z), z);
     const fraction = (zone.time || 0) / (zone.investor ? 10 : 4);
-    frame.rotation.y = zone.a || 0;
-    const dims = ITEMS[zone.kind] || ITEMS.flat;
+    frame.rotation.y = angle ?? zone.a ?? 0;
+    const dims = lotW ? { w: lotW, d: lotD } : ITEMS[zone.kind] || ITEMS.flat;
     frame.scale.set(
       dims.w / 5,
       0.2 +
@@ -2891,9 +3110,15 @@ renderer.setAnimationLoop((now) => {
     save(state);
     note(
       label(completed) +
-        (completed.investor ? " open · Hiring" : " ready · Set rent"),
+        (completed.investor || completed.type === "store"
+          ? " ready · Hiring"
+          : " ready · Set rent"),
     );
-    if (build?.type === "flat") refresh();
+    if (build?.cells) {
+      delete build.cells;
+      clearSelection();
+      refresh();
+    }
   }
   const message = shuttle(state, dt * speed);
   if (message) {

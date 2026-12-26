@@ -1,7 +1,9 @@
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+const bevel = new RoundedBoxGeometry(1, 1, 1, 1, 0.055);
 import { bridgeHeight } from "./roads.js";
 import * as THREE from "three";
 import { facility } from "./life.js";
-import { ITEMS, height, surfaces } from "./config.js";
+import { ITEMS, height, surfaces, box2 } from "./config.js";
 const box = new THREE.BoxGeometry(1, 1, 1),
   ball = new THREE.IcosahedronGeometry(0.5, 2),
   pole = new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
@@ -17,6 +19,8 @@ const mat = (c, glow) =>
   }));
 export const glowMats = () => lights;
 function add(g, c, x, y, z, w, h, d, geo = box, glow) {
+  if (geo === box && Math.min(w, h, d) > 0.3 && Math.max(w, h, d) < 10)
+    geo = bevel;
   const m = new THREE.Mesh(geo, mat(c, glow));
   if (glow && !lights.includes(m.material)) lights.push(m.material);
   m.position.set(x, y, z);
@@ -32,10 +36,10 @@ const sub = (g, x, y, z, r = 0) => {
   g.add(s);
   return s;
 };
-const DARK = 0x34424a,
+const DARK = 0x273947,
   WOOD = 0x9b6b43,
   TRIM = 0xfff1dc,
-  GLASS = 0x6f9fb4;
+  GLASS = 0x508299;
 export function tree(g, x, z, pine) {
   add(g, 0x7a5236, x, 0.6, z, 0.22, 1.2, 0.22, pole);
   if (pine)
@@ -179,6 +183,9 @@ export function serviceVehicle(kind) {
 }
 export function car(g, x, z, c, r) {
   const s = sub(g, x, 0, z, r);
+  add(s, 0x223040, 0, 0.28, 0, 1.04, 0.15, 2.05);
+  add(s, 0xacc1bc, 0, 0.34, 1.02, 0.93, 0.09, 0.08);
+  add(s, DARK, 0, 0.47, 1.02, 0.36, 0.14, 0.05);
   add(s, c, 0, 0.45, 0, 1, 0.42, 2);
   add(s, c, 0, 0.82, -0.15, 0.92, 0.36, 1.05);
   add(s, GLASS, 0, 0.84, -0.15, 0.95, 0.26, 0.9);
@@ -186,6 +193,10 @@ export function car(g, x, z, c, r) {
     for (const b of [-0.65, 0.65])
       add(s, 0x222222, a, 0.28, b, 0.2, 0.48, 0.48, pole).rotation.z =
         Math.PI / 2;
+    for (const z of [-0.65, 0.65])
+      add(s, 0x9eb1b6, a * 1.21, 0.28, z, 0.02, 0.24, 0.24, pole).rotation.z =
+        Math.PI / 2;
+    add(s, DARK, a * 0.96, 0.84, -0.14, 0.04, 0.3, 0.09);
     add(s, 0xfff0b0, a * 0.6, 0.48, 1.01, 0.2, 0.12, 0.04, box, true);
     add(s, 0xc4302b, a * 0.6, 0.48, -1.01, 0.2, 0.1, 0.04);
   }
@@ -228,6 +239,10 @@ function apartment(g, o) {
         add(g, DARK, j * 0.41, y + 0.34, 2.22, 0.04, 0.52, 0.04);
     }
   }
+  for (const x of [-2.22, 2.22])
+    add(g, 0x2a5e6b, x, top / 2, 0, 0.24, top, 0.68);
+  for (const x of [-0.8, 0.7])
+    add(g, 0x244963, x, top + 0.32, 1, 1.38, 0.1, 1.3).rotation.x = 0.14;
   add(g, 0x39716b, 0, top, 0, 4.63, 0.24, 4.4);
   add(g, TRIM, -1, top + 0.46, -0.9, 1.2, 0.75, 1.3);
   add(g, 0x496879, 1.1, top + 0.5, -0.9, 0.9, 0.8, 0.9, pole);
@@ -296,7 +311,18 @@ function flat(g, o) {
       );
   const top = 0.3 + n * H;
   if (n === 1 && o.style !== 1) {
-    add(g, 0xa8503a, 0, top + 0.62, 0, 4.3, 1.3, 4.3, roof);
+    add(g, 0x553b3a, 0, top - 0.01, 0, 4.31, 0.13, 4.31);
+    add(
+      g,
+      o.lotW === 3 ? 0x275c72 : o.lotW === 7 ? 0x953d32 : 0xa8503a,
+      0,
+      top + 0.62,
+      0,
+      4.3,
+      1.3,
+      4.3,
+      roof,
+    );
     add(g, 0x8d6b5a, 1, top + 0.9, -0.8, 0.4, 1, 0.4);
   } else {
     for (let side = 0; side < 4; side++)
@@ -352,7 +378,7 @@ function ribbon(g, o, width, color, off, lift) {
 export function model(o, exits = []) {
   const g = new THREE.Group(),
     t = o.type,
-    { w, d } = ITEMS[t];
+    { w, d } = box2(o);
   g.position.set(o.x, 0, o.z);
   g.rotation.y = o.a;
   if (t === "gate") {
@@ -391,7 +417,6 @@ export function model(o, exits = []) {
       // Split the divider, reflectors and shoulders at live street entrances.
       const clear = (x, pad = 3) => exits.every((at) => Math.abs(x - at) > pad);
       for (let x = -o.len / 2 + 0.75; x < o.len / 2; x += 1.5) {
-        if (!clear(x)) continue;
         const y = ground(x, 0);
         const slope = Math.atan2(
           ground(x + 0.75, 0) - ground(x - 0.75, 0),
@@ -407,8 +432,9 @@ export function model(o, exits = []) {
         for (const lane of [0.73, 1.94])
           ribbon(g, o, 0.68, 0x404a54, side * lane, 0.245);
         for (let x = -o.len / 2; x < o.len / 2; x += 3) {
-          if (!clear(x, 2.6)) continue;
           const z = side * 1.33;
+          add(g, 0xf8f2e2, x, ground(x, z) + 0.3, z, 1.45, 0.02, 0.085);
+          if (!clear(x, 12)) continue;
           const edge = side * 2.51;
           add(
             g,
@@ -439,7 +465,6 @@ export function model(o, exits = []) {
             );
             add(g, DARK, x, ground(x, edge) + 0.4, -2.74, 0.1, 0.44, 0.1);
           }
-          add(g, 0xf8f2e2, x, ground(x, z) + 0.3, z, 1.45, 0.02, 0.085);
           if (x % 18 === 0 && clear(x, 4)) {
             const y = ground(x, side * 2.65);
             add(g, DARK, x, y + 1.55, side * 2.65, 0.09, 3, 0.09);
@@ -472,6 +497,23 @@ export function model(o, exits = []) {
       }
       return g;
     }
+    for (let k = -o.len / 2 + 1; k < o.len / 2 - 0.2; k += 1.55)
+      for (const side of [-1, 1]) {
+        const v = side * 1.39;
+        add(
+          g,
+          0x979ea5,
+          k,
+          height(
+            o.x + k * Math.cos(o.a) + v * Math.sin(o.a),
+            o.z - k * Math.sin(o.a) + v * Math.cos(o.a),
+          ) + 0.163,
+          v,
+          0.035,
+          0.013,
+          0.48,
+        );
+      }
     for (const side of [-1, 1]) {
       ribbon(g, o, 0.56, 0xb9babb, side * 1.38, 0.16);
       ribbon(g, o, 0.09, 0xe6e1d9, side * 1.13, 0.18);
@@ -604,6 +646,19 @@ export function model(o, exits = []) {
     }
     add(b, DARK, 0, 0.72, d / 2 - 0.56, w * 0.33, 1.45, 0.2);
     add(b, 0xffca61, 0, 1.51, d / 2 - 0.35, w * 0.46, 0.16, 0.65);
+    for (const x of [-1, 1]) {
+      add(
+        b,
+        DARK,
+        x * (w / 2 - 0.42),
+        0.83 * levels,
+        d / 2 - 0.6,
+        0.17,
+        1.66 * levels,
+        0.34,
+      );
+      add(b, 0x91a4ab, x * 0.76, levels * 1.66 + 0.24, 0.5, 1, 0.32, 0.74);
+    }
     if (t === "factory") {
       for (const x of [-2, 0, 2]) {
         add(b, 0x647484, x, 3.95, -1.55, 0.7, 4.3, 0.7, pole);
@@ -769,7 +824,18 @@ export function model(o, exits = []) {
     return g;
   }
   if (t === "flat") {
-    flat(b, o);
+    const house = sub(b, 0, 0, 0);
+    house.scale.set(w / 5, 1, d / 5);
+    flat(house, o);
+    if (o.lotW > 5 && !o.roomsPerFloor) {
+      add(house, 0x2c5858, 0.8, 1.48, 2.15, 2.55, 0.14, 0.68);
+      for (const x of [-0.32, 1.92])
+        add(house, TRIM, x, 0.85, 2.36, 0.11, 1.28, 0.11);
+      add(house, WOOD, 0.8, 0.27, 2.18, 2.55, 0.1, 0.53);
+    }
+    for (const x of [-1.83, 1.83]) {
+      add(house, 0x437d54, x, 0.39, 2.13, 0.8, 0.44, 0.46, ball);
+    }
     if (o.rich) {
       for (const side of [-1, 1]) {
         add(b, 0x206053, side * 2.39, 0.32, 0, 0.22, 0.63, 4.9);
@@ -825,14 +891,25 @@ export function model(o, exits = []) {
     add(b, WOOD, -2, 0.6, -2.4, 0.6, 1.2, 0.4);
   }
   if (t === "store") {
-    add(b, 0x3f7f78, 0, 1.1, -0.3, 4.6, 2.2, 2.6);
-    add(b, TRIM, 0, 2.3, -0.3, 4.9, 0.24, 2.9);
-    add(b, 0x9fd0d8, -0.8, 0.95, 1.02, 2.4, 1.3, 0.05, box, true);
-    add(b, 0x704b39, 1.4, 0.85, 1.03, 0.8, 1.7, 0.06);
+    const shop = sub(b, 0, 0, 0);
+    shop.scale.set(w / 5, 1, d / 3.9);
+    const tint = [0xc4553d, 0x247886, 0xe59632][o.shopStyle || 0];
+    add(shop, 0x364e5e, 0, 2.37, -0.32, 4.88, 0.16, 2.96);
+    for (const x of [-1.42, 1.42]) {
+      add(shop, TRIM, x, 2.59, -0.6, 0.94, 0.38, 0.87);
+      add(shop, DARK, x, 2.8, -0.6, 0.61, 0.07, 0.61, pole);
+    }
+    add(shop, tint, 0, 2.29, 1.15, 4.75, 0.26, 0.24);
+    for (const x of [-1.9, 1.9]) add(shop, TRIM, x, 1, 1.13, 0.12, 2, 0.16);
+
+    add(shop, 0x3f7f78, 0, 1.1, -0.3, 4.6, 2.2, 2.6);
+    add(shop, TRIM, 0, 2.3, -0.3, 4.9, 0.24, 2.9);
+    add(shop, 0x9fd0d8, -0.8, 0.95, 1.02, 2.4, 1.3, 0.05, box, true);
+    add(shop, 0x704b39, 1.4, 0.85, 1.03, 0.8, 1.7, 0.06);
     for (let i = 0; i < 10; i++)
       add(
-        b,
-        i % 2 ? TRIM : 0xc4553d,
+        shop,
+        i % 2 ? TRIM : tint,
         -2.07 + i * 0.46,
         1.8,
         1.35,
@@ -840,16 +917,16 @@ export function model(o, exits = []) {
         0.08,
         0.8,
       ).rotation.x = 0.3;
-    add(b, 0xf2b84b, 0, 2.75, 0.9, 2.4, 0.6, 0.12, box, true);
+    add(shop, 0xf2b84b, 0, 2.75, 0.9, 2.4, 0.6, 0.12, box, true);
     for (const x of [-2.32, 2.32])
-      add(b, GLASS, x, 1.2, -0.3, 0.05, 0.8, 1.4, box, true);
-    add(b, 0x704b39, -1, 0.8, -1.62, 0.8, 1.6, 0.06);
-    add(b, WOOD, 1, 0.3, -1.9, 0.6, 0.6, 0.5);
-    add(b, 0x55705a, 1.8, 0.45, -1.9, 0.5, 0.9, 0.5, pole);
+      add(shop, GLASS, x, 1.2, -0.3, 0.05, 0.8, 1.4, box, true);
+    add(shop, 0x704b39, -1, 0.8, -1.62, 0.8, 1.6, 0.06);
+    add(shop, WOOD, 1, 0.3, -1.9, 0.6, 0.6, 0.5);
+    add(shop, 0x55705a, 1.8, 0.45, -1.9, 0.5, 0.9, 0.5, pole);
     for (let i = 0; i < 3; i++) {
-      add(b, WOOD, -1.9 + i * 0.6, 0.25, 1.45, 0.5, 0.3, 0.4);
+      add(shop, WOOD, -1.9 + i * 0.6, 0.25, 1.45, 0.5, 0.3, 0.4);
       add(
-        b,
+        shop,
         [0xe8843c, 0xc4553d, 0x7aa84f][i],
         -1.9 + i * 0.6,
         0.45,
@@ -899,11 +976,22 @@ export function person(id) {
     0.5,
     0.25,
   );
-  add(g, 0xc38760, 0, 1, 0, 0.38, 0.4, 0.37, ball);
-  add(g, 0x432f29, 0, 1.12, -0.04, 0.4, 0.25, 0.38, ball);
+  const skin = [0xd39b77, 0x915944, 0xe2ae86][id % 3];
+  add(g, skin, 0, 1, 0, 0.38, 0.4, 0.37, ball);
+  add(
+    g,
+    [0x432f29, 0x241f24, 0x704130, 0xc19668][id % 4],
+    0,
+    1.12,
+    -0.04,
+    0.4,
+    0.25,
+    0.38,
+    ball,
+  );
   for (const x of [-0.26, 0.26]) {
     const arm = sub(g, x, 0.8, 0);
-    add(arm, 0xc38760, 0, -0.2, 0, 0.12, 0.4, 0.13);
+    add(arm, skin, 0, -0.2, 0, 0.12, 0.4, 0.13);
   }
   const food = sub(g, 0, 0, 0);
   add(food, TRIM, 0, 0, 0, 0.42, 0.04, 0.42, pole);

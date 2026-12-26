@@ -286,6 +286,10 @@ export function atDistance(points, distance) {
     if (distance <= len || i === points.length - 1)
       return {
         ...mix(a, b, Math.min(1, distance / (len || 1))),
+        rise:
+          (a.lift || 0) +
+          ((b.lift || 0) - (a.lift || 0)) * Math.min(1, distance / (len || 1)),
+        slope: Math.atan2((b.lift || 0) - (a.lift || 0), len),
         angle: Math.atan2(b.x - a.x, b.z - a.z),
       };
     distance -= len;

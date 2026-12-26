@@ -1,16 +1,19 @@
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { layout, spawn, step, phase } from "./junctions.js";
 import { height } from "./config.js";
 
-// Four streams of through traffic in six draw calls.
+// Four streams of through traffic in nine draw calls.
 export function highwayTraffic(scene) {
   const count = 72;
   const box = new THREE.BoxGeometry();
+  const shell = new RoundedBoxGeometry(1, 1, 1, 1, 0.11);
   const parts = [
-    0xffffff, 0x25465b, 0xffedac, 0xd53924, 0x202935, 0xffffff,
-  ].map((color) => {
+    0xffffff, 0x25465b, 0xffedac, 0xd53924, 0x202935, 0xffffff, 0x162434,
+    0x162434, 0x9db2bc,
+  ].map((color, index) => {
     const m = new THREE.InstancedMesh(
-      box,
+      index < 2 ? shell : box,
       new THREE.MeshLambertMaterial({ color }),
       count,
     );
@@ -86,16 +89,76 @@ export function highwayTraffic(scene) {
     for (const mesh of signals.children) mesh.dispose();
     signals.clear();
     lamps.length = 0;
-    for (const j of net.lights) {
-      if (!j.highway) {
-        for (let k = -4; k <= 4; k++) {
-          const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
-          block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
+    for (const entry of net.entries) {
+      for (const sign of [-1, 1]) {
+        const x = entry.x - sign * 8.2,
+          z = net.h.z;
+        block(x, 1.08, z, 0.09, 2.16, 0.09, 0, 0x425761);
+        block(x, 2.13, z, 1.55, 0.8, 0.12, 0, 0x136b5e);
+        block(x, 2.13, z, 0.94, 0.09, 0.145, 0, 0xf5ffe7);
+        for (const k of [-1, 1])
+          block(
+            x + sign * 0.32,
+            2.13 + k * 0.12,
+            z,
+            0.37,
+            0.09,
+            0.15,
+            0,
+            0xf5ffe7,
+          ).rotation.z = -k * sign * 0.7;
+      }
+    }
+    for (const path of net.ramps) {
+      for (let k = 1; k < path.length; k++) {
+        const p = path[k - 1],
+          q = path[k];
+        const x = (p.x + q.x) / 2,
+          z = (p.z + q.z) / 2;
+        const a = Math.atan2(q.z - p.z, q.x - p.x);
+        const y0 = height(p.x, p.z) + p.lift,
+          y1 = height(q.x, q.z) + q.lift;
+        const len = Math.hypot(p.x - q.x, p.z - q.z);
+        const pitch = Math.atan2(y1 - y0, len);
+        const deck = (offset, up, width, depth, color) => {
+          const u = x - Math.sin(a) * offset,
+            v = z + Math.cos(a) * offset;
+          const y = (y0 + y1) / 2 - height(u, v) + up;
+          block(
+            u,
+            y,
+            v,
+            Math.hypot(len, y1 - y0) + 0.11,
+            depth,
+            width,
+            a,
+            color,
+          ).rotation.z = pitch;
+        };
+        const high = p.lift > 0.35;
+        deck(0, 0.115, 1.23, 0.23, 0x414e5a);
+        if (Math.abs(z - net.h.z) > 2.62 || high)
+          for (const side of [-1, 1]) {
+            deck(0.575 * side, 0.25, 0.058, 0.032, 0xffefbd);
+            if (high) deck(0.63 * side, 0.36, 0.075, 0.21, 0xb8c4c6);
+          }
+        if (
+          high &&
+          k % 6 === 0 &&
+          Math.abs(z - net.h.z) > 3.15 &&
+          Math.abs(z - net.h.z) < 4.6
+        ) {
+          block(x, p.lift / 2, z, 0.4, p.lift, 0.46, a, 0x8a989d);
         }
       }
+    }
+    for (const j of net.lights) {
+      for (let k = -4; k <= 4; k++) {
+        const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
+        block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
+      }
       for (const { a, main } of j.arms) {
-        const wide = j.highway && main;
-        const setback = j.highway ? 3.85 : 2.38;
+        const setback = 2.38;
         const part = (along, side, y, w, h, d, color, lit) =>
           block(
             j.x + along * Math.cos(a) - side * Math.sin(a),
@@ -108,36 +171,7 @@ export function highwayTraffic(scene) {
             color,
             lit,
           );
-        if (j.highway && !wide) {
-          // Flare the mouth of the street and mark its inbound and outbound lanes.
-          for (let i = 0; i < 7; i++)
-            part(
-              2.66 + i * 0.13,
-              0,
-              0.267 - i * 0.014,
-              0.16,
-              0.036,
-              2.24 + 1.36 * (1 - i / 6) ** 2,
-              0x404a54,
-            );
-          for (const sign of [-1, 1]) {
-            const t = 5.35;
-            part(t, sign * 0.54, 0.17, 0.88, 0.02, 0.085, 0xf6f3db);
-            for (const d of [-1, 1]) {
-              const wing = part(
-                t + sign * 0.29,
-                sign * 0.54 + d * 0.11,
-                0.17,
-                0.36,
-                0.02,
-                0.085,
-                0xf6f3db,
-              );
-              wing.rotation.y += d * sign * 0.7;
-            }
-          }
-        }
-        const curb = wide ? -2.86 : -1.39;
+        const curb = -1.39;
         part(setback, curb, 1.23, 0.105, 2.2, 0.105, 0x29323a);
         part(setback, curb, 2.22, 0.36, 1.05, 0.39, 0x15212c);
         Object.keys(colors).forEach((name, i) => {
@@ -151,26 +185,22 @@ export function highwayTraffic(scene) {
             colors[name],
             true,
           );
-          bulb.userData = { name, main };
+          bulb.userData = { name, main, j };
         });
-        part(
-          setback,
-          wide ? -1.35 : -0.56,
-          wide ? 0.31 : 0.215,
-          0.13,
-          0.025,
-          wide ? 2.26 : 0.98,
-          0xfff6d8,
-        );
-        if (!wide)
-          for (let k = -3; k <= 3; k++)
-            part(setback - 0.57, k * 0.28, 0.21, 0.52, 0.024, 0.14, 0xf9f6e7);
+        part(setback, -0.56, 0.215, 0.13, 0.025, 0.98, 0xfff6d8);
+        for (let k = -3; k <= 3; k++)
+          part(setback - 0.57, k * 0.28, 0.21, 0.52, 0.024, 0.14, 0xf9f6e7);
       }
     }
-    // Batch identical street furniture across the entire town. Lamps share a phase.
+    // Batch identical street furniture across the entire town. Keep each junction independent.
     const batches = new Map();
     for (const part of signals.children) {
-      const id = part.material.id + "/" + part.userData.main;
+      const id =
+        part.material.id +
+        "/" +
+        part.userData.main +
+        "/" +
+        net.lights.indexOf(part.userData.j);
       if (!batches.has(id)) batches.set(id, []);
       batches.get(id).push(part);
     }
@@ -198,8 +228,8 @@ export function highwayTraffic(scene) {
       ...(state.trips || []),
     ];
     step(net, cars, dt, others);
-    for (const { main, name, mesh } of lamps)
-      mesh.visible = phase(net.time, main) === name;
+    for (const { main, name, mesh, j } of lamps)
+      mesh.visible = phase(j, main) === name;
     for (let i = 0; i < count; i++) {
       const car = cars[i],
         { x, z, angle, truck } = car;
@@ -210,13 +240,22 @@ export function highwayTraffic(scene) {
       const c = Math.sin(angle),
         n = -Math.cos(angle);
       const put = (j, dx, dy, w, h, d) => {
-        dummy.rotation.y = angle - Math.PI / 2;
-        dummy.position.set(x + dx * c, y + dy, z - dx * n);
+        const pitch = car.slope || 0;
+        dummy.rotation.set(0, angle - Math.PI / 2, pitch, "YXZ");
+        const along = dx * Math.cos(pitch) - dy * Math.sin(pitch);
+        dummy.position.set(
+          x + along * c,
+          y + dy * Math.cos(pitch) + dx * Math.sin(pitch),
+          z - along * n,
+        );
         dummy.scale.set(w, h, d);
         dummy.updateMatrix();
         parts[j].setMatrixAt(i, dummy.matrix);
       };
-      put(4, 0, 0.12, truck ? 2.48 : 1.45, 0.18, 0.86);
+      put(4, 0, 0.19, truck ? 2.51 : 1.54, 0.16, 0.74);
+      put(6, truck ? 1 : 0.53, 0.15, 0.29, 0.29, 0.92);
+      put(7, truck ? -1 : -0.53, 0.15, 0.29, 0.29, 0.92);
+      put(8, truck ? 1.44 : 0.87, 0.24, 0.07, 0.09, 0.78);
       put(3, truck ? -1.44 : -0.87, 0.38, 0.04, 0.12, 0.68);
       put(5, -0.1, truck ? 1.33 : 0.85, truck ? 2.17 : 0.85, 0.06, 0.77);
       put(0, 0, 0.33, truck ? 2.85 : 1.72, 0.47, 0.83);

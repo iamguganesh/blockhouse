@@ -29,14 +29,27 @@ export function growZones(s, dt) {
   zone.time = (zone.time || 0) + dt;
   if (zone.time < (zone.investor ? 10 : BUILD_SECONDS)) return false;
   zone.time = 0;
-  const [x, z] = zone.plots.shift();
+  const [x, z, a = 0, lotW, lotD] = zone.plots.shift();
   if (zone.investor) {
     const o = { ...make(zone.kind, x, z, zone.a), investor: zone.investor };
     s.objects.push(o);
     s.zones.shift();
     return o;
   }
-  const o = make("flat", x, z, 0);
+  if (zone.kind === "store") {
+    const shop = {
+      ...make("store", x, z, a),
+      lotW,
+      lotD,
+      zoned: true,
+      shopStyle: Math.floor(Math.random() * 3),
+    };
+    s.objects.push(shop);
+    if (!zone.plots.length) s.zones.shift();
+    return shop;
+  }
+  const o = make("flat", x, z, a);
+  if (lotW) Object.assign(o, { lotW, lotD });
   o.zoned = true;
   o.rich = !!zone.rich;
   if (zone.kind === "apartment") apartments(o);
@@ -63,13 +76,16 @@ const soil = new THREE.MeshBasicMaterial({
 const purchased = soil.clone();
 purchased.color.set(0xffb741);
 export function drawZones(s, preview = []) {
+  for (const m of zoneMarks.children) if (m.isInstancedMesh) m.dispose();
   zoneMarks.clear();
   const plots = [...(s.zones || []).flatMap((q) => q.plots), ...preview];
-  for (const [x, z] of plots) {
+  for (const [x, z, a = 0, w = 5, d = 5] of plots) {
     const m = new THREE.Mesh(
       slab,
       preview.some(([a, b]) => a === x && b === z) ? soil : purchased,
     );
+    m.scale.set(w / 5, 1, d / 5);
+    m.rotation.y = a;
     m.position.set(x, height(x, z) + 0.25, z);
     const zone = s.zones?.find(
       (q) => q.investor && q.plots[0][0] === x && q.plots[0][1] === z,
@@ -80,5 +96,40 @@ export function drawZones(s, preview = []) {
     }
     m.renderOrder = 3;
     zoneMarks.add(m);
+  }
+}
+
+const gridMaterial = new THREE.MeshBasicMaterial({
+  color: 0xeffff9,
+  transparent: true,
+  opacity: 0.36,
+  depthWrite: false,
+  depthTest: false,
+});
+const selectedMaterial = gridMaterial.clone();
+selectedMaterial.color.set(0x12a16d);
+selectedMaterial.opacity = 0.77;
+export function showCells(cells, chosen, commercial) {
+  selectedMaterial.color.set(commercial ? 0x1c7ed9 : 0x12a16d);
+  soil.color.set(commercial ? 0x65caff : 0x4cefa7);
+  const selected = new Set(chosen);
+  for (const on of [true, false]) {
+    const list = cells.filter((q) => selected.has(q) === on);
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(
+      slab,
+      on ? selectedMaterial : gridMaterial,
+      list.length,
+    );
+    const dummy = new THREE.Object3D();
+    list.forEach(({ x, z, a }, i) => {
+      dummy.scale.set(0.37, 1, 0.37);
+      dummy.position.set(x, height(x, z) + 0.21, z);
+      dummy.rotation.y = a;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.renderOrder = 2;
+    zoneMarks.add(mesh);
   }
 }
