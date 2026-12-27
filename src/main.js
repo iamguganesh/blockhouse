@@ -93,6 +93,7 @@ import {
 import {
   balances,
   collect,
+  autoCollect,
   rememberBuild,
   undo,
   refundable,
@@ -1195,6 +1196,7 @@ function board() {
 function finances() {
   close();
   const b = balances(state);
+  const automatic = state.autoCollect !== false;
   const row = (title, value) =>
     '<section class="ledger"><span>' +
     title +
@@ -1232,22 +1234,41 @@ function finances() {
       (b.tolls ? row("Tolls · paid", b.tolls) : "") +
       (b.shows ? row("Shows · paid", b.shows) : "") +
       row("Monthly upkeep", -b.upkeep) +
-      "<small>Already collected " +
-      cash(state.collected || 0) +
-      ". Remaining rent and sales settle on day 30. Building costs are separate.</small>" +
+      row(
+        "Rent & sales collected",
+        (state.collected || 0) + (state.salesCollected || 0),
+      ) +
+      (automatic
+        ? "<small>Rent and sales arrive hourly. Upkeep is charged at month-end.</small>"
+        : "<small>Collect rent anytime. Unpaid rent, sales and upkeep settle at month-end.</small>") +
       history,
     [
       [
-        "Collect " + cash(b.available),
+        "Auto-collect · " + (automatic ? "On" : "Off"),
         () => {
-          const amount = collect(state);
+          state.autoCollect = !automatic;
+          const amount = autoCollect(state);
           save(state);
           hud();
           finances();
-          note("Collected " + cash(amount));
+          if (amount) note("Collected " + cash(amount));
         },
-        !b.available,
       ],
+      ...(!automatic
+        ? [
+            [
+              "Collect " + cash(b.available),
+              () => {
+                const amount = collect(state);
+                save(state);
+                hud();
+                finances();
+                note("Collected " + cash(amount));
+              },
+              !b.available,
+            ],
+          ]
+        : []),
       ["Close", close],
     ],
   );
@@ -4418,6 +4439,13 @@ function daily() {
 }
 function hour() {
   pressure = zoneDemand(state);
+  const deposit = autoCollect(state);
+  if (deposit && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $("money").animate(
+      [{ backgroundColor: "#199768" }, { backgroundColor: "transparent" }],
+      { duration: 480 },
+    );
+  }
   const receipts = curtains(state);
   if (receipts) note("Show fees · +" + cash(receipts));
   updateFestival();

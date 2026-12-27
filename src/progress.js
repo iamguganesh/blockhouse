@@ -69,15 +69,19 @@ export function fulfill(s, p, b) {
   s.nextRequestDay = s.day + 1;
   delete s.request;
 }
+// Keep sales visible on each business after payment. The town total also
+// retains receipts from businesses demolished before the end of the month.
+const pendingSales = (o) => Math.max(0, (o.sales || 0) - (o.salesPaid || 0));
+const wholeRent = (s) => Math.floor((s.rentEarned || 0) + 1e-9);
 export function balances(s) {
   let upkeepCost = 0,
-    sales = 0,
+    sales = s.salesCollected || 0,
     monthlyRent = 0,
     occupied = 0,
     total = 0;
   for (const o of s.objects) {
     upkeepCost += upkeep(o);
-    sales += o.sales || 0;
+    sales += pendingSales(o);
     for (const u of o.units || []) {
       total++;
       if (u.occupied) {
@@ -86,7 +90,7 @@ export function balances(s) {
       }
     }
   }
-  const available = Math.floor(s.rentEarned || 0);
+  const available = wholeRent(s);
   const rent = Math.round((s.rentEarned || 0) + (s.collected || 0));
   return {
     upkeep: upkeepCost,
@@ -102,17 +106,31 @@ export function balances(s) {
   };
 }
 export function collect(s) {
-  const amount = balances(s).available;
+  const amount = wholeRent(s);
   if (amount <= 0) return 0;
-  s.rentEarned -= amount;
+  s.rentEarned = Math.max(0, s.rentEarned - amount);
   s.collected = (s.collected || 0) + amount;
   s.money += amount;
   return amount;
 }
+export function autoCollect(s) {
+  if (s.autoCollect === false) return 0;
+  const rent = collect(s);
+  let sales = 0;
+  for (const o of s.objects) {
+    const due = pendingSales(o);
+    if (!due) continue;
+    sales += due;
+    o.salesPaid = o.sales;
+  }
+  s.salesCollected = (s.salesCollected || 0) + sales;
+  s.money += sales;
+  return rent + sales;
+}
 export function closeMonth(s) {
   const { rent, sales, upkeep, net, shows, tolls } = balances(s);
   const month = (s.day - 1) / 30;
-  s.money += net - (s.collected || 0) - shows - tolls;
+  s.money += net - (s.collected || 0) - (s.salesCollected || 0) - shows - tolls;
   s.statements = [
     {
       month,
@@ -130,7 +148,9 @@ export function closeMonth(s) {
   s.showIncome = 0;
   s.rentEarned = 0;
   s.collected = 0;
-  for (const o of s.objects) if (o.sales) o.sales = 0;
+  s.salesCollected = 0;
+  for (const o of s.objects)
+    if (o.sales || o.salesPaid) o.sales = o.salesPaid = 0;
   return net;
 }
 export function rememberBuild(s, o) {

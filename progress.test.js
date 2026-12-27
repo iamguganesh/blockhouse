@@ -9,6 +9,8 @@ import {
   rememberBuild,
   undo,
   collect,
+  autoCollect,
+  closeMonth,
   balances,
 } from "./src/progress.js";
 import { price } from "./src/config.js";
@@ -100,4 +102,45 @@ test("neighbour referrals raise demand without uncapped growth", async () => {
   assert.ok(Math.abs(chance() - base * 1.2) < 0.0001);
   s.favours = 50;
   assert.ok(Math.abs(chance() - base * 1.2) < 0.0001);
+});
+
+test("automatic rent and sales survive reload and are deducted once at settlement", () => {
+  const s = fresh(),
+    shop = make("store", 4, 6);
+  s.objects.push(shop);
+  s.rentEarned = 234.5;
+  shop.sales = 88;
+  s.day = 30;
+  assert.equal(autoCollect(s), 322);
+  assert.equal(autoCollect(s), 0);
+  const copy = normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(autoCollect(copy), 0);
+  copy.rentEarned += 65.5;
+  copy.objects.find((o) => o.type === "store").sales += 8;
+  assert.equal(autoCollect(copy), 74);
+  const expected = balances(copy).net;
+  copy.day = 31;
+  closeMonth(copy);
+  assert.equal(copy.money, s.money - 322 + expected);
+  assert.equal(copy.statements[0].sales, 96);
+  assert.equal(copy.statements[0].rent, 300);
+  assert.equal(autoCollect(copy), 0);
+});
+test("switching to automatic after a manual payment carries fractions and credits only unpaid earnings", () => {
+  const s = fresh(),
+    shop = make("store", 4, 6);
+  s.objects.push(shop);
+  s.autoCollect = false;
+  s.rentEarned = 4.75;
+  shop.sales = 8;
+  const copy = normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(autoCollect(copy), 0);
+  assert.equal(collect(copy), 4);
+  copy.autoCollect = true;
+  assert.equal(autoCollect(copy), 8);
+  copy.rentEarned += 0.25;
+  assert.equal(autoCollect(copy), 1);
+  copy.objects = copy.objects.filter((o) => o.type !== "store");
+  assert.equal(balances(copy).sales, 8);
+  assert.equal(autoCollect(copy), 0);
 });
