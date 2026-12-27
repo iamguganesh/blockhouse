@@ -76,7 +76,10 @@ function advance(c, dt, visible, bridges, signals) {
       z = other.z - c.z;
     const ahead = (x * forward + z * across) * (reverse ? -1 : 1);
     if (ahead > 0 && ahead < 9 && Math.abs(x * across - z * forward) < 1)
-      cap = Math.min(cap, Math.max(0, (ahead - 2.25) * 1.6));
+      cap = Math.min(
+        cap,
+        Math.max(0, (ahead - (other.mode === "Bus" ? 3.12 : 2.25)) * 1.6),
+      );
   }
   const speed = Math.max(
     0,
@@ -119,6 +122,7 @@ export function drive(state, seconds, signals) {
   const active = (c) => c.status === "Leaving" || c.status === "Arriving";
   const visible = cars.filter((c) => active(c) || c.status === "Parked");
   const moving = visible.filter(active);
+  for (const b of signals?.buses || []) visible.push({ ...b, scale: 1.05 });
   const bridges = state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
     if (!c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))

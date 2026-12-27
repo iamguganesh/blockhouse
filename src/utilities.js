@@ -117,7 +117,12 @@ export const resourceFor = (o) =>
   o.type === "landfill" ? utilities.recycling : utilities[o.type];
 export const publicBuildings = [
   { type: "clinic", unlock: 20, special: "Health clinic", group: "Services" },
-  { type: "school", unlock: 45, special: "School", group: "Services" },
+  {
+    type: "school",
+    unlock: 45,
+    special: "School and university",
+    group: "Services",
+  },
   { type: "graveyard", unlock: 75, special: "Graveyard", group: "Services" },
 ];
 export function neighbourhoodDay(s, random) {
@@ -141,7 +146,7 @@ export function neighbourhoodDay(s, random) {
             (p.health ?? 100) + (dirty ? -2 : 2) + (o.clinic ? 2 : 0),
           ),
         );
-        if ((s.day - 1) % 30 === 0) p.age = (p.age || 30) + 1;
+        if ((s.day - 1) % 30 === 0) p.age = (p.age ?? 30) + 1;
       }
       const elder = u.family.find((p) => p.age >= 78);
       if (!elder || (s.day - 1) % 30 || random() > 0.12) continue;

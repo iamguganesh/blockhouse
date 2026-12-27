@@ -160,7 +160,9 @@ export function rendezvous(s, residents) {
     s.meetingDay === s.day
   )
     return;
-  const ready = residents.filter((p) => !p.movingIn && p.history);
+  const ready = residents.filter(
+    (p) => !p.ride && !(p.age < 6) && !p.movingIn && p.history,
+  );
   if (ready.length < 2) return;
   const a = ready[Math.floor(Math.random() * ready.length)];
   const b = ready

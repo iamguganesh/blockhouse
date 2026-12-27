@@ -62,6 +62,19 @@ export function layout(objects) {
       const j = crossing(road);
       if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
     }
+  for (const j of lights) {
+    for (const arm of j.arms)
+      arm.wide = objects.some(
+        (o) =>
+          o.wide &&
+          Math.abs(Math.sin(o.a + arm.a)) < 0.08 &&
+          Math.abs((j.x - o.x) * Math.sin(o.a) + (j.z - o.z) * Math.cos(o.a)) <
+            0.4 &&
+          Math.abs((j.x - o.x) * Math.cos(o.a) - (j.z - o.z) * Math.sin(o.a)) <
+            o.len / 2 + 1,
+      );
+    j.wide = j.arms.some((a) => a.wide);
+  }
   const entries = [],
     ramps = new Map();
   for (const start of all) {
@@ -262,7 +275,8 @@ export function control(j, cars, dt) {
     if (Math.abs(x) > 14 || Math.abs(z) > 14 || p.lift > 1) continue;
     const dx = Math.sin(p.angle),
       dz = Math.cos(p.angle);
-    if (x * dx + z * dz < 3 || Math.abs(x * dz - z * dx) > 1.2) continue;
+    if (x * dx + z * dz < 3 || Math.abs(x * dz - z * dx) > (j.wide ? 2.1 : 1.2))
+      continue;
     const arm = j.arms.find(
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
     );
@@ -285,7 +299,11 @@ export function stopGap(net, p, dx, dz) {
     const x = j.x - p.x,
       z = j.z - p.z,
       d = x * dx + z * dz;
-    if (d < 2 || d > 15 || Math.abs(x * dz - z * dx) > (j.highway ? 2.35 : 1.3))
+    if (
+      d < 2 ||
+      d > 15 ||
+      Math.abs(x * dz - z * dx) > (j.highway ? 2.35 : j.wide ? 2.1 : 1.3)
+    )
       continue;
     const arm = j.arms.find(
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
@@ -408,7 +426,10 @@ export function step(net, cars, seconds, others = []) {
         )
           continue;
         if (Math.abs(x * dz - z * dx) < 0.86 && x * dx + z * dz > 0)
-          gap = Math.min(gap, x * dx + z * dz - 2.3);
+          gap = Math.min(
+            gap,
+            x * dx + z * dz - (o.mode === "Bus" ? 3.12 : 2.3),
+          );
       }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
       c.s += c.merging

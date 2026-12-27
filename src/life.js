@@ -1,3 +1,4 @@
+import { enroll, attend } from "./stories.js";
 import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
@@ -128,6 +129,7 @@ export function settle(s) {
     u.parking = lot?.id;
     lot?.cars.push(u.family[0].id);
   }
+  enroll(s);
   distribute(s);
   accounts(s);
 }
@@ -261,6 +263,7 @@ function choices(s, p, home, u, open, crowd) {
     score: 0,
     why: "Time at home",
   };
+  if (p.age < 6) return [rest];
   if (hour >= 8 && hour < 15) {
     const care = open.find(
       (b) => b.type === "clinic" && distance(home, b) <= 22,
@@ -270,10 +273,8 @@ function choices(s, p, home, u, open, crowd) {
         { b: care, action: "Health check", why: "Visiting the clinic" },
         rest,
       ];
-    const school = open.find(
-      (b) => b.type === "school" && distance(home, b) <= 24,
-    );
-    if (p.age < 18 && school && s.day % 7 < 6)
+    const school = open.find((b) => b.id === p.campus);
+    if (school && s.day % 7 < 6)
       return [{ b: school, action: "In class", why: "School day" }, rest];
   }
   const workplace = p.job && open.find((o) => o.id === p.job);
@@ -353,14 +354,21 @@ function choices(s, p, home, u, open, crowd) {
           .flatMap((unit) => unit.family || [])
           .filter((q) => q.dest === b.id && !q.path?.length);
         if (!hosts.length || hour < 13 || hour > 20) continue;
-        const friend = hosts.sort(
-          (a, c) => (p.relations[c.id] || 0) - (p.relations[a.id] || 0),
-        )[0];
+        const spouse = hosts.find((q) => q.id === p.spouse);
+        const friend =
+          spouse ||
+          hosts.sort(
+            (a, c) => (p.relations[c.id] || 0) - (p.relations[a.id] || 0),
+          )[0];
         action = "Visiting " + friend.name;
         why =
           p.relations[friend.id] > 0
             ? "Catching up with a friend"
             : "Meeting a neighbour";
+        if (spouse) {
+          why = "Spending time with my spouse";
+          score += 10;
+        }
         score +=
           (p.snack === s.day ? 7 : 0) +
           (p.trait === "Social" ? 6 : 1) +
@@ -467,7 +475,7 @@ function choices(s, p, home, u, open, crowd) {
       const along = (p.x - b.x) * Math.cos(b.a) - (p.z - b.z) * Math.sin(b.a);
       const side =
         (p.x - b.x) * Math.sin(b.a) + (p.z - b.z) * Math.cos(b.a) > 0 ? 1 : -1;
-      const offset = t === "road" ? side * 1.38 : 0;
+      const offset = t === "road" ? side * (box2(b).d / 2 - 0.28) : 0;
       const span = Math.min(8, b.len * 0.8),
         center = Math.max(
           -b.len / 2 + span / 2,
@@ -514,6 +522,7 @@ function choices(s, p, home, u, open, crowd) {
 function recordVisit(s, p, b, stamp) {
   if (p.visitStart === p.start && p.visitId === b.id) return;
   if (["Home", "Sheltering", "Queuing"].includes(p.activity)) return;
+  if (p.plan === "In class") attend(s, p, b);
   p.visitStart = p.start;
   p.visitId = b.id;
   p.history.unshift({ stamp, id: b.id, action: p.plan });
@@ -539,6 +548,7 @@ export function activePeople(s) {
   const start = ((s.day - 1) * limit) % all.length;
   return all.filter(
     (p, i) =>
+      p.ride ||
       p.movingIn ||
       p.id === s.request?.resident ||
       (i - start + all.length) % all.length < limit,
@@ -555,6 +565,7 @@ export function routines(s) {
   for (const p of residents) crowd.set(p.dest, (crowd.get(p.dest) || 0) + 1);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
+      if (p.ride) continue;
       if (!active.has(p)) {
         if (p.dest !== o.id || p.activity !== "Home") {
           Object.assign(p, facility(o).entrance, {
@@ -584,6 +595,7 @@ export function routines(s) {
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
       const urgent =
+        (p.campus && hour === 8) ||
         (p.job &&
           (hour === 8 ||
             hour === 16 ||
@@ -682,7 +694,7 @@ export function resolveVisits(s) {
     open = s.objects.filter((b) => b.cond > 0);
   const groups = new Map();
   for (const p of residents) {
-    if (p.path?.length || !p.path) continue;
+    if (p.ride || p.path?.length || !p.path) continue;
     const b =
       open.find((b) => b.id === p.dest) ||
       meetingPlaces.find((v) => v.id === p.dest);
@@ -863,18 +875,27 @@ export function resolveVisits(s) {
 export function waitAtLight(p, lights) {
   if (!p.path?.length) return false;
   for (const j of lights) {
-    if (!j.ped || Math.hypot(p.x - j.x, p.z - j.z) > 2.5) continue;
+    if (!j.ped || Math.hypot(p.x - j.x, p.z - j.z) > (j.wide ? 3.6 : 2.5))
+      continue;
     const c = Math.cos(j.road.a),
       s = Math.sin(j.road.a);
     const side = (q) => (q.x - j.x) * s + (q.z - j.z) * c;
     const start = side(p);
-    if (Math.abs(start) < 0.99 || Math.abs(start) > 1.95) continue;
+    if (
+      Math.abs(start) < (j.wide ? 2.03 : 0.99) ||
+      Math.abs(start) > (j.wide ? 3.05 : 1.95)
+    )
+      continue;
     const next = p.path.at(-1);
     if (Math.abs(side(next)) >= Math.abs(start)) continue;
     if (Math.abs((next.x - j.x) * c - (next.z - j.z) * s) > 1.4) continue;
-    if (!p.path.slice(-6).some((q) => side(q) * Math.sign(start) < 0.55))
+    if (
+      !p.path
+        .slice(j.wide ? -9 : -6)
+        .some((q) => side(q) * Math.sign(start) < 0.55)
+    )
       continue;
-    if (j.stage === "red" && j.elapsed < 2.2) return false;
+    if (j.stage === "red" && j.elapsed < (j.wide ? 1.25 : 2.2)) return false;
     j.request = true;
     return true;
   }

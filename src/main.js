@@ -1,3 +1,14 @@
+import {
+  modes,
+  colours,
+  planLine,
+  newLine,
+  routes,
+  connectRiders,
+  runLines,
+} from "./transit.js";
+import { transportView } from "./transportView.js";
+import { seats, study } from "./stories.js";
 import { roadside, roadLoads } from "./streets.js";
 import { gameAudio } from "./audio.js";
 import { forestIndex, plantedInWay } from "./forest.js";
@@ -210,6 +221,15 @@ const land = new THREE.Mesh(
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
+const transport = transportView(scene);
+let lines = [],
+  trackingLine = null,
+  viewLine = null;
+function resetLines() {
+  lines = routes(state);
+  transport.reset(state, lines);
+  connectRiders(state, lines, active);
+}
 scene.add(land, world, sun.target);
 const animateLakes = lakes(scene),
   pools = lampPools(scene),
@@ -441,6 +461,7 @@ function updateRoads() {
     state.objects,
     residents.length,
     Math.floor(state.clock),
+    state.day,
   );
   net.interval = Math.max(1.6, 4 - residents.length / 100);
 }
@@ -796,6 +817,7 @@ function draw() {
   for (const o of state.objects)
     world.add(batch(model(o, o === h ? exits : [])));
   sync();
+  resetLines();
 }
 function resize() {
   sun.castShadow = state.graphics !== "low";
@@ -1154,6 +1176,8 @@ function panel(html, actions = []) {
   p.append(row);
 }
 function close() {
+  trackingLine = viewLine = null;
+  transport.show();
   tracking = null;
   wishRing.visible = false;
   planLayer.clear();
@@ -1249,6 +1273,7 @@ function overview(tab = "Homes") {
   );
 }
 function doing(p) {
+  if (p.ride) return p.activity;
   const b = state.objects.find((o) => o.id === p.dest);
   if (p.movingIn) return "Moving in";
   if (p.path?.length && b)
@@ -1263,7 +1288,7 @@ function profile(p) {
     .filter((q) => q.id in p.relations)
     .map((q) => q.name + " " + p.relations[q.id]);
   panel(
-    `<b>${p.name}</b> · ${p.age} yr · Health ${p.health}% · ${p.trait} · ${p.interest || ""}<p>${doing(p)}<br>${p.why || ""}</p><p>Recent activities · ${
+    `<b>${p.name}</b> · ${p.age} yr · Health ${p.health}% · ${p.trait} · ${p.interest || ""}<p>${doing(p)}<br>${p.why || ""}</p><details><summary>Life story · ${study(p)}</summary>${p.spouseName ? "Married to " + p.spouseName + "<br>" : ""}${(p.story || []).map((e) => "Day " + e.day + " · " + e.text).join("<br>") || "Just moved in"}</details><p>Recent activities · ${
       p.history
         ?.slice(0, 3)
         .map((h) => h.action)
@@ -1288,6 +1313,7 @@ function profile(p) {
 function changed() {
   settle(state);
   for (const p of people(state)) {
+    if (p.ride) continue;
     const b = state.objects.find((o) => o.id === p.dest);
     if (
       !b ||
@@ -2329,6 +2355,196 @@ function milestones() {
     [["Close", close]],
   );
 }
+function startRoute(first) {
+  close();
+  build = {
+    lineTool: true,
+    type: "transit",
+    group: "Services",
+    ids: first ? [first.id] : [],
+  };
+  refresh();
+}
+function linePanel() {
+  const ids = build.ids;
+  const stops = ids
+    .map((id) => state.objects.find((o) => o.id === id))
+    .filter(Boolean);
+  const plan = ids.length >= 2 ? planLine(state, ids) : null;
+  transport.show(stops, plan);
+  panel(
+    "<b>" +
+      (stops.length ? modes[stops[0].type] : "New route") +
+      "</b> · " +
+      (plan?.error ||
+        (!plan
+          ? "Tap stops in order"
+          : stops.length +
+            " stops · " +
+            Math.round(plan.length) +
+            " m · " +
+            plan.capacity +
+            " seats")),
+    [
+      [
+        plan?.cost ? "Start " + cash(plan.cost) : "Start",
+        () => {
+          if (!newLine(state, ids)) return;
+          close();
+          sound.play("build");
+          changed();
+          transportDesk();
+        },
+        !plan?.cost || state.money < plan.cost,
+      ],
+      [
+        "Undo",
+        () => {
+          ids.pop();
+          refresh();
+        },
+        !ids.length,
+      ],
+      ["Cancel", transportDesk],
+    ],
+  );
+}
+function lineInfo(id) {
+  close();
+  const r = lines.find((r) => r.line.id === id);
+  if (!r) return transportDesk();
+  const l = r.line;
+  viewLine = id;
+  if (!r.error) {
+    transport.show(r.stops, r);
+    target.set(r.x, 0, r.z);
+  }
+  const waiting = () =>
+    residents.filter((p) => p.ride?.id === id && !p.ride.on && !p.path?.length)
+      .length;
+  const status = () =>
+    r.error ||
+    (r.aboard || 0) +
+      "/" +
+      r.capacity +
+      " aboard · " +
+      waiting() +
+      " waiting · " +
+      l.trips +
+      " rides · " +
+      cash(l.income);
+  panel(
+    "<b>" +
+      l.mode +
+      " " +
+      l.id +
+      "</b> · " +
+      l.ids.length +
+      " stops<p id='riders'>" +
+      status() +
+      "</p>",
+    [
+      ...(!r.error
+        ? [
+            [
+              "Follow",
+              () => {
+                trackingLine = id;
+              },
+            ],
+          ]
+        : []),
+      [
+        "Retire",
+        () =>
+          panel("Retire " + l.mode + " " + id + "?", [
+            [
+              "Retire route",
+              () => {
+                state.lines = state.lines.filter((q) => q !== l);
+                close();
+                changed();
+                transportDesk();
+              },
+            ],
+            ["Keep", () => lineInfo(id)],
+          ]),
+      ],
+      ["Back", transportDesk],
+      ["Close", close],
+    ],
+  );
+}
+function placeService(type) {
+  close();
+  build = { type, group: "Services", a: 0, points: [] };
+  bar();
+  refresh();
+}
+function transportDesk() {
+  close();
+  const types = ["busstop", "busstand", "metro", "rail"];
+  panel(
+    "<b>Public transport</b> · " +
+      (state.lines || []).reduce((n, l) => n + l.trips, 0) +
+      " rides",
+    [
+      ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
+      ["New route", () => startRoute()],
+      ...lines.map((r) => [
+        r.line.mode +
+          " " +
+          r.line.id +
+          (r.error ? " · Offline" : " · " + r.line.trips + " rides"),
+        () => lineInfo(r.line.id),
+      ]),
+      ["Done", close],
+    ],
+  );
+  const buttons = $("panel").querySelectorAll("button");
+  types.forEach((type, i) => {
+    const b = buttons[i],
+      mode = modes[type];
+    b.className = "transitcard";
+    b.setAttribute("aria-label", ITEMS[type].name);
+    b.innerHTML =
+      '<svg viewBox="0 0 72 48" width="66" height="42"><path d="M4 39 38 32 69 38 37 46Z" fill="#96b4b3"/><path d="M14 15h43v21H14z" fill="#24435e"/><path d="M18 18h13v14H18zm17 0h16v14H35z" fill="#8bbfd5"/><path fill="#' +
+      colours[mode].toString(16) +
+      '" d="M9 16 14 9h42l8 7v4H9Z"/><path stroke="#162c42" stroke-width="3" d="M11 16v23m49-23v23"/><text x="35" y="32" font-size="14" font-weight="bold" fill="white" text-anchor="middle">' +
+      ["B", "B+", "M", "R"][i] +
+      "</text></svg>" +
+      ITEMS[type].name +
+      "<small>" +
+      cash(ITEMS[type].cost) +
+      "</small>";
+  });
+}
+function educationDesk() {
+  close();
+  const schools = state.objects.filter((o) => seats(o));
+  panel(
+    "<b>Education</b> · " +
+      schools.reduce((n, o) => n + o.students, 0) +
+      " students · " +
+      residents.filter((p) => p.degree || p.diploma).length +
+      " graduates<small>8 school days · 12 university days</small>",
+    [
+      ...["school", "university"].map((type) => [
+        ITEMS[type].name +
+          " · " +
+          (state.peak < 45 ? "45 residents" : cash(ITEMS[type].cost)),
+        () => placeService(type),
+        state.peak < 45,
+      ]),
+      ...schools.map((o) => [
+        label(o) + " · " + o.students + "/" + seats(o),
+        () => focus(o),
+      ]),
+      ["Done", close],
+    ],
+  );
+}
+
 function signalPanel() {
   const q = build.at;
   const road = q?.road;
@@ -2368,6 +2584,7 @@ function signalPanel() {
   ]);
 }
 function refresh() {
+  if (build?.lineTool) return linePanel();
   if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
     if (build.deal) return dealPanel();
@@ -2394,9 +2611,12 @@ function refresh() {
         build,
         build.type === "landfill" ? 18 : resourceFor(build).range,
       );
+    if (build.type === "university") highlight(build, 50);
     if (build.type === "school" || build.type === "clinic")
       highlight(build, build.type === "clinic" ? 22 : 24);
-    const ok = fits(build),
+    const ok =
+        fits(build) &&
+        (!build.type.startsWith("bus") || roadside(state.objects, build, 4.5)),
       cost = move ? 0 : price(build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const access =
@@ -2490,6 +2710,28 @@ function refresh() {
     }
   };
   if (o.units) return homePanel(o);
+  if (modes[o.type]) {
+    const serving = lines.filter((r) => r.line.ids.includes(o.id));
+    html += " · " + serving.length + " routes";
+    actions.push(
+      ["Start route", () => startRoute(o)],
+      ...serving.map((r) => [
+        r.line.mode + " " + r.line.id,
+        () => lineInfo(r.line.id),
+      ]),
+    );
+  }
+  if (o.type === "school" || o.type === "university") {
+    html +=
+      " · " +
+      (o.students || 0) +
+      "/" +
+      seats(o) +
+      " enrolled · " +
+      (o.graduates || 0) +
+      " graduated";
+    actions.push(["Education", educationDesk]);
+  }
   if (!o.fixed) {
     if (o.type === "road") {
       html +=
@@ -2497,6 +2739,25 @@ function refresh() {
         (o.load || 0) +
         "% capacity" +
         (o.load > 100 ? " · Traffic noise" : "");
+      if (!o.wide) {
+        const wider = { ...o, wide: true, original: o };
+        const fee = Math.ceil(o.len * 130);
+        const clear = fits(wider);
+        actions.push([
+          "4 lanes · " + cash(fee) + (clear ? treeNotice([wider]) : ""),
+          pay(fee, () => {
+            removeTrees([wider]);
+            Object.assign(o, {
+              wide: true,
+              surface: "asphalt",
+              level: Math.max(2, o.level),
+              cond: 100,
+            });
+          }),
+          !clear || state.money < fee,
+        ]);
+        if (!clear) html += "<small>Clear both verges to widen</small>";
+      } else html += " · 4 lanes";
       if (Number.isFinite(o.signal))
         actions.push([
           "Remove lights",
@@ -2699,7 +2960,9 @@ function bar() {
       if (name === "Services")
         for (const rule of protections.slice(1))
           if (state.peak >= rule.threshold) extra.push([rule.type]);
-      const catalog = [...items, ...extra];
+      const catalog = [...items, ...extra].filter(
+        ([type]) => type !== "school",
+      );
       const options = catalog.map(([type, props]) => {
         const spec = { type, ...props };
         return [
@@ -2727,6 +2990,10 @@ function bar() {
       });
       if (name === "Services") {
         options.unshift(["Utilities", utilityDesk]);
+        options.push(
+          ["Transport", transportDesk],
+          ["Education", educationDesk],
+        );
         options.push([
           "Traffic lights · ₹750",
           () => {
@@ -2741,7 +3008,7 @@ function bar() {
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
         buttons[0].className = "utility";
-        const tool = buttons[catalog.length + 1];
+        const tool = buttons[catalog.length + 3];
         tool.title = tool.textContent;
         tool.setAttribute("aria-label", tool.title);
         tool.className = "tile";
@@ -2867,6 +3134,36 @@ function tap(x, y) {
     }
   }
   const hits = ray.intersectObjects(world.children, true);
+  if (build?.lineTool) {
+    const here = pickTerrain();
+    let stop;
+    for (const hit of hits) {
+      let root = hit.object;
+      while (root.parent !== world) root = root.parent;
+      const o = state.objects[world.children.indexOf(root)];
+      if (modes[o?.type]) {
+        stop = o;
+        break;
+      }
+    }
+    if (!stop && here)
+      stop = state.objects
+        .filter(
+          (o) => modes[o.type] && Math.hypot(o.x - here.x, o.z - here.z) < 3,
+        )
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - here.x, a.z - here.z) -
+            Math.hypot(b.x - here.x, b.z - here.z),
+        )[0];
+    if (!stop) return note("Tap a bus stop or station");
+    if (build.ids.includes(stop.id)) return note("Already on this route");
+    const first = state.objects.find((o) => o.id === build.ids[0]);
+    if (first && modes[first.type] !== modes[stop.type])
+      return note("Choose another " + modes[first.type] + " stop");
+    build.ids.push(stop.id);
+    return refresh();
+  }
   if (!build && hits.length) {
     let m = hits[0].object;
     while (m.parent !== world) m = m.parent;
@@ -2879,6 +3176,29 @@ function tap(x, y) {
   if (!build || !p) return close();
   if (build.signalTool) {
     build.at = roadside(state.objects, p);
+    return refresh();
+  }
+  if (build.type.startsWith("bus")) {
+    const near = roadside(state.objects, p);
+    if (!near) {
+      delete build.x;
+      mark.visible = false;
+      refresh();
+      return note("Tap beside a local road");
+    }
+    const r = near.road,
+      side =
+        (near.lamp.x - near.x) * Math.sin(r.a) +
+          (near.lamp.z - near.z) * Math.cos(r.a) >
+        0
+          ? 1
+          : -1;
+    const offset = side * (box2(r).d / 2 + ITEMS[build.type].d / 2 + 0.08);
+    Object.assign(build, {
+      x: near.x + offset * Math.sin(r.a),
+      z: near.z + offset * Math.cos(r.a),
+      a: r.a + (side === 1 ? Math.PI : 0),
+    });
     return refresh();
   }
   if (build.type === "lamp") {
@@ -3210,6 +3530,7 @@ function daily() {
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
   sync();
+  resetLines();
   save(state);
 }
 function hour() {
@@ -3219,6 +3540,7 @@ function hour() {
   applications(state);
   routines(state);
   active = activePeople(state);
+  connectRiders(state, lines, active);
   hud();
   if (
     sel &&
@@ -3351,7 +3673,46 @@ renderer.setAnimationLoop((now) => {
     )
       refresh();
   }
-  through(state, dt * speed);
+  const buses = lines.filter((r) => !r.error && r.mode === "Bus");
+  through.net().buses = buses;
+  through(state, dt * speed, buses);
+  if (lines.length) {
+    const finished = runLines(state, lines, active, through.net(), dt * speed, [
+      ...through.cars().filter((c) => c.route),
+      ...Object.values(state.vehicles).filter((c) =>
+        ["Arriving", "Leaving"].includes(c.status),
+      ),
+      ...(state.trips || []),
+      ...buses,
+    ]);
+    if (finished) {
+      resolveVisits(state);
+      hud();
+    }
+    transport.frame(lines, viewLine);
+    if (viewLine) {
+      const current = lines.find((r) => r.line.id === viewLine),
+        out = $("riders");
+      if (out && current && !current.error) {
+        const l = current.line;
+        const summary =
+          (current.aboard || 0) +
+          "/" +
+          current.capacity +
+          " aboard · " +
+          active.filter(
+            (p) => p.ride?.id === viewLine && !p.ride.on && !p.path?.length,
+          ).length +
+          " waiting · " +
+          l.trips +
+          " rides · " +
+          cash(l.income);
+        if (out.textContent !== summary) out.textContent = summary;
+      }
+    }
+    const tracked = lines.find((r) => r.line.id === trackingLine && !r.error);
+    if (tracked) target.set(tracked.x, 0, tracked.z);
+  }
   van.visible = !!state.shuttle?.path;
   if (van.visible) {
     const { time, path, length } = state.shuttle;
@@ -3417,7 +3778,7 @@ renderer.setAnimationLoop((now) => {
     const property = properties.get(p.dest),
       b = property?.o;
     const seated = p.seat;
-    m.visible = !["Home", "Sheltering"].includes(p.activity);
+    m.visible = !p.ride?.on && !["Home", "Sheltering"].includes(p.activity);
     m.position.set(x, height(x, z) + 0.15, z);
     if (!p.path?.length && b && !b.len && contains(b, m.position))
       m.position.y = property.base + (seated ? 0.12 : 0.1);
@@ -3492,7 +3853,7 @@ renderer.setAnimationLoop((now) => {
   sound.update(
     now,
     state,
-    through.cars(),
+    buses.length ? through.cars().concat(buses) : through.cars(),
     target,
     cam.zoom,
     yaw,

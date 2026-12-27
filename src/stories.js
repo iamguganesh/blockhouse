@@ -1,0 +1,176 @@
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export function remember(p, day, text) {
+  const log = (p.story ??= []);
+  if (log[0]?.text === text) return;
+  log.unshift({ day, text });
+  if (log.length > 12) log.pop();
+}
+export function seats(o) {
+  return o.cond === 0
+    ? 0
+    : (o.type === "school" ? 24 : o.type === "university" ? 36 : 0) *
+        (o.level || 1);
+}
+export function enroll(s) {
+  const campuses = s.objects.filter(
+    (o) => o.type === "school" || o.type === "university",
+  );
+  for (const o of campuses) o.students = 0;
+  for (const home of s.objects)
+    for (const u of home.units || [])
+      for (const p of u.family || []) {
+        const type =
+          p.age >= 6 && p.age < 18 && !p.diploma
+            ? "school"
+            : p.age >= 18 &&
+                p.age < 32 &&
+                !p.degree &&
+                (p.diploma || p.age >= 20)
+              ? "university"
+              : null;
+        const site =
+          type &&
+          campuses
+            .filter(
+              (o) =>
+                o.type === type &&
+                seats(o) > o.students &&
+                distance(o, home) <= (type === "school" ? 24 : 50),
+            )
+            .sort((a, b) => distance(a, home) - distance(b, home))[0];
+        if (site) {
+          site.students++;
+          if (p.campus !== site.id)
+            remember(
+              p,
+              s.day,
+              type === "school" ? "Started school" : "Enrolled at university",
+            );
+          p.campus = site.id;
+        } else delete p.campus;
+      }
+}
+export function attend(s, p, b) {
+  if (p.campus !== b.id || p.classDay === s.day || !seats(b)) return;
+  p.classDay = s.day;
+  const uni = b.type === "university",
+    key = uni ? "lectures" : "classes";
+  p[key] = (p[key] || 0) + 1;
+  if (p[key] >= (uni ? 12 : 8)) {
+    p[uni ? "degree" : "diploma"] = true;
+    delete p.campus;
+    b.students = Math.max(0, (b.students || 0) - 1);
+    b.graduates = (b.graduates || 0) + 1;
+    remember(
+      p,
+      s.day,
+      uni ? "Earned a university degree" : "Graduated from school",
+    );
+    p.mood = Math.min(20, p.mood + 4);
+  }
+}
+export function lifeDay(s, random = Math.random) {
+  const residents = new Map();
+  for (const o of s.objects)
+    for (const u of o.units || [])
+      if (u.occupied)
+        for (const p of u.family || []) residents.set(p.id, { p, u });
+  for (const { p, u } of residents.values()) {
+    if (!p.story) remember(p, s.day, "Settled into the neighbourhood");
+    if (p.spouse && !residents.has(p.spouse)) {
+      remember(p, s.day, "Said goodbye to " + p.spouseName);
+      delete p.spouse;
+      delete p.spouseName;
+    }
+    if (p.job !== p.lastJob) {
+      remember(p, s.day, p.job ? "Started a new job" : "Left a job");
+      p.lastJob = p.job;
+    }
+    if ((s.day - 1) % 30 === 0) remember(p, s.day, "Turned " + p.age);
+    for (const [id, score] of Object.entries(p.relations || {})) {
+      const other = residents.get(+id);
+      if (!other || other.u === u || score < 5) continue;
+      const q = other.p;
+      if (!(p.friends ??= []).includes(q.id)) {
+        p.friends.push(q.id);
+        remember(p, s.day, "Became friends with " + q.name);
+        continue;
+      }
+      if (
+        p.id >= q.id ||
+        p.spouse ||
+        q.spouse ||
+        p.age < 21 ||
+        q.age < 21 ||
+        Math.abs(p.age - q.age) > 15 ||
+        score < 12 ||
+        (q.relations?.[p.id] || 0) < 10 ||
+        random() > 0.08
+      )
+        continue;
+      if (
+        p.parents?.includes(q.id) ||
+        q.parents?.includes(p.id) ||
+        p.parents?.some((id) => q.parents?.includes(id))
+      )
+        continue;
+      for (const [a, b] of [
+        [p, q],
+        [q, p],
+      ]) {
+        a.spouse = b.id;
+        a.spouseName = b.name;
+        a.wedding = s.day;
+        remember(a, s.day, "Married " + b.name);
+      }
+    }
+    const spouse = residents.get(p.spouse)?.p;
+    if (
+      !spouse ||
+      p.id > spouse.id ||
+      s.day - p.wedding < 12 ||
+      p.age > 48 ||
+      spouse.age > 48 ||
+      u.family.length >= 4 ||
+      s.day - (p.lastBirth || -90) < 45 ||
+      random() > 0.018
+    )
+      continue;
+    const id = ++s.serial * 2;
+    const name =
+      ["Isha", "Jay", "Ari", "Mira", "Rohan", "Diya"][s.serial % 6] +
+      " " +
+      p.name.split(" ").at(-1);
+    const child = {
+      id,
+      name,
+      age: 0,
+      trait: ["Active", "Quiet", "Social"][s.serial % 3],
+      parents: [p.id, spouse.id],
+      x: p.x,
+      z: p.z,
+      relations: {},
+      mood: 0,
+      health: 100,
+      activity: "Home",
+    };
+    remember(child, s.day, "Born to " + p.name + " and " + spouse.name);
+    u.family.push(child);
+    for (const a of [p, spouse]) {
+      remember(a, s.day, "Welcomed " + name);
+      a.lastBirth = s.day;
+    }
+  }
+}
+export const study = (p) =>
+  p.degree
+    ? "University graduate"
+    : p.campus && p.age >= 18
+      ? "University · " + (p.lectures || 0) + "/12"
+      : p.diploma
+        ? "School graduate"
+        : p.age < 6
+          ? "Early childhood"
+          : p.age < 18
+            ? "School · " + (p.classes || 0) + "/8"
+            : "Adult";

@@ -99,7 +99,10 @@ export function network(objects, stops, includeEnds = false) {
       }
       let nearest,
         limit = 12;
-      const door = facility(building).entrance;
+      const door = building.type?.startsWith("bus")
+        ? building
+        : facility(building).entrance;
+      if (building.type?.startsWith("bus")) limit = 4.5;
       for (const r of roads) {
         if (r.highway || r.bridge || r.ring) continue;
         const point = project(r, door),
@@ -150,7 +153,9 @@ export function lane(points, offset) {
       (p.x - a.x) / (dist(a, p) || 1) + (b.x - p.x) / (dist(p, b) || 1);
     const dz =
       (p.z - a.z) / (dist(a, p) || 1) + (b.z - p.z) / (dist(p, b) || 1);
-    const k = offset / (Math.hypot(dx, dz) || 1);
+    const k =
+      (typeof offset === "function" ? offset(p, a, b) : offset) /
+      (Math.hypot(dx, dz) || 1);
     return { x: p.x - dz * k, z: p.z + dx * k };
   });
 }
@@ -365,6 +370,8 @@ export function serviceMap(objects) {
           o.highway ||
           o.units ||
           [
+            "busstop",
+            "busstand",
             "recycling",
             "landfill",
             "clinic",
@@ -404,7 +411,29 @@ export function serviceMap(objects) {
       if (!line.length || dist(n, line[0]) > 0.03)
         line.unshift({ x: n.x, z: n.z });
     if (line.length === 1) return [{ ...line[0], angle: 0 }];
-    return curved(lane(line, 0.53));
+    // Through cars use the inner lanes. Buses and service vehicles keep to
+    // the curb and merge back before an intersection or narrow segment.
+    const wide = objects.filter((o) => o.wide && o.type === "road");
+    if (!wide.length) return curved(lane(line, 0.53));
+    const samples = [line[0]];
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1],
+        b = line[k],
+        n = Math.ceil(dist(a, b) / 2);
+      for (let i = 1; i <= n; i++) samples.push(mix(a, b, i / n));
+    }
+    return curved(
+      lane(samples, (p, a, b) => {
+        const onAvenue = wide.some(
+          (r) =>
+            contains(r, p) &&
+            Math.abs(
+              (b.x - a.x) * Math.sin(r.a) + (b.z - a.z) * Math.cos(r.a),
+            ) < 0.01,
+        );
+        return onAvenue ? 1.61 : 0.53;
+      }),
+    );
   };
 }
 

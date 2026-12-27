@@ -76,7 +76,7 @@ export function highwayTraffic(scene) {
   function rebuild(objects) {
     const id = objects
       .filter((o) => ["road", "bridge", "circle"].includes(o.type))
-      .map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond === 0, o.signal])
+      .map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond === 0, o.signal, o.wide])
       .join("|");
     if (id === key && net && net.h === objects.find((o) => o.highway))
       return net;
@@ -172,7 +172,7 @@ export function highwayTraffic(scene) {
           const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
           block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
         }
-      for (const { a, main } of j.arms) {
+      for (const { a, main, wide } of j.arms) {
         const setback = 2.38;
         const part = (along, side, y, w, h, d, color, lit) =>
           block(
@@ -186,7 +186,7 @@ export function highwayTraffic(scene) {
             color,
             lit,
           );
-        const curb = -1.39;
+        const curb = wide ? -2.47 : -1.39;
         part(setback, curb, 1.23, 0.105, 2.2, 0.105, 0x29323a);
         part(setback, curb, 2.22, 0.36, 1.05, 0.39, 0x15212c);
         Object.keys(colors).forEach((name, i) => {
@@ -202,8 +202,16 @@ export function highwayTraffic(scene) {
           );
           bulb.userData = { name, main, j };
         });
-        part(setback, -0.56, 0.215, 0.13, 0.025, 0.98, 0xfff6d8);
-        for (let k = -3; k <= 3; k++)
+        part(
+          setback,
+          wide ? -1.09 : -0.56,
+          0.215,
+          0.13,
+          0.025,
+          wide ? 2.09 : 0.98,
+          0xfff6d8,
+        );
+        for (let k = wide ? -7 : -3; k <= (wide ? 7 : 3); k++)
           part(
             j.ped ? 0.31 : setback - 0.57,
             k * 0.28,
@@ -242,7 +250,7 @@ export function highwayTraffic(scene) {
     }
     return net;
   }
-  const update = (state, dt) => {
+  const update = (state, dt, buses = []) => {
     const r = net.h;
     shadows.visible = !!r;
     for (const m of parts) m.visible = !!r;
@@ -252,6 +260,7 @@ export function highwayTraffic(scene) {
         ["Arriving", "Leaving"].includes(c.status),
       ),
       ...(state.trips || []),
+      ...buses,
     ];
     step(net, cars, dt, others);
     for (const { main, name, mesh, j } of lamps)

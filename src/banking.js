@@ -23,7 +23,13 @@ export function payday(s) {
       const a = u.account;
       if (!a) continue;
       const wages = u.family.reduce(
-        (sum, p) => sum + (p.age < 18 ? 0 : p.job ? 118 : 76),
+        (sum, p) =>
+          sum +
+          (p.age < 18
+            ? 0
+            : p.job
+              ? 118 + (p.degree ? 45 : p.diploma ? 15 : 0)
+              : 76),
         0,
       );
       const net = wages - 16 * u.family.length - Math.round(u.rent / 30);

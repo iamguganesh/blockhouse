@@ -10,9 +10,59 @@ const box = new THREE.BoxGeometry(1, 1, 1),
   cone = new THREE.ConeGeometry(0.5, 1, 12);
 const lights = [];
 const cache = {};
+// Small shared mipmapped materials for facades, vehicle glass and pavement.
+function surfaceMap(sample, n = 64) {
+  const pixels = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const x = i % n,
+      y = Math.floor(i / n),
+      t = Math.round(sample(x, y, i));
+    pixels.set([t, t, t, 255], 4 * i);
+  }
+  const tex = new THREE.DataTexture(pixels, n, n);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+const glassMap = surfaceMap((x, y) => {
+  if (
+    x < 3 ||
+    x > 60 ||
+    y < 3 ||
+    y > 60 ||
+    Math.abs(x - 31) < 1.6 ||
+    Math.abs(y - 47) < 1.3
+  )
+    return 68;
+  return Math.min(
+    255,
+    126 + y * 1.65 + ((x + y * 0.65) % 46 < 7 ? 49 : 0) + (x < 10 ? 25 : 0),
+  );
+});
+const masonry = surfaceMap((x, y, i) =>
+  y % 8 === 0 || (x + 8 * (Math.floor(y / 8) % 2)) % 16 === 0
+    ? 197
+    : 235 + Math.sin(i * 43) * 9,
+);
+const aggregate = surfaceMap(
+  (x, y, i) =>
+    214 + 22 * Math.sin(i * 41 + x * y) + 11 * Math.sin(x * 31 - y * 9),
+  128,
+);
 const mat = (c, glow) =>
   (cache[c + (glow ? "g" : "")] ??= new THREE.MeshStandardMaterial({
     color: c,
+    map:
+      c === GLASS
+        ? glassMap
+        : [0xa65943, 0xcc7956, 0xd98f73, 0xd59c80, 0xe7c49f].includes(c)
+          ? masonry
+          : [0x414c59, 0x4d535b, 0x5b616a, 0x404a54, 0x474e55].includes(c)
+            ? aggregate
+            : null,
+    emissiveMap: c === GLASS && glow ? glassMap : null,
     roughness: glow ? 0.2 : 0.8,
     emissive: glow ? 0xffb347 : 0,
     emissiveIntensity: 0,
@@ -191,6 +241,9 @@ export function serviceVehicle(kind) {
 }
 export function car(g, x, z, c, r) {
   const s = sub(g, x, 0, z, r);
+  add(s, 0x355568, 0, 0.81, 0.4, 0.88, 0.36, 0.055).rotation.x = -0.36;
+  add(s, 0x355568, 0, 0.81, -0.71, 0.85, 0.34, 0.055).rotation.x = 0.41;
+  add(s, 0x223040, 0, 0.455, 1.01, 0.53, 0.12, 0.05);
   add(s, 0x223040, 0, 0.28, 0, 1.04, 0.15, 2.05);
   add(s, 0xacc1bc, 0, 0.34, 1.02, 0.93, 0.09, 0.08);
   add(s, DARK, 0, 0.47, 1.02, 0.36, 0.14, 0.05);
@@ -556,6 +609,23 @@ export function model(o, exits = []) {
       }
       return g;
     }
+    if (o.wide) {
+      ribbon(g, o, 4.4, 0x414c59, 0, 0.12);
+      for (const side of [-1, 1]) {
+        ribbon(g, o, 0.56, 0xbcc3c5, side * 2.48, 0.17);
+        ribbon(g, o, 0.082, 0xf2f1dc, side * 2.13, 0.15);
+        ribbon(g, o, 0.052, 0xffbd4d, side * 0.07, 0.15);
+        for (let x = -o.len / 2 + 0.7; x < o.len / 2 - 0.4; x += 1.7) {
+          const off = side * 1.1;
+          const y = height(
+            o.x + x * Math.cos(o.a) + off * Math.sin(o.a),
+            o.z - x * Math.sin(o.a) + off * Math.cos(o.a),
+          );
+          add(g, TRIM, x, y + 0.164, off, 0.83, 0.018, 0.065);
+        }
+      }
+      return g;
+    }
     const road = surfaces[o.surface || "asphalt"];
     ribbon(g, o, 2.2, road.color, 0, 0.1);
     if (o.level >= 2)
@@ -819,6 +889,112 @@ export function model(o, exits = []) {
     }
     return g;
   }
+  if (["busstop", "busstand", "metro", "rail"].includes(t)) {
+    const bus = t.startsWith("bus"),
+      rail = t === "rail",
+      color = bus ? 0xffb324 : rail ? 0x548dff : 0x21d3ba;
+    add(b, 0x89989d, 0, -0.12, 0, w, 0.55, d);
+    const y = rail ? 4.48 - b.position.y : 0;
+    if (rail) {
+      for (const x of [-1.8, 1.8])
+        add(b, 0x839098, x, y * 0.5, 0, 0.54, y, 0.8);
+      add(b, 0xaab6bd, 0, y, 0, w, 0.26, d);
+      add(b, GLASS, 0, y * 0.5, 1, y * 0.26, y, 0.69, box, true);
+    }
+    if (!bus) {
+      for (const side of [-1, 1])
+        add(b, TRIM, side * (w / 2 - 0.16), y + 1.01, d * 0.32, 0.1, 1.97, 0.1);
+      for (let i = -2; i <= 2; i++)
+        add(b, DARK, i * w * 0.17, y + 2.14, 0, 0.055, 0.115, d - 0.05);
+    }
+    if (!bus && !rail) {
+      add(b, DARK, 0, 0.2, 0, 1.62, 0.15, 2);
+      for (let i = 0; i < 6; i++)
+        add(b, 0xa4b3bb, 0, 0.28 + i * 0.078, 0.87 - i * 0.24, 1.48, 0.08, 0.2);
+      for (const side of [-1, 1])
+        add(b, GLASS, side * 0.92, 0.57, 0, 0.12, 0.8, 1.9);
+    }
+    for (const side of [-1, 1]) {
+      add(b, DARK, side * (w / 2 - 0.16), y + 0.99, -d * 0.32, 0.11, 1.9, 0.11);
+      if (!rail)
+        add(
+          b,
+          0x4f7d87,
+          side * (w / 2 - 0.14),
+          0.85,
+          -0.08,
+          0.09,
+          1.14,
+          d * 0.49,
+        );
+    }
+    add(b, DARK, 0, y + 1.91, 0, w + 0.06, 0.16, d);
+    add(b, color, 0, y + 2.04, 0, w + 0.16, 0.12, d + 0.1);
+    add(b, TRIM, 0, y + 1.79, d * 0.39, w * 0.68, 0.055, 0.08, box, true);
+    add(b, color, w * 0.38, y + 1.41, d * 0.34, 0.45, 0.52, 0.1);
+    add(b, DARK, w * 0.38, y + 1.44, d * 0.34 + 0.065, 0.28, 0.15, 0.04);
+    if (bus) {
+      for (let i = -1; i <= 1; i++)
+        add(b, 0x325467, i * w * 0.25, 2.13, 0, w * 0.22, 0.045, d * 0.72);
+      add(b, 0x305364, 0, 0.99, -d * 0.37, w - 0.3, 1.44, 0.07);
+      add(b, WOOD, 0, 0.52, -0.06, w - 0.55, 0.14, 0.38);
+      for (const x of [-0.32, 0.32])
+        add(b, DARK, x, 0.3, -0.06, 0.09, 0.43, 0.24);
+      if (t === "busstand") {
+        add(b, DARK, -1.25, 1.28, -0.56, 1.05, 0.61, 0.11);
+        for (let i = 0; i < 3; i++)
+          add(
+            b,
+            0xffce54,
+            -1.25,
+            1.12 + i * 0.15,
+            -0.49,
+            0.78,
+            0.047,
+            0.03,
+            box,
+            true,
+          );
+      }
+    }
+    return g;
+  }
+  if (t === "university") {
+    add(b, 0xaaa698, 0, -0.4, 0, w, 1, d);
+    add(b, 0xa65943, 0, 2, -0.6, 7.7, 4, 4.35);
+    for (const x of [-3.2, -2.36, -1.52, 0, 1.52, 2.36, 3.2])
+      for (const y of [1, 2.4, 3.46]) {
+        add(b, TRIM, x, y, 1.59, 0.73, 0.89, 0.16);
+        add(b, GLASS, x, y, 1.7, 0.55, 0.72, 0.1, box, true);
+      }
+    for (let i = 0; i < 4; i++)
+      add(
+        b,
+        TRIM,
+        0,
+        0.16 + i * 0.12,
+        2.35 - i * 0.11,
+        3.6 - i * 0.16,
+        0.16,
+        1.28 - i * 0.16,
+      );
+    for (const x of [-1.35, -0.6, 0.6, 1.35])
+      add(b, TRIM, x, 1.67, 2.36, 0.32, 2.2, 0.32, pole);
+    add(b, TRIM, 0, 2.89, 2.24, 3.5, 0.33, 1.39);
+    for (const x of [-2.7, 2.7]) {
+      add(b, 0x9d624a, x, 0.32, 2.44, 1.75, 0.5, 0.71);
+      for (const dx of [-0.55, 0, 0.55])
+        add(b, 0x4e965e, x + dx, 0.76, 2.44, 0.81, 0.88, 0.75, ball);
+    }
+    add(b, 0x294659, 0, 4.16, -0.6, 7.95, 0.32, 4.6);
+    add(b, 0xa65943, 0, 4.72, -0.22, 1.63, 1.25, 1.6);
+    add(b, TRIM, 0, 4.81, 0.63, 0.88, 0.88, 0.11, ball);
+    add(b, DARK, 0, 4.94, 0.7, 0.06, 0.32, 0.04);
+    add(b, DARK, 0.13, 4.81, 0.7, 0.3, 0.06, 0.04);
+    add(b, 0x287876, 0, 5.38, -0.22, 1.8, 1.5, 1.8, ball);
+    add(b, 0xffcd60, 0, 6.18, -0.22, 0.12, 0.56, 0.12, pole);
+    return g;
+  }
   if (t === "school" || t === "clinic") {
     const school = t === "school";
     add(b, 0x737c86, 0, -0.5, 0, w, 1, d);
@@ -850,6 +1026,21 @@ export function model(o, exits = []) {
       }
     add(b, DARK, 0, 0.85, d / 2 - 0.61, 1, 1.7, 0.15);
     if (school) {
+      for (const side of [-1, 1]) {
+        add(b, TRIM, side * 2.57, 1.6, 1.77, 0.23, 3.28, 0.33);
+        add(
+          b,
+          0x364d5f,
+          side * 1.35,
+          3.56,
+          -0.07,
+          1.57,
+          0.15,
+          1.38,
+        ).rotation.x = 0.14;
+      }
+      add(b, 0xecac4e, 0, 1.83, 1.97, 1.68, 0.14, 0.97);
+      add(b, 0x959c9b, 0, 0.14, 2.16, 1.66, 0.28, 0.6);
       add(b, TRIM, 0, 3.78, 0, 1.04, 1.04, 0.33);
       add(b, DARK, 0, 3.96, 0.18, 0.07, 0.4, 0.05);
       add(b, DARK, 0.15, 3.78, 0.18, 0.33, 0.07, 0.05);
@@ -903,6 +1094,15 @@ export function model(o, exits = []) {
     const house = sub(b, 0, 0, 0);
     house.scale.set(w / 5, 1, d / 5);
     flat(house, o);
+    if (!o.roomsPerFloor) {
+      for (let i = 0; i < 3; i++)
+        add(house, 0xd5ccba, -0.89, 0.27, 1.89 + 0.21 * i, 0.81, 0.06, 0.17);
+      for (const x of [-2.04, 2.04])
+        for (const z of [-1.48, -0.7, 0.08, 0.86])
+          add(house, 0x4a8357, x, 0.37, z, 0.54, 0.58, 0.86, ball);
+      add(house, DARK, 0.12, 0.56, 2.24, 0.067, 0.91, 0.067);
+      add(house, 0xc74a39, 0.12, 1.01, 2.24, 0.32, 0.23, 0.31);
+    }
     if (o.lotW > 5 && !o.roomsPerFloor) {
       add(house, 0x2c5858, 0.8, 1.48, 2.15, 2.55, 0.14, 0.68);
       for (const x of [-0.32, 1.92])
@@ -1348,4 +1548,80 @@ export function gesture(m, p, partner, time, moving) {
   if (!moving && partner && p.activity.startsWith("Welcoming")) {
     b.rotation.z = 2.1 + 0.4 * beat;
   }
+}
+
+export function transitVehicle(mode, color) {
+  const g = new THREE.Group(),
+    bus = mode === "Bus",
+    length = bus ? 3.45 : 4.15;
+  add(g, DARK, 0, 0.21, 0, 0.98, 0.26, length);
+  add(g, color, 0, 0.66, 0, 1.05, 0.91, length);
+  add(g, 0x20394c, 0, 0.84, 0, 1.08, 0.49, length + 0.02);
+  add(g, TRIM, 0, 1.16, 0, 1.09, 0.19, length);
+  add(g, 0x9aaeb4, 0, 1.29, -0.3, 0.8, 0.15, 1.14);
+  for (const side of [-1, 1]) {
+    for (let i = -2; i <= 2; i++)
+      add(
+        g,
+        0x527787,
+        0.54 * side,
+        0.85,
+        i * 0.18 * length,
+        0.034,
+        0.37,
+        length * 0.15,
+      );
+    for (const z of [-0.32, 0.32]) {
+      const wheel = add(
+        g,
+        0x192633,
+        side * 0.49,
+        0.21,
+        z * length,
+        0.41,
+        0.12,
+        0.41,
+        pole,
+      );
+      wheel.rotation.z = Math.PI / 2;
+      add(g, TRIM, side * 0.556, 0.21, z * length, 0.17, 0.17, 0.17, ball);
+    }
+    add(g, TRIM, side * 0.32, 0.452, length / 2, 0.19, 0.11, 0.08, box, true);
+    add(g, 0xde4838, side * 0.32, 0.46, -length / 2, 0.18, 0.15, 0.06);
+  }
+  add(g, 0xffcf56, 0, 1.01, length / 2 + 0.03, 0.67, 0.07, 0.04, box, true);
+  add(g, DARK, 0.55, 0.65, 0.29 * length, 0.045, 0.87, 0.39);
+  return batch(g);
+}
+export function viaduct(a, b, objects) {
+  const root = new THREE.Group(),
+    length = Math.hypot(a.x - b.x, a.z - b.z);
+  root.position.set(a.x, 4.44, a.z);
+  root.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+  add(root, 0x647685, 0, 0, length / 2, 1.8, 0.29, length);
+  for (const side of [-1, 1]) {
+    add(root, 0xe4e4d8, side * 0.38, 0.19, length / 2, 0.085, 0.095, length);
+    add(root, 0xb8c9d5, side * 0.87, 0.14, length / 2, 0.11, 0.32, length);
+  }
+  for (let z = 0.25; z < length; z += 0.63)
+    add(root, 0x504a48, 0, 0.156, z, 1.19, 0.07, 0.18);
+  for (let z = 4; z < length - 2; z += 6) {
+    const x = a.x + ((b.x - a.x) * z) / length,
+      w = a.z + ((b.z - a.z) * z) / length;
+    if (
+      objects.some(
+        (o) =>
+          o.len &&
+          Math.abs((x - o.x) * Math.sin(o.a) + (w - o.z) * Math.cos(o.a)) <
+            box2(o).d / 2 + 0.35 &&
+          Math.abs((x - o.x) * Math.cos(o.a) - (w - o.z) * Math.sin(o.a)) <
+            o.len / 2 + 0.5,
+      )
+    )
+      continue;
+    const h = 4.6 - height(x, w);
+    add(root, 0xa2acac, 0, -h / 2, z, 0.64, h, 0.72);
+    add(root, 0x83929a, 0, -0.39, z, 1.56, 0.46, 0.9);
+  }
+  return batch(root);
 }

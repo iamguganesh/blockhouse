@@ -1,3 +1,4 @@
+import { lifeDay } from "./stories.js";
 import { initLand } from "./land.js";
 import { payday } from "./banking.js";
 import { utilities, neighbourhoodDay } from "./utilities.js";
@@ -428,6 +429,7 @@ export function tick(s, random = Math.random) {
     }
   }
   neighbourhoodDay(s, random);
+  if (s.community) lifeDay(s, random);
   s.notice = civicDay(s, random) || s.notice;
   settle(s);
   if ((s.day - 1) % 30) return s.notice;

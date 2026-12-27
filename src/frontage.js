@@ -14,7 +14,7 @@ export function frontage(objects, fits) {
       for (let col = 0; col < count; col++)
         for (let row = 0; row < 4; row++) {
           const u = (col - (count - 1) / 2) * cell,
-            v = 2.8 + row * cell;
+            v = (road.wide ? 3.9 : 2.8) + row * cell;
           const x = road.x + c * u - s * v,
             z = road.z - s * u - c * v;
           if (!fits({ type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 })) break;
@@ -72,7 +72,7 @@ export function lots(cells, apartment = false) {
       return d;
     };
     const keys = [...columns.keys()].sort((a, b) => a - b);
-    for (let i = keys[0]; i <= keys.at(-1);) {
+    for (let i = keys[0]; i <= keys.at(-1); ) {
       let run = 0;
       while (depth(i + run) >= min) run++;
       if (run < min) {

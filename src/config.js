@@ -7,6 +7,11 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  busstop: I("Bus stop", 2, 1, 350, 8),
+  busstand: I("Bus stand", 4, 2, 1600, 42),
+  metro: I("Subway station", 3, 2.4, 4500, 100),
+  rail: I("Railway station", 5, 3, 5400, 120),
+  university: I("University", 8, 6, 9500, 215),
   bank: I("Community bank", 5, 4, 4600, 95),
   landfill: I("Landfill", 7, 6, 850, 35),
   graveyard: I("Graveyard", 6, 5, 3000, 75),
@@ -116,7 +121,7 @@ export function height(x, z) {
 export const edge = (a) => 60 + 4 * Math.sin(3 * a) + 3 * Math.cos(5 * a);
 export const box2 = (o) => ({
   w: o.lotW || o.len || ITEMS[o.type].w,
-  d: o.highway ? 5.6 : o.lotD || ITEMS[o.type].d,
+  d: o.highway ? 5.6 : o.wide ? 5.52 : o.lotD || ITEMS[o.type].d,
 });
 
 export const unlocks = [

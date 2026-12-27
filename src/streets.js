@@ -1,7 +1,7 @@
 import { local, contains } from "./life.js";
-export function roadside(objects, p) {
+export function roadside(objects, p, range = 3) {
   let best = null,
-    distance = 3;
+    distance = range;
   for (const road of objects) {
     if (road.type !== "road" || road.highway || road.cond === 0) continue;
     const x = p.x - road.x,
@@ -20,7 +20,11 @@ export function roadside(objects, p) {
         road,
         along,
         ...q,
-        lamp: local(road, along, x * s + z * c < 0 ? -2.12 : 2.12),
+        lamp: local(
+          road,
+          along,
+          (x * s + z * c < 0 ? -1 : 1) * (road.wide ? 3.22 : 2.12),
+        ),
       };
     }
   }
@@ -38,7 +42,7 @@ export function crossing(road) {
     ],
   };
 }
-export function roadLoads(objects, population, hour) {
+export function roadLoads(objects, population, hour, day) {
   const sources = objects.filter(
     (o) => o.units || ["store", "factory", "company"].includes(o.type),
   );
@@ -50,13 +54,22 @@ export function roadLoads(objects, population, hour) {
     for (const b of sources)
       if (contains(road, b, 13))
         load += b.units
-          ? b.units.reduce((sum, u) => sum + (u.family?.length || 0), 0)
+          ? b.units.reduce(
+              (sum, u) =>
+                sum +
+                (u.family || []).reduce(
+                  (n, p) => n + (day && p.lastRideDay >= day - 1 ? 0.4 : 1),
+                  0,
+                ),
+              0,
+            )
           : b.type === "store"
             ? 6
             : 14;
     const capacity =
       ({ sand: 18, gravel: 28, asphalt: 42 }[road.surface] || 42) *
       (road.level || 1) *
+      (road.wide ? 1.5 : 1) *
       Math.max(0.35, (road.cond ?? 100) / 100);
     road.load = Math.round((100 * load * (peak ? 1.45 : 0.8)) / capacity);
     if (road.load > 100) busy.push(road);

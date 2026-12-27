@@ -124,13 +124,14 @@ export function staffing(s, residents, recruit = false) {
     delete p.job;
     if (!p.movingIn && !(p.age < 18)) available.push(p);
   }
+  const rank = (o, p) => distance(o, p) - (p.degree ? 40 : p.diploma ? 12 : 0);
   if (recruit)
     for (const o of places.values()) {
       if (o.manual || !o.cond || o.staff >= slots(o) || !available.length)
         continue;
       let best = 0;
       for (let i = 1; i < available.length; i++)
-        if (distance(o, available[i]) < distance(o, available[best])) best = i;
+        if (rank(o, available[i]) < rank(o, available[best])) best = i;
       available.splice(best, 1)[0].job = o.id;
       o.staff++;
     }

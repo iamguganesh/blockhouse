@@ -782,3 +782,20 @@ header button:hover,
     font-size: 9px;
   }
 }
+#panel .transitcard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: #edf7f6;
+  color: #153847;
+  flex: 1 1 85px;
+  border: 1px solid #adcac9;
+  font-size: 12px;
+  padding: 6px;
+}
+#panel .transitcard small {
+  font-weight: 700;
+  color: #087a67;
+  margin: 0;
+}
