@@ -1,3 +1,4 @@
+import { progress, claim } from "./goals.js";
 import { festivalScene } from "./festivalScene.js";
 import {
   advanceFestival,
@@ -474,7 +475,19 @@ function updateRoads() {
   );
   net.interval = Math.max(1.6, 4 - residents.length / 100);
 }
+let hasStreet = false;
 function sync() {
+  hasStreet =
+    !!state.awards?.link ||
+    [...linked(state)].some(
+      (o) =>
+        o.type === "road" &&
+        !o.fixed &&
+        !o.feeder &&
+        !o.highway &&
+        !o.ring &&
+        !o.bridge,
+    );
   residents = people(state);
   updateRoads();
   active = activePeople(state);
@@ -1195,6 +1208,7 @@ function undoOptions() {
 
 let previousThanks;
 function hud() {
+  checkGoals();
   bins();
   alertCard();
   nextRequest(state);
@@ -2428,6 +2442,7 @@ function cityDesk() {
           refresh();
         },
       ]),
+      ["City goals", goalPanel],
       ["Milestones", milestones],
       ...(state.festival || state.lastFestival
         ? [["Festivals", festivalPanel]]
@@ -2521,6 +2536,167 @@ function dealPanel() {
     ],
   );
 }
+let cityGoals = [],
+  selectedGoal;
+function checkGoals() {
+  cityGoals = progress(state, residents, hasStreet);
+  const ready = cityGoals.filter((g) => g.earned && !g.paid).length;
+  const pop = $("population");
+  pop.classList.toggle("grant", ready > 0);
+  pop.title = ready ? ready + " grants ready" : "City goals and milestones";
+  if ($("goalList")) renderGoals();
+}
+function goToGoal(g) {
+  close();
+  switch (g.action) {
+    case "Roads":
+      build = {
+        type: "road",
+        surface: "asphalt",
+        group: "Roads",
+        a: 0,
+        points: [],
+      };
+      highwayStart();
+      break;
+    case "Housing": {
+      const home = state.objects.find((o) => o.units);
+      if (home) return focus(home);
+      if (
+        !hasStreet ||
+        !state.objects.some((o) => o.type === "road" && !o.fixed)
+      )
+        return goToGoal(cityGoals[0]);
+      build = { type: "flat", group: "Zones", a: 0, points: [] };
+      break;
+    }
+    case "Parks": {
+      const park = state.objects.find((o) => o.type === "park");
+      if (park) return focus(park);
+      build = { type: "park", group: "Outdoors", a: 0, points: [] };
+      break;
+    }
+    case "Jobs":
+      return state.objects.some(slots) ? cityDesk() : placeService("store");
+    case "Utilities":
+      return utilityDesk();
+    case "Requests":
+      return board();
+    case "Transport":
+      return transportDesk();
+    case "Finances":
+      return finances();
+    case "Education":
+      return educationDesk();
+    case "Industry":
+      return overview("Places");
+    case "Festivals":
+      return state.festival || state.lastFestival
+        ? festivalPanel()
+        : cityDesk();
+  }
+  bar();
+  refresh();
+}
+function goalPanel() {
+  close();
+  selectedGoal = null;
+  panel('<section id="goalList"></section>', [
+    ["Milestones", milestones],
+    ["Close", close],
+  ]);
+  checkGoals();
+}
+function renderGoals() {
+  const list = $("goalList");
+  const open = cityGoals.filter((g) => g.unlocked && !g.paid);
+  const done = cityGoals.filter((g) => g.paid);
+  const next = cityGoals.find((g) => !g.unlocked);
+  const current =
+    open.find((g) => g.id === selectedGoal) ||
+    open.find((g) => g.earned) ||
+    open[0];
+  const html =
+    "<b>City goals</b><strong>" +
+    done.length +
+    " / " +
+    cityGoals.length +
+    "</strong>" +
+    (current
+      ? `<article class="goal"><img alt="" src="${icons[current.icon]}"><section><b>${current.title}</b><small>${current.description}</small>
+ <progress max="${current.target}" value="${current.value}"></progress> ${current.value}/${current.target}
+ </section></article><button id="goalAction">${current.earned ? "Claim " + cash(current.reward) : current.action + " →"}</button>
+ ${current.earned ? "" : "<strong>+" + cash(current.reward) + "</strong>"}`
+      : "<p>All available grants collected.</p>") +
+    (open.length > 1
+      ? '<section class="goalTabs">' +
+        open
+          .map(
+            (g) =>
+              `<button data-goal="${g.id}" aria-pressed="${g === current}">${g.earned ? "✓ " : ""}${g.title}</button>`,
+          )
+          .join("") +
+        "</section>"
+      : "") +
+    (next
+      ? "<small>Next at " +
+        next.unlock.toLocaleString() +
+        " residents · " +
+        next.title +
+        "</small>"
+      : "") +
+    (done.length
+      ? "<details><summary>Grants received · " +
+        cash(done.reduce((n, g) => n + g.reward, 0)) +
+        "</summary>" +
+        done
+          .map(
+            (g) =>
+              '<section class="ledger">' +
+              g.title +
+              "<b>" +
+              cash(g.reward) +
+              "</b></section>",
+          )
+          .join("") +
+        "</details>"
+      : "");
+  if (list.dataset.key === html) return;
+  const scroll = list.querySelector(".goalTabs")?.scrollLeft || 0;
+  const expanded = list.querySelector("details")?.open;
+  list.dataset.key = html;
+  list.innerHTML = html;
+  const tabs = list.querySelector(".goalTabs");
+  if (tabs) {
+    tabs.scrollLeft = scroll;
+    const active = tabs.querySelector('[aria-pressed="true"]');
+    if (active) {
+      const gap =
+        active.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+      tabs.scrollLeft +=
+        gap < 0
+          ? gap
+          : Math.max(0, gap + active.offsetWidth - tabs.clientWidth);
+    }
+  }
+  if (expanded && list.querySelector("details"))
+    list.querySelector("details").open = true;
+  for (const btn of list.querySelectorAll("[data-goal]"))
+    btn.onclick = () => {
+      selectedGoal = btn.dataset.goal;
+      renderGoals();
+    };
+  if (current)
+    $("goalAction").onclick = () => {
+      if (!current.earned) return goToGoal(current);
+      const amount = claim(state, current.id);
+      selectedGoal = null;
+      save(state);
+      hud();
+      if (amount) note(current.title + " · +" + cash(amount));
+    };
+}
+
 function milestones() {
   close();
   panel(
@@ -2533,7 +2709,10 @@ function milestones() {
             `<div class="ledger">${state.peak >= item.unlock ? "✓" : "◇"} ${item.unlock.toLocaleString()} <b>${item.special}</b></div>`,
         )
         .join(""),
-    [["Close", close]],
+    [
+      ["City goals", goalPanel],
+      ["Close", close],
+    ],
   );
 }
 function startRoute(first) {
@@ -3684,7 +3863,7 @@ function outline() {
   );
   boundary.computeLineDistances();
 }
-$("population").onclick = milestones;
+$("population").onclick = goalPanel;
 $("manage").onclick = () => overview();
 
 $("status").onclick = () => overview();
@@ -4065,7 +4244,8 @@ centerTown();
 draw();
 hud();
 bar();
-if (state.community && !homes(state).length) note("Roads → Zones → Set rent");
+if (state.community && !homes(state).length)
+  note("Tap Pop. for your first city goal");
 for (const [t, fn] of [
   ["+", () => zoom(1.3)],
   ["−", () => zoom(1 / 1.3)],

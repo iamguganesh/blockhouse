@@ -122,6 +122,8 @@ export function advanceFestival(s, residents, random = Math.random) {
   if (f.status === "request") return finish(s, f, "Request expired");
   if (s.day > f.day || s.clock >= 21) {
     const incident = f.guests.length > 0 && random() * 100 < f.risk;
+    if (f.guests.length && !incident)
+      s.successfulFestivals = (s.successfulFestivals || 0) + 1;
     const cleanup = incident ? (f.city ? 5000 : 1000) : 0;
     s.money -= cleanup;
     f.net -= cleanup;

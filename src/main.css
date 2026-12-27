@@ -811,3 +811,54 @@ header button:hover,
   min-width: 122px;
   font-size: 12px;
 }
+#tools #population.grant {
+  background: #ffd475;
+  color: #213749;
+  box-shadow: 0 0 0 2px #ffe8ad55;
+}
+#population.grant:before {
+  content: "★ ";
+}
+.goal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #e2f1e8;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.goal img {
+  width: 21%;
+  max-width: 82px;
+}
+#panel .goal small {
+  line-height: 1.4;
+  color: #365652;
+  margin: 4px 0;
+}
+#panel .goal progress {
+  width: 65%;
+  height: 10px;
+  accent-color: #118161;
+}
+#panel #goalAction {
+  background: #126c56;
+}
+#panel .goalTabs {
+  display: flex;
+  overflow: auto;
+  gap: 6px;
+  margin: 10px 0;
+}
+#panel .goalTabs button {
+  white-space: nowrap;
+  font-size: 12px;
+  background: #deecf0;
+  color: #1d4151;
+}
+#panel .goalTabs button[aria-pressed="true"] {
+  background: #234860;
+  color: white;
+}

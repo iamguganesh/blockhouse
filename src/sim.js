@@ -1,3 +1,4 @@
+import {dayGoals} from "./goals.js";
 import { lifeDay } from "./stories.js";
 import { initLand } from "./land.js";
 import { payday } from "./banking.js";
@@ -432,6 +433,7 @@ export function tick(s, random = Math.random) {
   if (s.community) lifeDay(s, random);
   s.notice = civicDay(s, random) || s.notice;
   settle(s);
+  dayGoals(s);
   if ((s.day - 1) % 30) return s.notice;
   const net = closeMonth(s);
   const left = decisions.filter((d) => d.left).length;
