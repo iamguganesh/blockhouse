@@ -1,13 +1,17 @@
+import { wet } from "./climate.js";
 import { local, contains, homes, settle, facility, route } from "./life.js";
-import { LAKES } from "./config.js";
-export const meetingPlaces = LAKES.map(([x, z, r], i) => ({
-  id: "shore" + i,
-  type: "shore",
-  x,
-  z: z - r - 0.9,
-  cond: 100,
-  level: 1,
-}));
+import { riverZ, halfWidth } from "./river.js";
+export const meetingPlaces = Array.from({ length: 18 }, (_, i) => {
+  const x = (Math.floor(i / 2) - 4) * 10;
+  return {
+    id: "shore" + i,
+    type: "shore",
+    x,
+    z: riverZ(x) + (i % 2 ? 1 : -1) * (halfWidth + 1.8),
+    cond: 100,
+    level: 1,
+  };
+});
 import { accessRoute, network, dist } from "./roads.js";
 export function shuttle(s, dt) {
   if (!s.community) return;
@@ -155,7 +159,7 @@ export function rendezvous(s, residents) {
   if (
     !s.community ||
     s.festival?.status === "live" ||
-    s.weather === "Rain" ||
+    wet(s.weather) ||
     s.clock < (s.day === 1 ? 16 : 16 + (s.day % 5)) ||
     s.clock >= 22 ||
     s.meetingDay === s.day
@@ -206,7 +210,7 @@ export function rendezvous(s, residents) {
           (road ? 6 : 0),
       };
     })
-    .filter((x) => x.distance < 33)
+    .filter((x) => x.distance < (x.o.type === "shore" ? 44 : 33))
     .sort((u, v) => u.score - v.score);
   for (const { o, t } of ranked) {
     const destinations = [-0.34, 0.34].map((d) =>
@@ -243,7 +247,7 @@ export function rendezvous(s, residents) {
         plan: "Meeting " + (i ? a : b).name,
         why:
           o.type === "shore"
-            ? "A walk to the lake"
+            ? "A riverside walk"
             : o.type === "bench"
               ? "Catching up on the bench"
               : "A roadside chat",

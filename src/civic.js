@@ -1,5 +1,6 @@
+import { bankDistance } from "./river.js";
 import { units, dispatch } from "./dispatch.js";
-import { ITEMS, LAKES } from "./config.js";
+import { ITEMS } from "./config.js";
 
 export const protections = [
   {
@@ -233,9 +234,7 @@ export function civicDay(s, random = Math.random) {
   if (!targets.length) return "";
   const waterside =
     rule.risk === "Flood"
-      ? targets.filter((b) =>
-          LAKES.some(([x, z, r]) => Math.hypot(x - b.x, z - b.z) < r + 12),
-        )
+      ? targets.filter((b) => bankDistance(b.x, b.z) < 12)
       : [];
   const choices = waterside.length ? waterside : targets;
   const event = startIncident(

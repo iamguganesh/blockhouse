@@ -1,3 +1,5 @@
+import { wet } from "./climate.js";
+import { bankDistance } from "./river.js";
 import { admit, venues, showing, chair, seatsAt } from "./shows.js";
 import { festivalPlan } from "./festivals.js";
 import { enroll, attend } from "./stories.js";
@@ -5,7 +7,7 @@ import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
 import { meetingPlaces, rendezvous, conversation } from "./community.js";
-import { ITEMS, box2, LAKES, WOODS } from "./config.js";
+import { ITEMS, box2, WOODS } from "./config.js";
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function local(o, x, z) {
   const c = Math.cos(o.a),
@@ -155,7 +157,8 @@ export function route(objects, start, end, pad = 0.12) {
     Math.abs(p.x) < 163 &&
     p.z >= -80 &&
     p.z < 163 &&
-    !LAKES.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) &&
+    (bankDistance(p.x, p.z) >= 0 ||
+      lanes.some((o) => o.type === "road" && contains(o, p))) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
       lanes.some((o) => o.type === "road" && contains(o, p))) &&
     !barriers.some((o) => contains(o, p, pad));
@@ -238,7 +241,7 @@ export function route(objects, start, end, pad = 0.12) {
   return null;
 }
 export const event = (s) =>
-  s.weather === "Rain"
+  wet(s.weather)
     ? ""
     : s.festival?.status !== "live" && (s.day % 7 === 0 || s.day % 3 === 0)
       ? "Party"
@@ -266,7 +269,7 @@ function choices(s, p, home, u, open, crowd) {
   p.home = home.id;
   const rest = {
     b: home,
-    action: s.weather === "Rain" ? "Sheltering" : "Home",
+    action: wet(s.weather) ? "Sheltering" : "Home",
     score: 0,
     why: "Time at home",
   };
@@ -303,7 +306,7 @@ function choices(s, p, home, u, open, crowd) {
   }
   const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
   if (
-    s.weather === "Rain" ||
+    wet(s.weather) ||
     hour < wake ||
     hour >= 22 ||
     (hour === 13 && (p.shopped === s.day || p.plan === "Shopping"))
@@ -606,7 +609,7 @@ export function routines(s) {
       }
       if (
         p.meeting >= stamp &&
-        s.weather !== "Rain" &&
+        !wet(s.weather) &&
         (meetingPlaces.some((v) => v.id === p.dest) ||
           open.some((v) => v.id === p.dest))
       )
@@ -626,7 +629,7 @@ export function routines(s) {
         p.weather !== s.weather ||
         (p.plan === "Polishing the car" &&
           s.vehicles?.[p.id]?.status !== "Parked") ||
-        s.weather === "Rain" ||
+        wet(s.weather) ||
         hour >= 22 ||
         (previous?.type === "store" && hour >= 13) ||
         hour === 9 ||
@@ -805,7 +808,7 @@ export function resolveVisits(s) {
       p.activity = extra
         ? "Queuing"
         : {
-            flat: s.weather === "Rain" ? "Sheltering" : "Home",
+            flat: wet(s.weather) ? "Sheltering" : "Home",
             bench: p.plan,
             store: "Shopping",
             park: p.plan,

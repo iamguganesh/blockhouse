@@ -1,3 +1,4 @@
+import { wet } from "./climate.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { facility } from "./life.js";
@@ -117,8 +118,7 @@ function advance(c, dt, visible, bridges, signals) {
 export function drive(state, seconds, signals) {
   if (seconds <= 0) return;
   const cars = Object.values(state.vehicles);
-  const commute =
-    state.clock >= 7 && state.clock < 14 && state.weather !== "Rain";
+  const commute = state.clock >= 7 && state.clock < 14 && !wet(state.weather);
   const active = (c) => c.status === "Leaving" || c.status === "Arriving";
   const visible = cars.filter((c) => active(c) || c.status === "Parked");
   const moving = visible.filter(active);

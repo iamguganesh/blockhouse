@@ -1,3 +1,4 @@
+import { wet } from "./climate.js";
 export const permitUnlocks = [
   { unlock: 3000, special: "Street festivals" },
   { unlock: 5000, special: "Citywide festivals" },
@@ -144,7 +145,7 @@ export function advanceFestival(s, residents, random = Math.random) {
           : "Celebration complete · mood +3",
     );
   }
-  if (s.weather === "Rain" && f.status === "booked") {
+  if (wet(s.weather) && f.status === "booked") {
     f.day++;
     return f.title + " postponed by rain";
   }

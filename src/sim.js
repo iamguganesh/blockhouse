@@ -1,3 +1,4 @@
+import { forecast } from "./climate.js";
 import { wasteStart } from "./progression.js";
 import { initPurchases } from "./purchases.js";
 import { dayGoals } from "./goals.js";
@@ -394,7 +395,7 @@ export function tick(s, random = Math.random) {
   s.notice = "";
   s.day++;
   payday(s);
-  s.weather = ["Clear", "Cloudy", "Rain", "Clear"][s.day % 4];
+  s.weather = forecast(s.day, 0);
   for (const o of s.objects)
     if (!o.fixed && !o.feeder && !o.units)
       o.cond = Math.max(0, o.cond - 0.6 / o.level);

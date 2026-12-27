@@ -1,3 +1,4 @@
+import { bankDistance } from "./river.js";
 const I = (name, w, d, cost, upkeep, line) => ({
   name,
   w,
@@ -78,43 +79,32 @@ export const upkeep = (o) =>
     : o.units
       ? 200 + 85 * (o.units.length - 1)
       : Math.round(rates(o).upkeep * (o.len ? o.len / 2 : 1));
-export const LAKES = [
-    [-28, 20, 12],
-    [24, -30, 7],
-    [8, 30, 4],
-    [-91, -18, 12],
-    [127, 11, 16],
-    [78, 84, 14],
-    [-56, 119, 17],
-    [5, 147, 9],
-    [-139, 65, 12],
-  ],
-  WOODS = [
-    [-32, -24, 17],
-    [32, 30, 14],
-    [-6, -40, 9],
-    [42, -12, 7],
-    [-120, -26, 9],
-    [-78, 42, 13],
-    [92, -15, 10],
-    [114, 58, 15],
-    [-130, 115, 12],
-    [45, 129, 11],
-    [-8, 90, 10],
-    [144, 142, 12],
-  ];
+export const WOODS = [
+  [-32, -24, 17],
+  [32, 30, 14],
+  [-6, -40, 9],
+  [42, -12, 7],
+  [-120, -26, 9],
+  [-78, 42, 13],
+  [92, -15, 10],
+  [114, 58, 15],
+  [-130, 115, 12],
+  [45, 129, 11],
+  [-8, 90, 10],
+  [144, 142, 12],
+];
 export function height(x, z) {
   let y =
     (Math.sin(x * 0.11) * Math.cos(z * 0.09) + Math.sin((x + z) * 0.06)) * 0.8;
-  for (const [a, b, r] of LAKES) {
-    const d = Math.hypot(x - a, z - b);
-    if (d < r) return -1.3 * (1 - (d / r) ** 2);
-    if (d < r + 6) y *= (d - r) / 6;
-  }
+  // Flat crossing datum for roads, walkers and existing saved structures.
+  const bank = bankDistance(x, z);
+  if (bank <= 1) return 0;
+  y *= Math.min(1, (bank - 1) / 6);
   const rim = Math.max(0, Math.abs(x) - 166, -z - 60, z - 166);
   return (
     y +
-    Math.min(1, rim / 24) *
+    Math.min(1, (bank - 1) / 6) *
+      Math.min(1, rim / 24) *
       (7 +
         3 * Math.sin(x * 0.11 + z * 0.07) +
         3 * Math.cos(z * 0.24 - x * 0.04) +

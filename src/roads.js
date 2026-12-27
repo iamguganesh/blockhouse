@@ -1,5 +1,6 @@
+import { bankDistance } from "./river.js";
 import { contains, facility, local } from "./life.js";
-import { LAKES, WOODS } from "./config.js";
+import { WOODS } from "./config.js";
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a, b, t) => ({
   x: a.x + (b.x - a.x) * t,
@@ -189,7 +190,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
   const clear = (p) =>
     !obstacles.some((o) => contains(o, p, 0.58)) &&
     (objects.some((o) => o.highway && contains(o, p)) ||
-      (!LAKES.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6) &&
+      (bankDistance(p.x, p.z) > 0.6 &&
         (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6) ||
           objects.some((o) => o.type === "road" && contains(o, p)))));
   let best = null;

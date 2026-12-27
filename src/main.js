@@ -1,3 +1,16 @@
+import { sky, forecast, seasonIndex, wet, symbols } from "./climate.js";
+import {
+  quay,
+  riverZ,
+  halfWidth,
+  bankDistance,
+  ports,
+  pierFee,
+  ferryUnlock,
+  roadToPier,
+  openPier,
+  ferryTrip,
+} from "./river.js";
 import {
   stages,
   requirement,
@@ -36,7 +49,7 @@ import { gameAudio } from "./audio.js";
 import { forestIndex, plantedInWay } from "./forest.js";
 import { owns, borders, tileAt } from "./land.js";
 import { atlas } from "./atlas.js";
-import { grain, lakes, footprints, lampPools } from "./scenery.js";
+import { grain, riverView, footprints, lampPools } from "./scenery.js";
 const pictures = import.meta.glob("./icons/*.webp", {
   eager: true,
   query: "?url",
@@ -138,10 +151,9 @@ import {
   upkeep,
   height,
   box2,
-  LAKES,
   WOODS,
 } from "./config.js";
-import { model, glowMats, car } from "./models.js";
+import { model, glowMats, car, treeSeason } from "./models.js";
 import {
   addFloor,
   occupancy,
@@ -213,9 +225,15 @@ lg.rotateX(-Math.PI / 2);
     c = new THREE.Color(),
     sand = new THREE.Color(0xd9c692);
   for (let i = 0; i < p.count; i++) {
+    // Bend complete grid rows along the channel. Both detail levels keep
+    // the exact same bank vertices at rows 40 and 52.
     const x = p.getX(i),
-      z = p.getZ(i);
-    p.setY(i, height(x, z));
+      row = p.getZ(i);
+    const weight = 1 - THREE.MathUtils.smoothstep(Math.abs(row - 46), 7, 30);
+    const z = row + (riverZ(x) - 46) * weight;
+    p.setZ(i, z);
+    const bank = bankDistance(x, z);
+    p.setY(i, bank < 0 ? Math.max(-3, bank * 1.5) : height(x, z));
     c.set(
       inside(WOODS, x, z, 1) ? 0x477450 : p.getY(i) > 4 ? 0x61775d : 0x7eb778,
     ).offsetHSL(
@@ -224,10 +242,7 @@ lg.rotateX(-Math.PI / 2);
       Math.sin(x * 1.7) * Math.sin(z * 2.3) * 0.025 +
         Math.sin(x * 0.23) * Math.sin(z * 0.29) * 0.03,
     );
-    for (const [a, b, r] of LAKES) {
-      const d = Math.hypot(x - a, z - b) - r;
-      if (d < 2) c.lerp(sand, 1 - THREE.MathUtils.smoothstep(d, 0, 2));
-    }
+    if (bank < 2) c.lerp(sand, 1 - THREE.MathUtils.smoothstep(bank, 0, 2));
     cols.push(c.r, c.g, c.b);
   }
   lg.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
@@ -265,7 +280,7 @@ function resetLines() {
   connectRiders(state, lines, active);
 }
 scene.add(land, world, sun.target);
-const animateLakes = lakes(scene),
+const waterway = riverView(scene),
   pools = lampPools(scene),
   shadowBases = footprints(scene);
 let seed = 7;
@@ -337,7 +352,7 @@ function scatter(geo, color, spots, lift, sx, sy) {
   scene.add(m);
 }
 const free = (x, z) =>
-  !inside(LAKES, x, z, 1) &&
+  bankDistance(x, z) > 1 &&
   !state.objects.some(
     (o) => (o.highway || o.feeder) && contains(o, { x, z }, 1),
   ) &&
@@ -455,14 +470,17 @@ scatter(
 const reeds = [],
   rocks = [],
   petals = [];
-for (const [x, z, r] of LAKES)
-  for (let i = 0; i < r * 16; i++) {
-    const a = i * 2.4,
-      d = r * (0.945 + rnd() * 0.068);
-    const spot = [x + d * Math.cos(a), z + d * Math.sin(a), 0.6 + rnd() * 0.92];
-    if (Math.sin(6 * a) > 0) reeds.push(spot);
-    else if (i % 3 === 0) rocks.push(spot);
-  }
+for (let i = 0; i < 900; i++) {
+  const x = rnd() * 360 - 180;
+  if (Math.abs(x - quay.x) < 2) continue;
+  const spot = [
+    x,
+    riverZ(x) + (i % 2 ? 1 : -1) * (halfWidth + rnd() * 0.7),
+    0.55 + rnd() * 0.63,
+  ];
+  if (Math.sin(x * 0.78) > 0) reeds.push(spot);
+  else if (i % 3 === 0) rocks.push(spot);
+}
 for (const [x, z, k] of tufts(300, open))
   for (let i = 0; i < 12; i++)
     petals.push([x + rnd() * 2, z + rnd() * 1.5, k * rnd() + 0.48]);
@@ -499,7 +517,8 @@ function updateRoads() {
   );
   net.interval = Math.max(1.6, 4 - residents.length / 100);
 }
-let pressure;
+let pressure,
+  pierLinked = false;
 let hasStreet = false;
 function sync() {
   pressure = zoneDemand(state);
@@ -881,6 +900,8 @@ function draw() {
   lastView = null;
   cleared = clearance(state.objects);
   outline();
+  waterway.rebuild(state.objects);
+  pierLinked = roadToPier(linked(state));
   shadowBases(state.objects);
   pools.rebuild(state.objects);
   drawZones(state);
@@ -907,7 +928,7 @@ function resize() {
   sun.castShadow = state.graphics !== "low";
   renderer.shadowMap.enabled = sun.castShadow;
   lg.setIndex(state.graphics === "low" ? lowIndex : fullIndex);
-  rainGeo.setDrawRange(0, state.graphics === "low" ? 150 : 600);
+  rainGeo.setDrawRange(0, state.graphics === "low" ? 260 : 600);
 
   renderer.setPixelRatio(
     Math.min(
@@ -1213,6 +1234,7 @@ function finances() {
         "</summary>" +
         row("Rent", r.rent) +
         row("Sales", r.sales) +
+        (r.ferries ? row("Ferry fares", r.ferries) : "") +
         (r.tolls ? row("Tolls", r.tolls) : "") +
         (r.shows ? row("Shows", r.shows) : "") +
         row("Upkeep", -r.upkeep) +
@@ -1231,6 +1253,7 @@ function finances() {
       " leased</small>" +
       row("Rent earned", b.rent) +
       row("Shop sales", b.sales) +
+      (b.ferries ? row("Ferries · paid", b.ferries) : "") +
       (b.tolls ? row("Tolls · paid", b.tolls) : "") +
       (b.shows ? row("Shows · paid", b.shows) : "") +
       row("Monthly upkeep", -b.upkeep) +
@@ -1326,7 +1349,11 @@ function hud() {
   $("status").textContent =
     String(Math.floor(state.clock)).padStart(2, "0") +
     ":00 · " +
-    state.weather +
+    (state.weather === "Clear" && sky(state.day, state.clock).phase === "Night"
+      ? "☾"
+      : symbols[state.weather]) +
+    " " +
+    sky(state.day, state.clock).season +
     " " +
     event(state);
   $("manage").classList.toggle(
@@ -1403,7 +1430,9 @@ const fits = (b) =>
   ].every(
     ([x, z]) =>
       owns(state, x, z) &&
-      !inside(LAKES, x, z, 0.5) &&
+      (bankDistance(x, z) > 0.6 ||
+        (["road", "path"].includes(b.type) &&
+          !(Math.abs(x - quay.x) < 1.5 && Math.abs(z - quay.z) < 3))) &&
       (b.type === "road" || !inside(WOODS, x, z, 0)),
   ) &&
   !state.zones?.some((q) =>
@@ -2604,6 +2633,7 @@ function roadPanel() {
 }
 const cityUnlocks = [
   ...stages,
+  { special: "River ferry", unlock: ferryUnlock },
   ...permitUnlocks,
   ...unlocks,
   ...milestonesList,
@@ -3126,6 +3156,7 @@ function transportDesk() {
         () => startRoute(),
         !!needed("busstop") && !state.objects.some((o) => modes[o.type]),
       ],
+      ["River ferry", riverDesk],
       ...lines.map((r) => [
         r.line.mode +
           " " +
@@ -4326,12 +4357,29 @@ addEventListener("resize", resize);
 const day = new THREE.Color(0xb9d8d6),
   night = new THREE.Color(0x24324f);
 scene.background = new THREE.Color();
+const gold = new THREE.Color(0xff9559),
+  overcast = new THREE.Color(0x9bb0bb);
+scene.fog = new THREE.Fog(0xb9d8d6, 350, 480);
 const rainGeo = new THREE.BufferGeometry();
 const drops = Float32Array.from(
   { length: 1800 },
   () => Math.random() * 42 - 21,
 );
 rainGeo.setAttribute("position", new THREE.BufferAttribute(drops, 3));
+const streaks = new THREE.BufferGeometry();
+const streakPoints = new Float32Array(drops.length * 2);
+streaks.setAttribute("position", new THREE.BufferAttribute(streakPoints, 3));
+const shower = new THREE.LineSegments(
+  streaks,
+  new THREE.LineBasicMaterial({
+    color: 0xbcdfff,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  }),
+);
+shower.frustumCulled = false;
+scene.add(shower);
 const rain = new THREE.Points(
   rainGeo,
   new THREE.PointsMaterial({ color: 0xbde6ff, size: 0.065 }),
@@ -4383,19 +4431,57 @@ const boundary = new THREE.LineSegments(
 );
 scene.add(boundary);
 function outline() {
-  const key = state.tiles.join();
+  const key = state.tiles.join() + ":" + seasonIndex(state.day);
   if (key === landKey) return;
   landKey = key;
+  const season = seasonIndex(state.day);
+  treeSeason(season);
+  const canopyColors = [
+    [0x448346, 0x68a553, 0x649753, 0x83b55d],
+    [0x216448, 0x438647, 0x589643, 0x76a545],
+    [0xb53d21, 0xdc6726, 0xef9c31, 0xffc749],
+    [0x718e87, 0xadc2ba, 0xc5d9d6, 0xe6f2f7],
+  ];
+  foliage
+    .slice(4, 8)
+    .forEach(({ m }, i) => m.material.color.setHex(canopyColors[season][i]));
+  foliage
+    .slice(1, 4)
+    .forEach(({ m }, i) =>
+      m.material.color.setHex(
+        (season === 3
+          ? [0x356258, 0x83a69e, 0xe2eef4]
+          : [0x245548, 0x327457, 0x4e9060])[i],
+      ),
+    );
   const pos = lg.attributes.position,
     colors = lg.attributes.color;
   for (let i = 0; i < pos.count; i++) {
     const t = tileAt(pos.getX(i), pos.getZ(i));
     const dim = t && !state.tiles.includes(t.id);
+    let r = baseColors[i * 3],
+      g = baseColors[i * 3 + 1],
+      b = baseColors[i * 3 + 2];
+    if (season === 3) {
+      r = 0.54 + r * 0.48;
+      g = 0.57 + g * 0.43;
+      b = 0.74 + b * 0.58;
+    }
+    if (season === 2) {
+      r *= 1.83;
+      g *= 0.77;
+      b *= 0.55;
+    }
+    if (season === 1) {
+      r *= 1.17;
+      g *= 0.93;
+      b *= 0.75;
+    }
     colors.setXYZ(
       i,
-      baseColors[i * 3] * (dim ? 0.58 : 1),
-      baseColors[i * 3 + 1] * (dim ? 0.73 : 1),
-      baseColors[i * 3 + 2] * (dim ? 0.9 : 1),
+      r * (dim ? 0.58 : 1),
+      g * (dim ? 0.73 : 1),
+      b * (dim ? 0.9 : 1),
     );
   }
   colors.needsUpdate = true;
@@ -4410,7 +4496,139 @@ function outline() {
 $("population").onclick = goalPanel;
 $("manage").onclick = () => overview();
 
-$("status").onclick = () => overview();
+function weatherDesk() {
+  close();
+  screen = weatherDesk;
+  const { season, phase, sunrise, sunset, temperature } = sky(
+    state.day,
+    state.clock,
+    state.weather,
+  );
+  const fmt = (h) =>
+    String(Math.floor(h)).padStart(2, "0") +
+    ":" +
+    String(Math.floor((h % 1) * 60)).padStart(2, "0");
+  const next = Array.from({ length: 4 }, (_, i) => {
+    const h = (Math.floor(state.clock / 6) + 1 + i) * 6,
+      d = state.day + Math.floor(h / 24),
+      w = forecast(d, h % 24);
+    return "<span>" + fmt(h % 24) + "<b>" + symbols[w] + "</b>" + w + "</span>";
+  }).join("");
+  panel(
+    "<b>" +
+      season +
+      " · " +
+      phase +
+      "</b><strong>" +
+      temperature +
+      "°C · " +
+      state.weather +
+      "</strong><small>Day " +
+      (((state.day - 1) % 7) + 1) +
+      " of 7 · Sunrise " +
+      fmt(sunrise) +
+      " · Sunset " +
+      fmt(sunset) +
+      '</small><div class="forecast">' +
+      next +
+      "</div><small>" +
+      {
+        Fog: "Ferries wait for visibility to improve.",
+        Snow: "Residents shelter indoors. Outdoor festivals wait.",
+        Rain: "Residents seek shelter. Riverfront properties face flood risk.",
+        Cloudy: "Cloud cover softens the sunlight.",
+        Clear: "Clear skies for walks and outdoor events.",
+      }[state.weather] +
+      "</small>",
+    [
+      ["River ferry", () => riverDesk(true)],
+      ["Town", () => overview()],
+      ["Close", close],
+    ],
+  );
+}
+function refreshRiver() {
+  riverDesk(false);
+}
+function riverDesk(center = true) {
+  close();
+  screen = refreshRiver;
+  if (center) {
+    target.set(quay.x, 0, quay.z + 2);
+    cam.zoom = 1;
+    cam.updateProjectionMatrix();
+  }
+  const pier = state.pier;
+  const status = !pierLinked
+    ? "Bring a highway-connected street to the gold ring on the north bank."
+    : !pier
+      ? "Road connected · Open the pier to start service."
+      : state.weather === "Fog"
+        ? "Fog · Sailings suspended."
+        : "Road connected · ₹4 per passenger";
+  panel(
+    "<b>Willow River</b><strong>" +
+      (pier ? cash(pier.earned) : "Passenger pier") +
+      '</strong><div class="riverline">← ' +
+      ports[0] +
+      " · Pier · " +
+      ports[1] +
+      " →</div><small>06:00 & 14:00 west · 10:00 & 18:00 east</small><small>" +
+      status +
+      "</small>" +
+      (pier
+        ? "<small>" +
+          pier.passengers +
+          (pier.passengers === 1 ? " passenger" : " passengers") +
+          (pier.last
+            ? " · Last call " + ports[pier.city] + " · " + pier.last
+            : "") +
+          "</small>"
+        : ""),
+    [
+      ...(!pier
+        ? [
+            [
+              state.peak < ferryUnlock
+                ? "🔒 " + ferryUnlock + " residents"
+                : "Open pier " + cash(pierFee),
+              () => {
+                if (openPier(state, pierLinked)) {
+                  save(state);
+                  hud();
+                  riverDesk(false);
+                }
+              },
+              !pierLinked || state.peak < ferryUnlock || state.money < pierFee,
+            ],
+          ]
+        : []),
+      ...(!pierLinked
+        ? [
+            [
+              "Connect road",
+              () => {
+                close();
+                build = {
+                  type: "road",
+                  surface: "asphalt",
+                  group: "Roads",
+                  a: 0,
+                  points: [{ x: quay.x, z: quay.z - 2 }],
+                };
+                bar();
+                refresh();
+              },
+            ],
+          ]
+        : []),
+      ["Weather", weatherDesk],
+      ["Close", close],
+    ],
+  );
+}
+$("status").onclick = weatherDesk;
+
 $("map").onclick = landShop;
 function landShop() {
   close();
@@ -4430,6 +4648,7 @@ function landShop() {
 function daily() {
   state.clock = 0;
   const msg = tick(state);
+  outline();
 
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
@@ -4438,6 +4657,14 @@ function daily() {
   save(state);
 }
 function hour() {
+  const h = Math.floor(state.clock);
+  if (h % 6 === 0) state.weather = forecast(state.day, h);
+  const fares = ferryTrip(state, residents.length, pierLinked);
+  if (fares) {
+    note(ports[state.pier.city] + " ferry · +" + cash(fares));
+    save(state);
+  }
+
   pressure = zoneDemand(state);
   const deposit = autoCollect(state);
   if (deposit && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -4516,14 +4743,33 @@ renderer.setAnimationLoop((now) => {
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
-  rain.visible = state.weather === "Rain";
-  if (rain.visible) {
+  const snow = state.weather === "Snow";
+  rain.visible = snow;
+  shower.visible = state.weather === "Rain";
+  rain.material.size = 2.6;
+  rain.material.color.setHex(snow ? 0xffffff : 0xbde6ff);
+  if (wet(state.weather)) {
+    shower.position.set(target.x, 0, target.z);
+    streaks.setDrawRange(0, rainGeo.drawRange.count * 2);
     rain.position.set(target.x, 0, target.z);
     for (let i = 1; i < rainGeo.drawRange.count * 3; i += 3) {
-      drops[i] -= dt * speed * 12;
+      drops[i] -= dt * speed * (snow ? 1.65 : 12);
+      drops[i - 1] +=
+        dt * speed * (snow ? Math.sin(clock * 5 + i) * 0.65 : 0.65);
+      if (drops[i - 1] > 21) drops[i - 1] -= 42;
+      if (drops[i - 1] < -21) drops[i - 1] += 42;
       if (drops[i] < -2) drops[i] = 18;
+      if (!snow) {
+        const j = (i - 1) * 2;
+        streakPoints[j] = drops[i - 1];
+        streakPoints[j + 1] = drops[i];
+        streakPoints[j + 2] = drops[i + 1];
+        streakPoints[j + 3] = drops[i - 1] - 0.14;
+        streakPoints[j + 4] = drops[i] + 0.56;
+        streakPoints[j + 5] = drops[i + 1] - 0.09;
+      }
     }
-    rainGeo.attributes.position.needsUpdate = true;
+    (snow ? rainGeo : streaks).attributes.position.needsUpdate = true;
   }
   smoke(state.clock * 2.5);
   emergencyMarker(state.clock * 2.5);
@@ -4759,16 +5005,26 @@ renderer.setAnimationLoop((now) => {
   $("debug").textContent = debug
     ? `Day ${state.day} · ${residents.length} residents · ${renderer.info.render.calls} draws · D skips day`
     : "";
-  const light = THREE.MathUtils.clamp(
-    Math.sin(((clock - 6) / 24) * Math.PI * 2) * 1.8 + 0.3,
-    0,
-    1,
-  );
+  const { light, warm, angle } = sky(state.day, clock, state.weather);
+  const haze = state.weather === "Fog";
+  const cloudy = state.weather !== "Clear";
   pools.update(light);
-  animateLakes(now * 0.001, light);
-  scene.background.lerpColors(night, day, light);
-  hemi.intensity = 0.52 + light * 0.88;
-  sun.intensity = 0.2 + light * (state.weather === "Clear" ? 1.8 : 0.6);
+  waterway.update(
+    state,
+    light,
+    screen === refreshRiver || build?.type === "road",
+    pierLinked,
+  );
+  scene.background
+    .lerpColors(night, cloudy ? overcast : day, light)
+    .lerp(gold, warm * 0.44);
+  scene.fog.color.copy(scene.background);
+  scene.fog.near = haze ? 222 : 350;
+  scene.fog.far = haze ? 302 : 480;
+  hemi.intensity = 0.71 + light * (cloudy ? 0.64 : 0.88);
+  hemi.color.setHex(snow ? 0xf7fbff : 0xd5e6ff).lerp(gold, warm * 0.32);
+  sun.color.setHex(0xfff1d9).lerp(gold, warm * 0.89);
+  sun.intensity = 0.22 + light * (cloudy ? 0.64 : 1.95);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 0.9;
   cam.position.set(
     target.x + 250 * Math.sin(yaw) * Math.cos(pitch),
@@ -4776,7 +5032,11 @@ renderer.setAnimationLoop((now) => {
     target.z + 250 * Math.cos(yaw) * Math.cos(pitch),
   );
   cam.lookAt(target);
-  sun.position.set(target.x - 18, 19, target.z + 11);
+  sun.position.set(
+    target.x - 23 * Math.cos(angle),
+    6 + 21 * Math.max(0, Math.sin(angle)),
+    target.z + 11,
+  );
   sun.target.position.copy(target);
   renderDispatch(dt * speed);
   traffic(dt * speed);

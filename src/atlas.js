@@ -1,5 +1,6 @@
+import { riverZ, quay } from "./river.js";
 import { tiles, buy } from "./land.js";
-import { LAKES, WOODS } from "./config.js";
+import { WOODS } from "./config.js";
 
 export function atlas(state, focus, commit) {
   const dialog = document.createElement("dialog");
@@ -14,16 +15,19 @@ export function atlas(state, focus, commit) {
     ([x, z, r]) =>
       '<circle cx="' + x + '" cy="' + z + '" r="' + r + '" fill="#3c8057"/>',
   ).join("");
-  const lakes = LAKES.map(
-    ([x, z, r]) =>
-      '<circle cx="' +
-      x +
-      '" cy="' +
-      z +
-      '" r="' +
-      r +
-      '" fill="#549abc" stroke="#c8dcab"/>',
-  ).join("");
+  const river =
+    '<polyline fill="none" stroke="#298ba9" stroke-width="12" points="' +
+    Array.from({ length: 163 }, (_, i) => {
+      const x = 2 * i - 162;
+      return x + "," + riverZ(x);
+    }).join(" ") +
+    '"/>';
+  const pier =
+    '<circle cx="' +
+    quay.x +
+    '" cy="' +
+    quay.z +
+    '" r="3" fill="#ffca53" stroke="#143c4b"/>';
   const roads = state.objects
     .filter((o) => o.type === "road")
     .map(
@@ -51,7 +55,7 @@ export function atlas(state, focus, commit) {
     )
     .join("");
   dialog.innerHTML = `<header><div><small>REGION MAP</small><h2>Land</h2></div><strong>${money(state.money)}</strong><button aria-label="Close">×</button></header>
- <div class="map"><svg aria-hidden="true" viewBox="-162 -54 324 216">${trees + lakes + roads + buildings}</svg></div>
+ <div class="map"><svg aria-hidden="true" viewBox="-162 -54 324 216">${trees + river + roads + buildings + pier}</svg></div>
  <div class="legend"><span>Owned · ${state.tiles.length}/54</span><span>For sale</span><span>Locked</span></div>
  <section></section><footer><button>View plot</button><button>Buy</button></footer>`;
   const [close, view, purchase] = dialog.querySelectorAll(

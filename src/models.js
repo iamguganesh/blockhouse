@@ -105,7 +105,23 @@ const DARK = 0x273947,
   WOOD = 0x9b6b43,
   TRIM = 0xfff1dc,
   GLASS = 0x508299;
+const leaves = new Map();
+let season = 0;
+function tint({ material, pine, color }) {
+  material.color.copy(color);
+  if (season === 2 && !pine)
+    material.color.multiply(new THREE.Color().setRGB(3.2, 0.52, 0.28));
+  if (season === 3) {
+    if (material.vertexColors) material.color.setRGB(1.1, 1.22, 1.45);
+    else material.color.lerp(new THREE.Color(0xe2edf4), 0.79);
+  }
+}
+export function treeSeason(index) {
+  season = index;
+  for (const entry of leaves.values()) tint(entry);
+}
 export function tree(g, x, z, pine) {
+  const first = g.children.length;
   const crown = miniature("crown" + !!pine, (p) => {
     for (const side of [-1, 1])
       p(
@@ -172,6 +188,18 @@ export function tree(g, x, z, pine) {
       [-0.35, 1.9, -0.2, 0.8, 0x86b866],
       [0.05, 2.2, 0, 0.7, 0x97c470],
     ].forEach(([a, y, b, s, c]) => add(g, c, x + a, y, z + b, s, s, s, ball));
+  // Separate the foliage material from the same paint on other buildings.
+  for (const m of g.children.slice(first)) {
+    if (m.geometry === pole) continue;
+    const key = m.material.id + ":" + !!pine;
+    if (!leaves.has(key)) {
+      const material = m.material.clone();
+      const entry = { material, pine, color: m.material.color.clone() };
+      leaves.set(key, entry);
+      tint(entry);
+    }
+    m.material = leaves.get(key).material;
+  }
 }
 function bench(g, x, z, r) {
   const s = sub(g, x, 0, z, r);

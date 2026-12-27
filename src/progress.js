@@ -100,9 +100,16 @@ export function balances(s) {
     total,
     available,
     rent,
+    ferries: s.ferryIncome || 0,
     tolls: s.tollIncome || 0,
     shows: s.showIncome || 0,
-    net: rent + sales + (s.tollIncome || 0) + (s.showIncome || 0) - upkeepCost,
+    net:
+      rent +
+      sales +
+      (s.ferryIncome || 0) +
+      (s.tollIncome || 0) +
+      (s.showIncome || 0) -
+      upkeepCost,
   };
 }
 export function collect(s) {
@@ -128,9 +135,15 @@ export function autoCollect(s) {
   return rent + sales;
 }
 export function closeMonth(s) {
-  const { rent, sales, upkeep, net, shows, tolls } = balances(s);
+  const { rent, sales, upkeep, net, shows, tolls, ferries } = balances(s);
   const month = (s.day - 1) / 30;
-  s.money += net - (s.collected || 0) - (s.salesCollected || 0) - shows - tolls;
+  s.money +=
+    net -
+    (s.collected || 0) -
+    (s.salesCollected || 0) -
+    shows -
+    tolls -
+    ferries;
   s.statements = [
     {
       month,
@@ -138,11 +151,13 @@ export function closeMonth(s) {
       sales,
       upkeep,
       net,
+      ...(ferries ? { ferries } : {}),
       ...(shows ? { shows } : {}),
       ...(tolls ? { tolls } : {}),
     },
     ...(s.statements || []),
   ].slice(0, 12);
+  s.ferryIncome = 0;
   s.tollIncome = 0;
   for (const o of s.objects) if (o.toll) o.toll.month = 0;
   s.showIncome = 0;

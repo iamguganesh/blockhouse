@@ -904,3 +904,30 @@ header button:hover,
   color: #12665d;
   font-weight: 700;
 }
+.forecast {
+ display:flex;
+ gap:5px;
+ margin:9px 0;
+}
+.forecast span {
+ flex:1;
+ text-align:center;
+ padding:7px 2px;
+ font-size:12px;
+ color:#154155;
+ background:#dceef0;
+ border-radius:10px;
+}
+.forecast span b {
+ display:block;
+ font-size:24px;
+ color:#15776f;
+}
+.riverline {
+ padding:10px;
+ text-align:center;
+ color:white;
+ background:#146184;
+ border-radius:9px;
+ margin:8px 0;
+}
