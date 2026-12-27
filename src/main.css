@@ -868,3 +868,14 @@ header button:hover,
 #panel button.transitcard:hover {
   background: #d4efea;
 }
+#panel .catalog.districts button.tile {
+  flex: 1 0 29%;
+  min-width: 80px;
+}
+#panel .catalog.districts button.tile span {
+  font-size: 11px;
+}
+.demand {
+  color: #25625b;
+  font-size: 12px;
+}

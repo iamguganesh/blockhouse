@@ -3,7 +3,7 @@ import test from "node:test";
 import { frontage, lots, selection } from "./src/frontage.js";
 import { fresh, make, normalize } from "./src/sim.js";
 import { facility } from "./src/life.js";
-import { growZones } from "./src/zone.js";
+import { growZones, cancelZone } from "./src/zone.js";
 import { slots } from "./src/civic.js";
 const r = make("road", 0, 0, Math.PI / 2, 18);
 const cells = frontage([r], () => true);
@@ -11,17 +11,17 @@ test("one filled street grows mixed sizes with doors facing its pavement", () =>
   const plots = lots(selection(cells, cells[0], null, "Fill"));
   assert.deepEqual(
     plots.map((p) => p[3]),
-    [3, 5, 7],
+    [15, 1],
   );
   const s = fresh();
   s.objects.push(r);
   s.zones = [{ plots, kind: "house" }];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const o = growZones(s, 4);
     assert.ok(Math.abs(facility(o).entrance.x) < 2);
   }
   normalize(s);
-  assert.equal(s.objects.at(-1).lotW, 7);
+  assert.equal(s.objects.at(-1).lotW, 1);
 });
 test("marquee and paint allow a small house but do not spawn behind another lot", () => {
   const four = selection(cells, cells[0], cells[5], "Marquee");
@@ -40,4 +40,76 @@ test("commercial cells grow employable shops and persist pending development", (
   assert.ok(slots(shop) > 0);
   const reloaded = normalize(JSON.parse(JSON.stringify(s)));
   assert.equal(growZones(reloaded, 4).type, "store");
+});
+
+test("opposite four-row grids pack a full 8 by 8 block from either drag direction", () => {
+  const rows = [make("road", 0, 0, 0, 16), make("road", 0, 20, 0, 16)];
+  const grid = frontage(rows, () => true);
+  const first = grid.find((c) => c.z > 0 && c.x < -6 && c.row === 0);
+  const last = grid.find((c) => c.z > 10 && c.z < 20 && c.x > 6 && c.row === 0);
+  for (const [a, b] of [
+    [first, last],
+    [last, first],
+  ]) {
+    const selected = selection(grid, a, b, "Marquee");
+    assert.equal(selected.length, 64);
+    const plots = lots(selected);
+    assert.equal(plots.length, 1);
+    assert.deepEqual(plots[0].slice(3, 5), [15, 15]);
+  }
+});
+test("a single curb cell is buildable, obstacles split lots and no rear lots appear", () => {
+  assert.deepEqual(lots([cells[0]])[0].slice(3, 5), [1, 1]);
+  const side = cells.filter((q) => q.strip === cells[0].strip && q.col !== 4);
+  assert.deepEqual(
+    lots(side).map((p) => p.slice(3, 5)),
+    [
+      [7, 7],
+      [7, 7],
+    ],
+  );
+});
+test("zero demand waits without starving housing, then workers attract industry", () => {
+  const s = fresh();
+  const road = make("road", 0, 0, 0, 24);
+  s.objects.push(road);
+  const queue = (kind, x) => ({
+    grid: true,
+    kind,
+    plots: [[x, -4, 0, 3, 3, road.id]],
+  });
+  s.zones = [queue("factory", -8), queue("house", 0), queue("store", 8)];
+  const house = growZones(s, 4);
+  assert.equal(house.type, "flat");
+  assert.equal(growZones(s, 20), false);
+  house.units[0].occupied = true;
+  const saved = normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(growZones(saved, 1), false);
+  const plant = growZones(saved, 20);
+  assert.equal(plant.type, "factory");
+  assert.ok(plant.industry && slots(plant) > 0);
+  assert.equal(growZones(saved, 20).type, "store");
+});
+
+test("releasing a partially built zone refunds remaining reservations exactly once", () => {
+  const s = fresh();
+  s.purchases.flat = 2;
+  const road = make("road", 0, 0, 0, 24);
+  s.objects.push(road);
+  const zone = {
+    kind: "house",
+    grid: true,
+    plots: [
+      [0, -4, 0, 3, 3, road.id, 8000],
+      [4, -4, 0, 3, 3, road.id, 8400],
+    ],
+  };
+  s.zones = [zone];
+  s.money -= 16400;
+  const house = growZones(s, 4);
+  assert.ok(cancelZone(s, zone));
+  assert.ok(!cancelZone(s, zone));
+  assert.equal(s.money, 40000);
+  assert.equal(s.purchases.flat, 1);
+  assert.ok(s.objects.includes(house));
 });

@@ -1,3 +1,4 @@
+import { tollCost, rates, tollSite } from "./tolls.js";
 import { castShow } from "./models.js";
 import { quote, recordPurchase } from "./purchases.js";
 import { venues, showing, curtains } from "./shows.js";
@@ -92,7 +93,15 @@ import {
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
 import { frontage, nearestCell, selection, lots } from "./frontage.js";
-import { showCells, growZones, zoneMarks, drawZones } from "./zone.js";
+import {
+  zoneDemand,
+  cancelZone,
+  refundFor,
+  showCells,
+  growZones,
+  zoneMarks,
+  drawZones,
+} from "./zone.js";
 import { batch, gesture } from "./models.js";
 import {
   people,
@@ -478,8 +487,10 @@ function updateRoads() {
   );
   net.interval = Math.max(1.6, 4 - residents.length / 100);
 }
+let pressure;
 let hasStreet = false;
 function sync() {
+  pressure = zoneDemand(state);
   hasStreet =
     !!state.awards?.link ||
     [...linked(state)].some(
@@ -810,12 +821,15 @@ function smoke(time) {
     if (o.cond === 0 || n >= 240) continue;
     const y = properties.get(o.id).base;
     for (let i = 0; i < 12; i++) {
-      const x = (i % 3) * 2 - 2,
+      const x = (((i % 3) * 2 - 2) * (o.lotW || 8)) / 8,
         t = (time * 0.24 + i / 12) % 1;
       puff.position.set(
-        o.x + x * Math.cos(o.a) - 1.55 * Math.sin(o.a) + t * t * 3,
+        o.x +
+          x * Math.cos(o.a) -
+          ((1.55 * (o.lotD || 6)) / 6) * Math.sin(o.a) +
+          t * t * 3,
         y + 6 + t * 4,
-        o.z - x * Math.sin(o.a) - 1.55 * Math.cos(o.a),
+        o.z - x * Math.sin(o.a) - ((1.55 * (o.lotD || 6)) / 6) * Math.cos(o.a),
       );
       puff.scale.setScalar((o.filters ? 0.26 : 0.68) * (0.45 + t));
       puff.updateMatrix();
@@ -1158,6 +1172,7 @@ function finances() {
         "</summary>" +
         row("Rent", r.rent) +
         row("Sales", r.sales) +
+        (r.tolls ? row("Tolls", r.tolls) : "") +
         (r.shows ? row("Shows", r.shows) : "") +
         row("Upkeep", -r.upkeep) +
         "</details>",
@@ -1175,6 +1190,7 @@ function finances() {
       " leased</small>" +
       row("Rent earned", b.rent) +
       row("Shop sales", b.sales) +
+      (b.tolls ? row("Tolls · paid", b.tolls) : "") +
       (b.shows ? row("Shows · paid", b.shows) : "") +
       row("Monthly upkeep", -b.upkeep) +
       "<small>Already collected " +
@@ -1877,6 +1893,14 @@ function improve(o, u) {
   );
 }
 function propertyMenu(o) {
+  if (
+    o.type === "road" &&
+    state.zones?.some((q) => q.grid && q.plots.some((p) => p[5] === o.id))
+  )
+    return panel(
+      "<b>Pending construction</b><small>Keep this road until its reserved lots are built.</small>",
+      [["Back", refresh]],
+    );
   panel("<b data-submenu>" + label(o) + "</b>", [
     ...(refundable(state) === o ? undoOptions() : []),
     ...(o.units?.length > 1
@@ -1900,6 +1924,9 @@ function propertyMenu(o) {
         sel = null;
         build = {
           original: o,
+          lotW: o.lotW,
+          lotD: o.lotD,
+          wide: o.wide,
           type: o.type,
           a: o.a,
           len: o.len,
@@ -2036,6 +2063,60 @@ function clearSelection() {
   build.startCell = build.endCell = null;
   build.paint = [];
 }
+function zoningQueue() {
+  close();
+  const waiting = (state.zones || []).filter((z) => z.grid);
+  const names = {
+    house: "Residential",
+    apartment: "Apartments",
+    factory: "Industrial",
+    store: "Commercial",
+  };
+  panel(
+    "<b>Pending zones</b><small>Tap a district to locate its remaining lots.</small>",
+    [
+      ...waiting.map((z) => [
+        names[z.kind] +
+          " · " +
+          z.plots.length +
+          " lots · " +
+          pressure[z.kind] +
+          "% demand",
+        () => {
+          if (!z.plots.length) return zoningQueue();
+          const [x, y, a, lotW, lotD] = z.plots[0];
+          target.set(x, 0, y);
+          showMark({ type: "flat", x, z: y, a, lotW, lotD }, 0xffcb4f);
+          const count = z.plots.length;
+          panel(
+            "<b>" +
+              names[z.kind] +
+              "</b><small>Release " +
+              count +
+              " unbuilt lots for " +
+              cash(refundFor(z)) +
+              "? Completed buildings stay.</small>",
+            [
+              [
+                "Release lots",
+                () => {
+                  if (count !== z.plots.length) return zoningQueue();
+                  if (cancelZone(state, z)) {
+                    save(state);
+                    hud();
+                  }
+                  zoningQueue();
+                },
+              ],
+              ["Keep", zoningQueue],
+            ],
+          );
+        },
+      ]),
+      ["Done", close],
+    ],
+  );
+}
 function zonePanel() {
   build.mode ??= "Marquee";
   build.cells ??= frontage(state.objects, fits);
@@ -2044,17 +2125,24 @@ function zonePanel() {
     mode === "Paint"
       ? build.paint || []
       : selection(cells, startCell, endCell, mode);
-  const plots = lots(chosen, !!build.roomsPerFloor).filter(
-    ([x, z, a, lotW, lotD]) => fits({ type: "flat", x, z, a, lotW, lotD }),
+  const kind = build.industrial
+    ? "factory"
+    : build.commercial
+      ? "store"
+      : build.roomsPerFloor
+        ? "apartment"
+        : "house";
+  const plots = lots(chosen, !!build.roomsPerFloor, ([x, z, a, lotW, lotD]) =>
+    fits({ type: build.type, x, z, a, lotW, lotD }),
   );
   drawZones(state, plots);
-  showCells(cells, chosen, build.commercial);
+  showCells(cells, chosen, kind);
   const cost = quote(state, build, plots.length);
   const hint = !cells.length
     ? "Build a street first"
     : plots.length
       ? plots
-          .map((p) => (p[3] < 5 ? "S" : p[3] < 7 ? "M" : "L"))
+          .map((p) => (p[3] + 1) / 2 + "×" + (p[4] + 1) / 2)
           .slice(0, 6)
           .join(" · ") +
         " · " +
@@ -2068,52 +2156,84 @@ function zonePanel() {
             : !endCell
               ? "Tap opposite cell"
               : "Start at sidewalk · " +
-                (build.roomsPerFloor ? "3 × 3" : "2 × 2") +
+                (build.roomsPerFloor ? "3 × 3" : "1 × 1") +
                 " minimum";
-  panel("<b>" + label(build) + "</b> · " + hint, [
+  panel(
+    "<b>" +
+      label(build) +
+      "</b> · " +
+      hint +
+      "<small>Demand " +
+      pressure[kind] +
+      "% · " +
+      (kind === "factory"
+        ? pressure.factory
+          ? "Private industry · Keep away from homes"
+          : "Waiting for workers · Pollutes nearby homes"
+        : !pressure[kind]
+          ? "Waiting for demand"
+          : "Drag from the road") +
+      "</small>",
     [
-      "Zone" + (plots.length ? " " + plots.length : ""),
-      () => {
-        if (!plots.length || !spend(cost)) return;
-        recordPurchase(state, build, plots.length);
-        (state.zones ??= []).push({
-          kind: build.commercial
-            ? "store"
-            : build.roomsPerFloor
-              ? "apartment"
-              : "house",
-          rich: build.rich,
-          unlock: build.unlock,
-          special: build.special,
-          plots,
-        });
-        close();
-        hud();
-        save(state);
-      },
-      !plots.length || cost > state.money,
+      [
+        "Zone" + (plots.length ? " " + plots.length : ""),
+        () => {
+          if (!plots.length || !spend(cost)) return;
+          for (const [i, p] of plots.entries())
+            p[6] = quote(state, build, i + 1) - quote(state, build, i);
+          recordPurchase(state, build, plots.length);
+          (state.zones ??= []).push({
+            kind,
+            grid: true,
+            rich: build.rich,
+            unlock: build.unlock,
+            special: build.special,
+            plots,
+          });
+          close();
+          hud();
+          save(state);
+        },
+        !plots.length || cost > state.money,
+      ],
+      ...["Marquee", "Fill", "Paint"].map((m) => [
+        m,
+        () => {
+          clearSelection();
+          build.mode = m;
+          refresh();
+        },
+        mode === m,
+      ]),
+      [
+        "Reset",
+        () => {
+          clearSelection();
+          refresh();
+        },
+      ],
+      ["Done", close],
     ],
-    ...["Marquee", "Fill", "Paint"].map((m) => [
-      m,
-      () => {
-        clearSelection();
-        build.mode = m;
-        refresh();
-      },
-      mode === m,
-    ]),
-    [
-      "Reset",
-      () => {
-        clearSelection();
-        refresh();
-      },
-    ],
-    ["Done", close],
-  ]);
+  );
 }
 function zonePick(p, drag = false) {
-  const q = nearestCell(build.cells, p);
+  let q = nearestCell(build.cells, p);
+  if (
+    drag &&
+    build.mode === "Marquee" &&
+    build.startCell &&
+    (!q || Math.abs(Math.sin(q.a - build.startCell.a)) > 0.001)
+  ) {
+    // Keep the rectangle anchored even over blocked corners and gaps.
+    const first = build.startCell,
+      c = Math.cos(first.a),
+      s = Math.sin(first.a);
+    const dx = p.x - first.x,
+      dz = p.z - first.z;
+    const u = 2 * Math.round((dx * c - dz * s) / 2),
+      v = 2 * Math.round((dx * s + dz * c) / 2);
+    q = { ...first, x: first.x + u * c + v * s, z: first.z - u * s + v * c };
+  }
   if (!q) return;
   if (build.mode === "Paint") {
     const list = (build.paint ??= []);
@@ -2124,7 +2244,7 @@ function zonePick(p, drag = false) {
     build.mode === "Fill" ||
     !build.startCell ||
     (!drag && build.endCell) ||
-    build.startCell.strip !== q.strip
+    Math.abs(Math.sin(build.startCell.a - q.a)) > 0.001
   ) {
     build.startCell = q;
     build.endCell = null;
@@ -2311,6 +2431,12 @@ function placeRoad(points, finish = false) {
   roadHover = null;
   changed();
   if (finish) close();
+  else
+    showCells(
+      frontage(state.objects.slice(-segments.length), fits),
+      [],
+      "house",
+    );
 }
 function hoverRoad(e) {
   const points = build.points;
@@ -2957,6 +3083,113 @@ function educationDesk() {
   );
 }
 
+function tollPanel() {
+  const q = build.at,
+    gate = q?.road.toll;
+  const issue = tollSite(through.net(), q);
+  const controls = [];
+  if (q)
+    showMark(
+      { ...q.road, x: q.x, z: q.z, len: 1.1 },
+      issue ? 0xff795d : 0x55eea6,
+    );
+  else mark.visible = false;
+  if (gate) return manageToll(q.road);
+  controls.push([
+    "Install " + cash(tollCost),
+    () => {
+      if (issue || !spend(tollCost)) return;
+      q.road.toll = { offset: q.along, rate: 2 };
+      sound.play("build");
+      close();
+      changed();
+      manageToll(q.road);
+    },
+    !!issue || state.money < tollCost,
+  ]);
+  const gates = state.objects.filter((o) => o.toll);
+  panel(
+    "<b>Visitor tolls</b><strong>" +
+      cash(state.tollIncome || 0) +
+      " this month</strong><small>" +
+      (q
+        ? issue || "Visitor route · ₹2 per trip"
+        : "Tap a road carrying highway visitors") +
+      "</small>",
+    [
+      ...controls,
+      ["Done", close],
+      ...gates.map((o, i) => [
+        "Gate " + (i + 1) + " · " + cash(o.toll.month || 0),
+        () => manageToll(o),
+      ]),
+    ],
+  );
+}
+function manageToll(o) {
+  close();
+  const g = o.toll;
+  const x = o.x + Math.cos(o.a) * g.offset,
+    z = o.z - Math.sin(o.a) * g.offset;
+  target.set(x, 0, z);
+  const live = through
+    .net()
+    .entries.some((e) =>
+      e.routes.some((r) => r.gates.some((g) => g.road === o)),
+    );
+  panel(
+    '<b>Visitor toll</b><strong id="gateRevenue"></strong><section class="standing" id="passes"></section><small>' +
+      (live
+        ? "One fee per trip. Higher rates reduce visitor traffic."
+        : "No visitor route. Check connections and road condition.") +
+      " Residents, buses and service vehicles pass free.</small>",
+    [
+      ...rates.map((rate) => [
+        rate ? cash(rate) : "Free",
+        () => {
+          g.rate = rate;
+          draw();
+          save(state);
+          manageToll(o);
+        },
+        g.rate === rate,
+      ]),
+      [
+        "Remove",
+        () =>
+          panel("Remove this toll without a refund?", [
+            [
+              "Remove toll",
+              () => {
+                delete o.toll;
+                close();
+                changed();
+              },
+            ],
+            ["Keep", () => manageToll(o)],
+          ]),
+      ],
+      ["Done", close],
+    ],
+  );
+  screen = () => {
+    if (!$("passes")) return;
+    $("gateRevenue").textContent = cash(g.month || 0) + " this month";
+    $("passes").textContent =
+      (g.count || 0) +
+      (g.count === 1 ? " paid trip · " : " paid trips · ") +
+      cash(g.earned || 0) +
+      " lifetime";
+  };
+  screen();
+}
+function tollTool() {
+  close();
+  build = { tollTool: true, group: "Roads", type: "toll" };
+  bar();
+  refresh();
+}
+
 function signalPanel() {
   const q = build.at;
   const road = q?.road;
@@ -2968,6 +3201,7 @@ function signalPanel() {
       .lights.find((j) => Math.hypot(q.x - j.x, q.z - j.z) < 5);
     valid =
       !near &&
+      (!road.toll || Math.abs(q.along - road.toll.offset) > 3) &&
       !Number.isFinite(road.signal) &&
       Math.abs(q.along) <= road.len / 2 - 3;
     hint = valid
@@ -2997,10 +3231,12 @@ function signalPanel() {
 }
 function refresh() {
   if (build?.lineTool) return linePanel();
+  if (build?.tollTool) return tollPanel();
   if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
     if (build.deal) return dealPanel();
-    if (build.type === "flat" || build.commercial) return zonePanel();
+    if (build.type === "flat" || build.commercial || build.industrial)
+      return zonePanel();
     if (build.type === "road") return roadPanel();
   }
   if (build) {
@@ -3151,6 +3387,10 @@ function refresh() {
         (o.load || 0) +
         "% capacity" +
         (o.load > 100 ? " · Traffic noise" : "");
+      actions.push([
+        o.toll ? "Toll · " + cash(o.toll.rate) : "Add toll",
+        () => (o.toll ? manageToll(o) : tollTool()),
+      ]);
       if (!o.wide) {
         const wider = { ...o, wide: true, original: o };
         const fee = Math.ceil(o.len * 130);
@@ -3179,8 +3419,9 @@ function refresh() {
           },
         ]);
     }
-    const repair = Math.ceil(((100 - o.cond) * price(o)) / 300),
-      cost = Math.ceil(price(o) * 0.5);
+    const base = o.industry ? 4800 : price(o),
+      repair = Math.ceil(((100 - o.cond) * base) / 300),
+      cost = Math.ceil(base * 0.5);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (f.capacity) html += " · Capacity " + f.capacity;
     if (venues[o.type]) {
@@ -3360,9 +3601,10 @@ const groups = [
     "Zones",
     "▦",
     [
-      ["flat"],
-      ["flat", { roomsPerFloor: 5 }],
+      ["flat", { special: "Residential" }],
       ["store", { commercial: true, special: "Commercial" }],
+      ["factory", { industrial: true, special: "Industrial" }],
+      ["flat", { roomsPerFloor: 5 }],
       ["flat", { rich: true }],
       ["flat", { rich: true, roomsPerFloor: 5 }],
     ],
@@ -3437,6 +3679,9 @@ function bar() {
           },
         ];
       });
+      if (name === "Zones" && state.zones?.some((z) => z.grid))
+        options.push(["Pending zones", zoningQueue]);
+      if (name === "Roads") options.push(["Tolls", tollTool]);
       if (name === "Services") {
         options.unshift(["Utilities", utilityDesk]);
         options.push(
@@ -3453,7 +3698,21 @@ function bar() {
           },
         ]);
       }
-      panel("<b>" + name + "</b>", [...options, ["Close", close]]);
+      panel(
+        "<b>" +
+          name +
+          "</b>" +
+          (name === "Zones"
+            ? ' <span class="demand">Demand · R ' +
+              pressure.house +
+              "% · C " +
+              pressure.store +
+              "% · I " +
+              pressure.factory +
+              "%</span>"
+            : ""),
+        [...options, ["Close", close]],
+      );
       if (name === "Roads") roadTiles();
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
@@ -3479,6 +3738,12 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
+        if (name === "Zones" && props?.special && !props.unlock) {
+          card.querySelector("span").textContent = props.special;
+          card.style.borderBottom =
+            "4px solid " +
+            { flat: "#38bb78", store: "#3095e9", factory: "#f4ac24" }[type];
+        }
         if (props?.rich || props?.unlock)
           card.insertAdjacentHTML(
             "beforeend",
@@ -3486,6 +3751,8 @@ function bar() {
           );
       });
       $("panel").lastElementChild.classList.add("catalog");
+      if (name === "Zones")
+        $("panel").lastElementChild.classList.add("districts");
       buttons[buttons.length - 1].textContent = "×";
       buttons[buttons.length - 1].setAttribute("aria-label", "Close");
     };
@@ -3624,7 +3891,7 @@ function tap(x, y) {
   }
   const p = pickTerrain();
   if (!build || !p) return close();
-  if (build.signalTool) {
+  if (build.signalTool || build.tollTool) {
     build.at = roadside(state.objects, p);
     return refresh();
   }
@@ -3664,7 +3931,10 @@ function tap(x, y) {
           : 0);
     return refresh();
   }
-  if (!build.original && (build.type === "flat" || build.commercial)) {
+  if (
+    !build.original &&
+    (build.type === "flat" || build.commercial || build.industrial)
+  ) {
     return zonePick(p);
   }
   if (!build.original && build.type === "road") {
@@ -3848,6 +4118,10 @@ el.onpointermove = (e) => {
 };
 el.onpointerup = (e) => {
   if (build) delete build.dragStart;
+  if (zoneDrag?.started && !multi && build?.cells && build.mode === "Marquee") {
+    const p = landAt(e.clientX, e.clientY);
+    if (p) zonePick(p, true);
+  }
   pts.delete(e.pointerId);
   if (!pts.size && multi && build?.type === "road" && !build.original)
     refresh();
@@ -3984,6 +4258,7 @@ function daily() {
   save(state);
 }
 function hour() {
+  pressure = zoneDemand(state);
   const receipts = curtains(state);
   if (receipts) note("Show fees · +" + cash(receipts));
   updateFestival();
@@ -4065,8 +4340,8 @@ renderer.setAnimationLoop((now) => {
   }
   smoke(state.clock * 2.5);
   emergencyMarker(state.clock * 2.5);
-  const completed = growZones(state, dt * speed);
-  const zone = state.zones?.[0];
+  const completed = growZones(state, dt * speed, pressure);
+  const zone = state.zones?.[0]?.paused ? null : state.zones?.[0];
   crane.visible = frame.visible = !!zone;
   if (zone) {
     const [x, z, angle, lotW, lotD] = zone.plots[0];
@@ -4102,15 +4377,11 @@ renderer.setAnimationLoop((now) => {
     save(state);
     note(
       label(completed) +
-        (completed.investor || completed.type === "store"
+        (completed.investor || completed.industry || completed.type === "store"
           ? " ready · Hiring"
           : " ready · Set rent"),
     );
-    if (build?.cells) {
-      delete build.cells;
-      clearSelection();
-      refresh();
-    }
+    if (build?.cells) refresh();
   }
   const message = shuttle(state, dt * speed);
   if (message) {
@@ -4128,7 +4399,12 @@ renderer.setAnimationLoop((now) => {
   }
   const buses = lines.filter((r) => !r.error && r.mode === "Bus");
   through.net().buses = buses;
+  const previousTolls = state.tollIncome;
   through(state, dt * speed, buses);
+  if (previousTolls !== state.tollIncome) {
+    $("money").textContent = cash(state.money);
+    if ($("passes") && screen) screen();
+  }
   if (lines.length) {
     const finished = runLines(state, lines, active, through.net(), dt * speed, [
       ...through.cars().filter((c) => c.route),

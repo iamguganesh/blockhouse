@@ -4,7 +4,12 @@ export const cell = 2;
 export function frontage(objects, fits) {
   const cells = [];
   for (const road of objects) {
-    if (road.type !== "road" || road.highway || road.cond === 0 || road.len < 4)
+    if (
+      road.type !== "road" ||
+      road.highway ||
+      road.cond === 0 ||
+      road.len < cell
+    )
       continue;
     const count = Math.floor(road.len / cell);
     for (const side of [-1, 1]) {
@@ -18,7 +23,15 @@ export function frontage(objects, fits) {
           const x = road.x + c * u - s * v,
             z = road.z - s * u - c * v;
           if (!fits({ type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 })) break;
-          cells.push({ x, z, a, col, row, strip: road.id + ":" + side });
+          cells.push({
+            x,
+            z,
+            a,
+            col,
+            row,
+            road: road.id,
+            strip: road.id + ":" + side,
+          });
         }
     }
   }
@@ -48,61 +61,102 @@ export function selection(cells, first, last, mode) {
     return strip.filter((q) => q.col >= lo && q.col <= hi);
   }
   if (!last) return [first];
-  return strip.filter(
-    (q) =>
-      q.col >= Math.min(first.col, last.col) &&
-      q.col <= Math.max(first.col, last.col) &&
-      q.row >= Math.min(first.row, last.row) &&
-      q.row <= Math.max(first.row, last.row),
-  );
+  // Project the marquee onto the starting street, including the opposite
+  // frontage of a block when two four-row strips meet.
+  const project = axes(first);
+  const [u, v] = project(last);
+  return cells.filter((q) => {
+    if (Math.abs(Math.sin(q.a - first.a)) > 0.001) return false;
+    const [x, y] = project(q);
+    if (
+      q.strip !== first.strip &&
+      (Math.cos(q.a - first.a) > -0.99999 ||
+        Math.abs(y + (first.row + q.row - 7) * cell) > 0.45 ||
+        Math.abs(x / cell - Math.round(x / cell)) > 0.025)
+    )
+      return false;
+    return (
+      x >= Math.min(0, u) - 0.01 &&
+      x <= Math.max(0, u) + 0.01 &&
+      y >= Math.min(0, v) - 0.01 &&
+      y <= Math.max(0, v) + 0.01
+    );
+  });
 }
-export function lots(cells, apartment = false) {
+function axes(origin) {
+  const c = Math.cos(origin.a),
+    s = Math.sin(origin.a);
+  return (q) => [
+    (q.x - origin.x) * c - (q.z - origin.z) * s,
+    -(q.x - origin.x) * s - (q.z - origin.z) * c,
+  ];
+}
+export function lots(cells, apartment = false, fits = () => true) {
   const plots = [],
-    min = apartment ? 3 : 2;
-  for (const strip of new Set(cells.map((q) => q.strip))) {
-    const columns = new Map();
-    for (const q of cells)
-      if (q.strip === strip) {
-        if (!columns.has(q.col)) columns.set(q.col, []);
-        columns.get(q.col)[q.row] = q;
-      }
-    const depth = (i) => {
-      let d = 0;
-      while (columns.get(i)?.[d]) d++;
-      return d;
-    };
-    const keys = [...columns.keys()].sort((a, b) => a - b);
-    for (let i = keys[0]; i <= keys.at(-1); ) {
-      let run = 0;
-      while (depth(i + run) >= min) run++;
-      if (run < min) {
-        i++;
+    remaining = new Set(cells),
+    min = apartment ? 3 : 1;
+  // Sweep each pavement. Each rectangle starts at an actual curb, so no
+  // rear-only parcels are created. Greedily maximize area at each anchor.
+  const strips = new Map();
+  for (const q of cells)
+    if (q.row === 0) {
+      if (!strips.has(q.strip)) strips.set(q.strip, []);
+      strips.get(q.strip).push(q);
+    }
+  for (const edge of strips.values()) {
+    edge.sort((a, b) => a.col - b.col);
+    const start = edge[0],
+      project = axes(start),
+      grid = new Map();
+    for (const q of remaining) {
+      if (q.strip !== start.strip && Math.cos(q.a - start.a) > -0.99999)
         continue;
+      const [u, v] = project(q),
+        x = Math.round(u / cell),
+        y = Math.round(v / cell);
+      if (
+        y < 0 ||
+        y > 7 ||
+        Math.abs(x * cell - u) > 0.05 ||
+        Math.abs(y * cell - v) > 0.45
+      )
+        continue;
+      if (q.strip !== start.strip && (y < 4 || q.row !== 7 - y)) continue;
+      grid.set(x * 8 + y, q);
+    }
+    for (const anchor of edge) {
+      if (!remaining.has(anchor)) continue;
+      const base = (anchor.col - start.col) * 8;
+      let limit = 8,
+        best;
+      for (let w = 1; w <= 8; w++) {
+        let d = 0;
+        while (d < limit && remaining.has(grid.get(base + (w - 1) * 8 + d)))
+          d++;
+        if (d < min) break;
+        limit = d;
+        if (w < min) continue;
+        for (; d >= min && w * d > (best?.area || 0); d--) {
+          const end = grid.get(base + (w - 1) * 8 + d - 1);
+          const plot = [
+            (anchor.x + end.x) / 2,
+            (anchor.z + end.z) / 2,
+            anchor.a,
+            w * cell - 1,
+            d * cell - 1,
+            anchor.road,
+          ];
+          if (fits(plot)) {
+            best = { plot, w, d, area: w * d };
+            break;
+          }
+        }
       }
-      const w =
-        run <= 4
-          ? run
-          : apartment
-            ? 3
-            : run === 7
-              ? 3
-              : run === 5 || run === 6
-                ? 2
-                : [2, 4, 3][plots.length % 3];
-      const d = Math.min(
-        w,
-        ...Array.from({ length: w }, (_, k) => depth(i + k)),
-      );
-      const start = columns.get(i)[0],
-        end = columns.get(i + w - 1)[d - 1];
-      plots.push([
-        (start.x + end.x) / 2,
-        (start.z + end.z) / 2,
-        start.a,
-        w * cell - 1,
-        d * cell - 1,
-      ]);
-      i += w;
+      if (!best) continue;
+      plots.push(best.plot);
+      for (let i = 0; i < best.w; i++)
+        for (let j = 0; j < best.d; j++)
+          remaining.delete(grid.get(base + i * 8 + j));
     }
   }
   return plots;

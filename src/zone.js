@@ -23,13 +23,72 @@ export function zonePlots(from, to, fits) {
   return plots;
 }
 
-export function growZones(s, dt) {
-  const zone = s.zones?.[0];
-  if (!zone) return false;
-  zone.time = (zone.time || 0) + dt;
+export function zoneDemand(s) {
+  let population = 0,
+    vacant = 0,
+    stores = 0,
+    workers = 0,
+    industry = 0;
+  for (const o of s.objects) {
+    if (o.type === "store" && o.cond) stores++;
+    if (o.type === "factory" && o.cond) industry++;
+    for (const u of o.units || []) {
+      if (!u.occupied) vacant++;
+      for (const p of u.family || []) {
+        population++;
+        if (p.age >= 18 && !p.job) workers++;
+      }
+    }
+  }
+  const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  const house = clamp(100 - 18 * vacant + Math.min(30, population * 2));
+  return {
+    house,
+    apartment: house,
+    store: clamp(population * 18 - stores * 65),
+    factory: clamp(workers * 22 + stores * 10 - industry * 35),
+  };
+}
+export function growZones(s, dt, pressure) {
+  if (!s.zones?.length || dt <= 0) return false;
+  pressure ??= zoneDemand(s);
+  // Paid legacy plots and signed investor contracts keep their original timing.
+  let rate = 0;
+  const index = s.zones.findIndex((z) => {
+    rate = z.grid ? pressure[z.kind] / 100 : 1;
+    if (!rate) return false;
+    if (z.grid) {
+      const i = z.plots.findIndex((p) =>
+        s.objects.some((o) => o.id === p[5] && o.cond !== 0),
+      );
+      if (i < 0) return false;
+      if (i) [z.plots[0], z.plots[i]] = [z.plots[i], z.plots[0]];
+    }
+    return true;
+  });
+  if (index < 0) {
+    s.zones[0].paused = true;
+    return false;
+  }
+  if (index) s.zones.unshift(...s.zones.splice(index, 1));
+  const zone = s.zones[0];
+  zone.paused = false;
+  zone.time = (zone.time || 0) + dt * rate;
   if (zone.time < (zone.investor ? 10 : BUILD_SECONDS)) return false;
   zone.time = 0;
   const [x, z, a = 0, lotW, lotD] = zone.plots.shift();
+  if (zone.kind === "factory" && !zone.investor) {
+    const o = {
+      ...make("factory", x, z, a),
+      lotW,
+      lotD,
+      zoned: true,
+      industry: true,
+    };
+    s.objects.push(o);
+    if (!zone.plots.length) s.zones.shift();
+    return o;
+  }
   if (zone.investor) {
     const o = { ...make(zone.kind, x, z, zone.a), investor: zone.investor };
     s.objects.push(o);
@@ -73,30 +132,35 @@ const soil = new THREE.MeshBasicMaterial({
   transparent: true,
   opacity: 0.62,
 });
-const purchased = soil.clone();
-purchased.color.set(0xffb741);
+const colors = {
+  house: 0x4cefa7,
+  apartment: 0x1bb777,
+  store: 0x47baff,
+  factory: 0xffb637,
+};
+const zoneMaterials = Object.fromEntries(
+  Object.entries(colors).map(([k, c]) => {
+    const m = soil.clone();
+    m.color.set(c);
+    return [k, m];
+  }),
+);
 export function drawZones(s, preview = []) {
   for (const m of zoneMarks.children) if (m.isInstancedMesh) m.dispose();
   zoneMarks.clear();
-  const plots = [...(s.zones || []).flatMap((q) => q.plots), ...preview];
-  for (const [x, z, a = 0, w = 5, d = 5] of plots) {
-    const m = new THREE.Mesh(
-      slab,
-      preview.some(([a, b]) => a === x && b === z) ? soil : purchased,
-    );
-    m.scale.set(w / 5, 1, d / 5);
-    m.rotation.y = a;
-    m.position.set(x, height(x, z) + 0.25, z);
-    const zone = s.zones?.find(
-      (q) => q.investor && q.plots[0][0] === x && q.plots[0][1] === z,
-    );
-    if (zone) {
-      m.scale.set(ITEMS[zone.kind].w / 5, 1, ITEMS[zone.kind].d / 5);
-      m.rotation.y = zone.a;
+  for (const zone of [...(s.zones || []), { plots: preview }])
+    for (const [x, z, a = 0, w = 5, d = 5] of zone.plots) {
+      const m = new THREE.Mesh(slab, zoneMaterials[zone.kind] || soil);
+      m.scale.set(w / 5, 1, d / 5);
+      m.rotation.y = a;
+      m.position.set(x, height(x, z) + 0.25, z);
+      if (zone.investor) {
+        m.scale.set(ITEMS[zone.kind].w / 5, 1, ITEMS[zone.kind].d / 5);
+        m.rotation.y = zone.a;
+      }
+      m.renderOrder = 3;
+      zoneMarks.add(m);
     }
-    m.renderOrder = 3;
-    zoneMarks.add(m);
-  }
 }
 
 const gridMaterial = new THREE.MeshBasicMaterial({
@@ -109,9 +173,9 @@ const gridMaterial = new THREE.MeshBasicMaterial({
 const selectedMaterial = gridMaterial.clone();
 selectedMaterial.color.set(0x12a16d);
 selectedMaterial.opacity = 0.77;
-export function showCells(cells, chosen, commercial) {
-  selectedMaterial.color.set(commercial ? 0x1c7ed9 : 0x12a16d);
-  soil.color.set(commercial ? 0x65caff : 0x4cefa7);
+export function showCells(cells, chosen, kind) {
+  selectedMaterial.color.set(colors[kind]);
+  soil.color.set(colors[kind]);
   const selected = new Set(chosen);
   for (const on of [true, false]) {
     const list = cells.filter((q) => selected.has(q) === on);
@@ -132,4 +196,18 @@ export function showCells(cells, chosen, commercial) {
     mesh.renderOrder = 2;
     zoneMarks.add(mesh);
   }
+}
+
+export function refundFor(zone) {
+  return zone.plots.reduce((total, p) => total + (p[6] || 0), 0);
+}
+export function cancelZone(s, zone) {
+  const index = s.zones?.indexOf(zone) ?? -1;
+  if (index < 0 || !zone.grid) return false;
+  s.zones.splice(index, 1);
+  s.money += refundFor(zone);
+  const key = zone.kind === "house" ? "flat" : zone.kind;
+  if (s.purchases?.[key])
+    s.purchases[key] = Math.max(0, s.purchases[key] - zone.plots.length);
+  return true;
 }

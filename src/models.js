@@ -558,6 +558,11 @@ function ribbon(g, o, width, color, off, lift) {
   g.add(m);
 }
 export function model(o, exits = []) {
+  if (o.type === "factory" && o.lotW) {
+    const g = model({ ...o, lotW: undefined, lotD: undefined });
+    g.children[0].scale.set(o.lotW / 8, 1, o.lotD / 6);
+    return g;
+  }
   const g = new THREE.Group(),
     t = o.type,
     { w, d } = box2(o);
@@ -608,6 +613,49 @@ export function model(o, exits = []) {
     return g;
   }
   if (t === "road") {
+    if (o.toll) {
+      const at = o.toll.offset;
+      const y = height(o.x + at * Math.cos(o.a), o.z - at * Math.sin(o.a));
+      const gate = miniature(
+        "toll" + !!o.wide + ":" + !!o.toll.rate,
+        (part) => {
+          const span = o.wide ? 5.1 : 2.98;
+          const beam = (...args) => part("block", ...args);
+          for (const side of [-1, 1]) {
+            const z = (side * span) / 2;
+            beam(0x28445b, 0, 1.44, z, 0.2, 2.82, 0.19);
+            for (let i = 0; i < 3; i++)
+              beam(0xffbf3b, 0, 0.36 + i * 0.37, z, 0.23, 0.18, 0.22);
+            beam(0x18415c, side * 0.39, 2.86, 0, 0.1, 0.66, span - 0.24);
+            for (let i = -1; i <= 1; i += 2) {
+              beam(
+                o.toll.rate ? 0x5efbc2 : 0xffcd60,
+                side * 0.455,
+                2.84,
+                span * i * 0.26,
+                0.04,
+                0.13,
+                0.38,
+              );
+              beam(
+                0x253349,
+                side * 0.26,
+                2.41,
+                span * i * 0.26,
+                0.19,
+                0.25,
+                0.29,
+              );
+            }
+          }
+          beam(0xffbc39, 0, 3.23, 0, 1, 0.13, span + 0.32);
+          beam(0x146c70, 0, 3.32, 0, 0.82, 0.08, span + 0.05);
+          beam(0xffe8aa, 0, 0.186, 0, 0.12, 0.02, span);
+        },
+      );
+      gate.position.set(at, y, 0);
+      g.add(gate);
+    }
     if (o.highway) {
       const ground = (x, z) =>
         height(

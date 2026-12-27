@@ -72,7 +72,9 @@ export const slots = (o) =>
   o.type === "store"
     ? 2 * (o.level || 1)
     : o.type === "factory"
-      ? 16
+      ? o.industry
+        ? Math.min(32, Math.max(1, Math.round((o.lotW * o.lotD) / 3)))
+        : 16
       : o.type === "company"
         ? 24
         : 0;

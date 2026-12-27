@@ -89,7 +89,17 @@ export function highwayTraffic(scene) {
   function rebuild(objects) {
     const id = objects
       .filter((o) => ["road", "bridge", "circle"].includes(o.type))
-      .map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond === 0, o.signal, o.wide])
+      .map((o) => [
+        o.id,
+        o.x,
+        o.z,
+        o.a,
+        o.len,
+        o.cond === 0,
+        o.signal,
+        o.wide,
+        o.toll?.offset,
+      ])
       .join("|");
     if (id === key && net && net.h === objects.find((o) => o.highway))
       return net;
@@ -275,7 +285,7 @@ export function highwayTraffic(scene) {
       ...(state.trips || []),
       ...buses,
     ];
-    step(net, cars, dt, others);
+    step(net, cars, dt, others, state);
     for (const mesh of trim) mesh.count = 0;
     for (const { main, name, mesh, j } of lamps)
       mesh.visible = phase(j, main) === name;

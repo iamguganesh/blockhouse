@@ -37,7 +37,11 @@ export function facility(o) {
       }[o.type] || 0;
   const entrance = local(
     o,
-    o.type === "flat" ? -0.8 : o.type === "store" ? 1.4 : 0,
+    o.type === "flat"
+      ? (-0.8 * box2(o).w) / 5
+      : o.type === "store"
+        ? (1.4 * box2(o).w) / 5
+        : 0,
     box2(o).d / 2 + 0.45,
   );
   const points = Array.from({ length: capacity }, (_, i) =>

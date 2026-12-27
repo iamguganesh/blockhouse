@@ -1,3 +1,4 @@
+import { mapTolls, collectToll, firstGate } from "./tolls.js";
 import { crossing, speedFactor } from "./streets.js";
 import { network, dist, lane, curved, atDistance, elevation } from "./roads.js";
 
@@ -169,6 +170,7 @@ export function layout(objects) {
     }
     if (routes.length) entries.push({ x: start.x, routes, index: 0 });
   }
+  mapTolls(entries, objects);
   return {
     h,
     lights,
@@ -343,7 +345,7 @@ function move(c, dt, limit, gap) {
   c.v = Math.min(cap, c.v + dt * 4);
   return Math.min(Math.max(0, gap), c.v * dt);
 }
-export function step(net, cars, seconds, others = []) {
+export function step(net, cars, seconds, others = [], state) {
   const { h, entries } = net;
   if (!h || !seconds) return;
   const count = Math.ceil(seconds * 20),
@@ -378,11 +380,14 @@ export function step(net, cars, seconds, others = []) {
           if (entry && !cars.some((o) => o.entry === entry && o.s < 20)) {
             const choices = entry.routes.filter((r) => r.side === c.side);
             c.route = choices[entry.index++ % choices.length];
+            c.paid = false;
             c.entry = entry;
             c.s = 0;
             c.x = c.route.points[0].x;
             c.merging = false;
-            entry.next = net.time + (net.interval ?? 4);
+            // More drivers stay on the highway as the visitor fee increases.
+            const rate = firstGate(c.route)?.road.toll.rate || 0;
+            entry.next = net.time + (net.interval ?? 4) + rate * 0.85;
             continue;
           }
         }
@@ -432,9 +437,11 @@ export function step(net, cars, seconds, others = []) {
           );
       }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
+      const before = c.s;
       c.s += c.merging
         ? 7 * dt
         : move(c, dt, slow ? 1.25 : 4.2 * speedFactor(net, c), gap);
+      if (state) collectToll(state, c, before);
       Object.assign(c, atDistance(r.points, c.s));
       c.lift = c.rise || elevation(net.bridges, c, c.angle);
       if (c.s >= r.len) {
