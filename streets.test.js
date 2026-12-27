@@ -79,3 +79,8 @@ test("engines attenuate with distance and zoom and parked cars stay silent", () 
   assert.equal(mix({ kind: "waste" }).siren, 0);
   assert(mix({ kind: "clinic" }).siren > 0);
 });
+test("natural trees clear the roofline but stay outside the house lot", () => {
+  const near = [3, 0, 1], far = [5, 0, 1];
+  const cut = forestIndex([near, far]);
+  assert.deepEqual([...cut([make("flat", 0, 0)])], [near]);
+});

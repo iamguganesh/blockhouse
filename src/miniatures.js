@@ -1,7 +1,25 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 // Bake small coloured components into one draw per moving joint or fixed assembly.
+const triangle = new T.Shape();
+triangle.moveTo(-0.5, 0);
+triangle.lineTo(0.5, 0);
+triangle.lineTo(0, 1);
+triangle.closePath();
+const wedge = new T.Shape();
+wedge.moveTo(0, 0);
+wedge.lineTo(1, 0);
+wedge.lineTo(0, 1);
+wedge.closePath();
 const shapes = {
+  wedge: new T.ExtrudeGeometry(wedge, {
+    depth: 1,
+    bevelEnabled: false,
+  }).translate(0, 0, -0.5),
+  gable: new T.ExtrudeGeometry(triangle, {
+    depth: 1,
+    bevelEnabled: false,
+  }).translate(0, 0, -0.5),
   block: new T.BoxGeometry(),
   soft: new RoundedBoxGeometry(1, 1, 1, 1, 0.19),
   oval: new T.SphereGeometry(0.5, 10, 8),

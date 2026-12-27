@@ -112,6 +112,18 @@ export function growZones(s, dt, pressure) {
   o.zoned = true;
   o.rich = !!zone.rich;
   if (zone.kind === "apartment") apartments(o);
+  else {
+    // Avoid repeating the silhouettes of the nearest three houses.
+    const nearby = s.objects
+      .filter((b) => b.type === "flat" && !b.roomsPerFloor)
+      .map((b) => ({ style: b.style, d: (x - b.x) ** 2 + (z - b.z) ** 2 }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3);
+    const choices = [0, 1, 2, 3, 4, 5, 6].filter(
+      (style) => !nearby.some((b) => b.style === style),
+    );
+    o.style = choices[Math.floor(Math.random() * choices.length)];
+  }
   if (zone.unlock) {
     Object.assign(o, { special: zone.special, unlock: zone.unlock });
     while (o.floors < 10) addFloor(o);

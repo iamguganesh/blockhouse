@@ -73,3 +73,45 @@ test("residents grow across life stages and share geometry without sharing poses
   );
   assert.ok(b.userData.elbows[0].rotation.x < -1);
 });
+
+import { passenger, fleetStyles } from "./src/fleet.js";
+import { growZones } from "./src/zone.js";
+import { addFloor } from "./src/sim.js";
+test("each passenger body shares a mesh with its own repeats and fits a parking bay", () => {
+  const geometry = new Set();
+  for (let i = 0; i < fleetStyles.length; i++) {
+    const m = passenger(i);
+    check(m, fleetStyles[i]);
+    assert.equal(m.geometry, passenger(i + fleetStyles.length).geometry);
+    geometry.add(m.geometry);
+    m.geometry.computeBoundingBox();
+    const { min, max } = m.geometry.boundingBox;
+    assert.ok(min.z >= -1.06 && max.z <= 1.06 && min.x >= -0.6 && max.x <= 0.6);
+  }
+  assert.equal(geometry.size, 6);
+});
+test("new streets avoid duplicate neighbors and roofs survive floor upgrades", () => {
+  const state = {
+    objects: [],
+    zones: [
+      {
+        kind: "house",
+        plots: Array.from({ length: 14 }, (_, i) => [6 * i, 0]),
+      },
+    ],
+  };
+  const styles = [];
+  while (state.zones.length) {
+    const o = growZones(state, 5);
+    assert.ok(!styles.slice(-3).includes(o.style));
+    styles.push(o.style);
+  }
+  for (let style = 2; style <= 6; style++) {
+    const o = make("flat", 0, 0);
+    o.style = style;
+    check(model(o), "house " + style);
+    addFloor(o);
+    o.units[1].quality = 3;
+    check(model(o), "upgraded " + style);
+  }
+});

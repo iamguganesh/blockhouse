@@ -1,3 +1,4 @@
+import { passenger, fleetStyles } from "./fleet.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { layout, spawn, step, phase } from "./junctions.js";
@@ -7,12 +8,14 @@ import { motorwayTrim } from "./details.js";
 // Four streams of through traffic with fixed draw cost.
 export function highwayTraffic(scene) {
   const count = 144;
-  const trim = [false, true].map((truck) => {
-    const body = motorwayTrim(truck);
+  const trim = [
+    motorwayTrim(true),
+    ...fleetStyles.map((_, i) => passenger(i)),
+  ].map((body) => {
     const mesh = new THREE.InstancedMesh(body.geometry, body.material, count);
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = truck;
+    mesh.castShadow = true;
     scene.add(mesh);
     return mesh;
   });
@@ -41,14 +44,11 @@ export function highwayTraffic(scene) {
     0xe8debd, 0x4276a4, 0xfccc63, 0xc54837, 0xf5f6f7, 0x4e867f, 0x49516b,
   ];
   const dummy = new THREE.Object3D();
+  const paints = palette.map((hex) => new THREE.Color(hex));
   for (let i = 0; i < count; i++) {
-    const paint = new THREE.Color(palette[(i * 3) % 7]);
-    parts[0].setColorAt(i, paint);
-    parts[5].setColorAt(
-      i,
-      i % 4 >= 2 && i % 5 === 0 ? new THREE.Color(0xc5d0d5) : paint,
-    );
+    parts[0].setColorAt(i, paints[0]);
   }
+  parts[5].material.color.setHex(0xc5d0d5);
   parts[2].material.emissive.setHex(0xffda78);
   parts[3].material.emissive.setHex(0x9b1911);
   const shadows = new THREE.InstancedMesh(
@@ -273,10 +273,23 @@ export function highwayTraffic(scene) {
     }
     return net;
   }
-  const update = (state, dt, buses = []) => {
+  // Keep offscreen vehicles in the simulation but skip their render work.
+  const view = new THREE.Frustum(),
+    projection = new THREE.Matrix4(),
+    bounds = new THREE.Sphere(new THREE.Vector3(), 2.3);
+  const update = (state, dt, buses = [], camera) => {
+    if (camera) {
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(
+        projection.multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      );
+    }
     const r = net.h;
     shadows.visible = !!r;
-    for (const m of parts) m.visible = !!r;
+    for (const m of [...parts, ...trim]) m.visible = !!r;
     if (!r) return;
     const others = [
       ...Object.values(state.vehicles || {}).filter((c) =>
@@ -289,6 +302,8 @@ export function highwayTraffic(scene) {
     for (const mesh of trim) mesh.count = 0;
     for (const { main, name, mesh, j } of lamps)
       mesh.visible = phase(j, main) === name;
+    let trucks = 0;
+    shadows.count = 0;
     for (let i = 0; i < count; i++) {
       const car = cars[i],
         { x, z, angle, truck } = car;
@@ -296,6 +311,8 @@ export function highwayTraffic(scene) {
         height(x, z) +
         (Math.abs(z - r.z) < 2.8 ? 0.25 : 0.15) +
         (car.lift || 0);
+      bounds.center.set(x, y + 0.5, z);
+      if (camera && !view.intersectsSphere(bounds)) continue;
       const c = Math.sin(angle),
         n = -Math.cos(angle);
       const put = (j, dx, dy, w, h, d) => {
@@ -309,42 +326,40 @@ export function highwayTraffic(scene) {
         );
         dummy.scale.set(w, h, d);
         dummy.updateMatrix();
-        parts[j].setMatrixAt(i, dummy.matrix);
+        parts[j].setMatrixAt(trucks, dummy.matrix);
       };
       dummy.rotation.set(0, angle - Math.PI / 2, car.slope || 0, "YXZ");
       dummy.position.set(x + 0.09, y + 0.036, z - 0.07);
       dummy.scale.set(truck ? 3.05 : 1.92, 1, 1.06);
       dummy.updateMatrix();
-      shadows.setMatrixAt(i, dummy.matrix);
+      shadows.setMatrixAt(shadows.count++, dummy.matrix);
       dummy.position.set(x, y, z);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
-      const mesh = trim[truck ? 1 : 0];
-      mesh.setMatrixAt(mesh.count++, dummy.matrix);
-      put(4, 0, 0.19, truck ? 2.51 : 1.54, 0.16, 0.74);
-      put(6, truck ? 1 : 0.53, 0.15, 0.29, 0.29, 0.92);
-      put(7, truck ? -1 : -0.53, 0.15, 0.29, 0.29, 0.92);
-      put(8, truck ? 1.44 : 0.87, 0.24, 0.07, 0.09, 0.78);
-      put(3, truck ? -1.44 : -0.87, 0.38, 0.04, 0.12, 0.68);
-      put(
-        5,
-        truck ? 0.98 : -0.1,
-        truck ? 1.12 : 0.85,
-        truck ? 0.94 : 0.85,
-        0.06,
-        truck ? 0.89 : 0.77,
-      );
-      put(0, 0, 0.33, truck ? 2.85 : 1.72, 0.47, 0.83);
-      put(
-        1,
-        truck ? 0.98 : -0.1,
-        truck ? 0.82 : 0.67,
-        truck ? 0.85 : 0.94,
-        truck ? 0.54 : 0.34,
-        truck ? 0.82 : 0.74,
-      );
-      put(2, truck ? 1.44 : 0.87, 0.39, 0.035, 0.1, 0.61);
+      if (!truck) {
+        const mesh =
+          trim[1 + ((i + Math.floor(i / 4) * 7) % fleetStyles.length)];
+        dummy.rotation.set(-(car.slope || 0), angle, 0, "YXZ");
+        dummy.scale.set(0.79, 0.84, 0.89);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(mesh.count++, dummy.matrix);
+        continue;
+      }
+      trim[0].setMatrixAt(trim[0].count++, dummy.matrix);
+      put(4, 0, 0.19, 2.51, 0.16, 0.74);
+      put(6, 1, 0.15, 0.29, 0.29, 0.92);
+      put(7, -1, 0.15, 0.29, 0.29, 0.92);
+      put(8, 1.44, 0.24, 0.07, 0.09, 0.78);
+      put(3, -1.44, 0.38, 0.04, 0.12, 0.68);
+      put(5, 0.98, 1.12, 0.94, 0.06, 0.89);
+      put(0, 0, 0.33, 2.85, 0.47, 0.83);
+      put(1, 0.98, 0.82, 0.85, 0.54, 0.82);
+      put(2, 1.44, 0.39, 0.035, 0.1, 0.61);
+      parts[0].setColorAt(trucks, paints[(i * 3) % paints.length]);
+      trucks++;
     }
+    parts[0].instanceColor.needsUpdate = true;
+    for (const m of parts) m.count = trucks;
     for (const m of trim) m.instanceMatrix.needsUpdate = true;
     shadows.instanceMatrix.needsUpdate = true;
     for (const m of parts) m.instanceMatrix.needsUpdate = true;

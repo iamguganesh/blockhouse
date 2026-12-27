@@ -532,8 +532,16 @@ function sync() {
   for (const c of Object.values(state.vehicles)) {
     if (!fleet.has(c.id)) {
       const m = new THREE.Group();
-      car(m, 0, 0, [0xc4553d, 0x3f6f9c, 0xf2b84b][c.id % 3], 0);
-      m.userData.tail = m.children[0].children.filter((n) => n.position.z < -1);
+      m.userData.tail = car(
+        m,
+        0,
+        0,
+        [0x33b49d, 0xd04a35, 0x3f6f9c, 0xf2b84b, 0xf3e7cd, 0x73924f, 0x974658][
+          c.id % 7
+        ],
+        0,
+        c.id,
+      );
       for (const lamp of m.userData.tail) lamp.userData.normal = lamp.material;
       fleet.set(c.id, m);
       scene.add(m);
@@ -4409,7 +4417,7 @@ renderer.setAnimationLoop((now) => {
   const buses = lines.filter((r) => !r.error && r.mode === "Bus");
   through.net().buses = buses;
   const previousTolls = state.tollIncome;
-  through(state, dt * speed, buses);
+  through(state, dt * speed, buses, cam);
   if (previousTolls !== state.tollIncome) {
     $("money").textContent = cash(state.money);
     if ($("passes") && screen) screen();

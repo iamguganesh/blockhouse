@@ -1,3 +1,5 @@
+import { home } from "./homes.js";
+import { passenger } from "./fleet.js";
 import { pavement } from "./roadmesh.js";
 import { stage } from "./stages.js";
 import { venues } from "./shows.js";
@@ -289,38 +291,38 @@ export function serviceVehicle(kind) {
   g.scale.setScalar(0.72);
   return g;
 }
-export function car(g, x, z, c, r) {
+export function car(g, x, z, c, r, id = 5) {
   const s = sub(g, x, 0, z, r);
-  s.add(vehicleTrim("car"));
-  add(s, 0x355568, 0, 0.81, 0.4, 0.88, 0.36, 0.055).rotation.x = -0.36;
-  add(s, 0x355568, 0, 0.81, -0.71, 0.85, 0.34, 0.055).rotation.x = 0.41;
-  add(s, 0x223040, 0, 0.455, 1.01, 0.53, 0.12, 0.05);
-  add(s, 0x223040, 0, 0.28, 0, 1.04, 0.15, 2.05);
-  add(s, 0xacc1bc, 0, 0.34, 1.02, 0.93, 0.09, 0.08);
-  add(s, DARK, 0, 0.47, 1.02, 0.36, 0.14, 0.05);
-  add(s, c, 0, 0.45, 0, 1, 0.42, 2);
-  add(s, c, 0, 0.82, -0.15, 0.92, 0.36, 1.05);
-  add(s, GLASS, 0, 0.84, -0.15, 0.95, 0.26, 0.9);
-  for (const a of [-0.5, 0.5]) {
-    for (const b of [-0.65, 0.65])
-      add(s, 0x222222, a, 0.245, b, 0.48, 0.16, 0.48, pole).rotation.z =
-        Math.PI / 2;
-    for (const z of [-0.65, 0.65])
+  s.add(passenger(id, c));
+  const tail = [];
+  const short = id % 6 === 0;
+  for (const side of [-1, 1]) {
+    tail.push(
       add(
         s,
-        0x9eb1b6,
-        a * 1.17,
-        0.245,
-        z,
-        0.245,
-        0.026,
-        0.245,
-        pole,
-      ).rotation.z = Math.PI / 2;
-    add(s, DARK, a * 0.96, 0.84, -0.14, 0.04, 0.3, 0.09);
-    add(s, 0xfff0b0, a * 0.6, 0.48, 1.01, 0.2, 0.12, 0.04, box, true);
-    add(s, 0xc4302b, a * 0.6, 0.48, -1.01, 0.2, 0.1, 0.04);
+        0xd33428,
+        side * 0.34,
+        id % 6 === 2 ? 0.36 : id % 6 === 5 ? 0.55 : 0.45,
+        short ? -0.883 : -1.023,
+        0.19,
+        0.127,
+        0.02,
+      ),
+    );
+    add(
+      s,
+      0xffedb4,
+      side * 0.325,
+      id % 6 === 2 ? 0.37 : id % 6 === 5 ? 0.56 : 0.46,
+      short ? 0.887 : 1.027,
+      0.217,
+      0.1,
+      0.014,
+      box,
+      true,
+    );
   }
+  return tail;
 }
 // Four pitched faces with planar UVs keep rows of tiles parallel to the eaves.
 const roof = new THREE.BufferGeometry();
@@ -1165,25 +1167,31 @@ export function model(o, exits = [], profile) {
   if (t === "flat") {
     const house = sub(b, 0, 0, 0);
     house.scale.set(w / 5, 1, d / 5);
-    flat(house, o);
-    facade(house, o);
-    if (!o.roomsPerFloor) {
-      for (let i = 0; i < 3; i++)
-        add(house, 0xd5ccba, -0.89, 0.27, 1.89 + 0.21 * i, 0.81, 0.06, 0.17);
-      for (const x of [-2.04, 2.04])
-        for (const z of [-1.48, -0.7, 0.08, 0.86])
-          add(house, 0x4a8357, x, 0.37, z, 0.54, 0.58, 0.86, ball);
-      add(house, DARK, 0.12, 0.56, 2.24, 0.067, 0.91, 0.067);
-      add(house, 0xc74a39, 0.12, 1.01, 2.24, 0.32, 0.23, 0.31);
-    }
-    if (o.lotW > 5 && !o.roomsPerFloor) {
-      add(house, 0x2c5858, 0.8, 1.48, 2.15, 2.55, 0.14, 0.68);
-      for (const x of [-0.32, 1.92])
-        add(house, TRIM, x, 0.85, 2.36, 0.11, 1.28, 0.11);
-      add(house, WOOD, 0.8, 0.27, 2.18, 2.55, 0.1, 0.53);
-    }
-    for (const x of [-1.83, 1.83]) {
-      add(house, 0x437d54, x, 0.39, 2.13, 0.8, 0.44, 0.46, ball);
+    if (!o.roomsPerFloor && o.style >= 2 && o.style <= 6) {
+      home(house, o, (x, y, z, w, h, d = 0.025) =>
+        add(house, GLASS, x, y, z, w, h, d, box, true),
+      );
+    } else {
+      flat(house, o);
+      facade(house, o);
+      if (!o.roomsPerFloor) {
+        for (let i = 0; i < 3; i++)
+          add(house, 0xd5ccba, -0.89, 0.27, 1.89 + 0.21 * i, 0.81, 0.06, 0.17);
+        for (const x of [-2.04, 2.04])
+          for (const z of [-1.48, -0.7, 0.08, 0.86])
+            add(house, 0x4a8357, x, 0.37, z, 0.54, 0.58, 0.86, ball);
+        add(house, DARK, 0.12, 0.56, 2.24, 0.067, 0.91, 0.067);
+        add(house, 0xc74a39, 0.12, 1.01, 2.24, 0.32, 0.23, 0.31);
+      }
+      if (o.lotW > 5 && !o.roomsPerFloor) {
+        add(house, 0x2c5858, 0.8, 1.48, 2.15, 2.55, 0.14, 0.68);
+        for (const x of [-0.32, 1.92])
+          add(house, TRIM, x, 0.85, 2.36, 0.11, 1.28, 0.11);
+        add(house, WOOD, 0.8, 0.27, 2.18, 2.55, 0.1, 0.53);
+      }
+      for (const x of [-1.83, 1.83]) {
+        add(house, 0x437d54, x, 0.39, 2.13, 0.8, 0.44, 0.46, ball);
+      }
     }
     if (o.rich) {
       for (const side of [-1, 1]) {

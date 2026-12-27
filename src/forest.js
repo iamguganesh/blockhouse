@@ -9,10 +9,10 @@ export function forestIndex(roots) {
     if (!bins.has(key)) bins.set(key, []);
     bins.get(key).push(root);
   }
-  return function clearance(roads, already = null) {
+  return function clearance(objects, already = null) {
     const cut = new Set();
-    for (const r of roads) {
-      if (r.type !== "road") continue;
+    for (const r of objects) {
+      if (r.type !== "road" && r.type !== "flat") continue;
       const { w, d } = box2(r);
       const c = Math.cos(r.a),
         s = Math.sin(r.a);
