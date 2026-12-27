@@ -1,3 +1,11 @@
+import { festivalScene } from "./festivalScene.js";
+import {
+  advanceFestival,
+  expense,
+  budget,
+  decide,
+  permitUnlocks,
+} from "./festivals.js";
 import { ageBand } from "./miniatures.js";
 import {
   modes,
@@ -472,6 +480,7 @@ function sync() {
   active = activePeople(state);
   const peak = state.peak || 0;
   state.peak = Math.max(peak, residents.length);
+  updateFestival();
   staffing(state, residents);
   respond(state);
   for (const item of cityUnlocks)
@@ -875,6 +884,163 @@ function highlight(home, range = 12) {
   wishRing.geometry = new THREE.BufferGeometry().setFromPoints(pts);
   wishRing.visible = true;
 }
+const festivalDecor = festivalScene(scene);
+function updateFestival() {
+  const result = advanceFestival(state, residents);
+  if (result) {
+    note(result);
+    save(state);
+  }
+  festivalDecor(state);
+  if ($("permitTitle") && result) festivalPanel();
+}
+function festivalPanel() {
+  close();
+  const f = state.festival;
+  const last = state.lastFestival;
+  if (!f) {
+    if (!last) return board();
+    last.read = true;
+    hud();
+    panel(
+      "<b>" +
+        last.title +
+        "</b><p>" +
+        last.result +
+        '</p><section class="standing">' +
+        last.count +
+        " guests · Net " +
+        cash(last.net) +
+        "</section>",
+      [
+        ["Requests", board],
+        ["Close", close],
+      ],
+    );
+    return;
+  }
+  let index = 0;
+  const locate = () => {
+    const road = state.objects.find((o) => o.id === f.sites[index]);
+    if (!road) return;
+    target.set(road.x, 0, road.z);
+    highlight(road, Math.min(9, road.len / 2 + 0.5));
+    $("venue").textContent =
+      "Street " +
+      (state.objects
+        .filter((o) => o.type === "road" && !o.fixed)
+        .indexOf(road) +
+        1) +
+      " · " +
+      Math.round(road.x) +
+      ", " +
+      Math.round(road.z);
+  };
+  const pending = f.status === "request";
+  const choose = (id, label, options) =>
+    "<label>" +
+    label +
+    ' <select id="' +
+    id +
+    '">' +
+    options
+      .map(
+        (o, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (i === 1 ? "selected" : "") +
+          ">" +
+          o +
+          " · " +
+          cash(expense(f, id, i)) +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>";
+  const actions = [];
+  const submit = (approve) => {
+    if (!decide(state, f, approve, +$("safety").value, +$("publicity").value))
+      return note("Check the budget or permit date");
+    save(state);
+    hud();
+    close();
+    note(approve ? "Permit issued · Net " + cash(f.net) : "Permit declined");
+  };
+  if (pending)
+    actions.push(
+      ["Approve", () => submit(true)],
+      ["Decline", () => submit(false)],
+    );
+  if (f.sites.length > 1)
+    actions.push([
+      "Next street",
+      () => {
+        index = (index + 1) % f.sites.length;
+        locate();
+      },
+    ]);
+  actions.push(["Requests", board], ["Close", close]);
+  panel(
+    '<b id="permitTitle">' +
+      f.title +
+      "</b><strong>" +
+      cash(f.fee) +
+      " fee</strong><p>" +
+      '<span id="festivalHost"></span>' +
+      (pending ? " requests a " : " · ") +
+      (f.city ? "citywide festival" : "street festival") +
+      ' · <span id="venue"></span></p><small>' +
+      (pending ? "Decide before " : "") +
+      "Month " +
+      Math.ceil(f.day / 30) +
+      " · Day " +
+      (((f.day - 1) % 30) + 1) +
+      " · 16:00–21:00</small>" +
+      (pending
+        ? '<div class="permit">' +
+          choose("safety", "Safety", ["Stewards", "Patrol", "Full team"]) +
+          choose("publicity", "Publicity", [
+            "Word of mouth",
+            "Posters",
+            "City ads",
+          ]) +
+          '</div><section class="standing" id="quote"></section>'
+        : '<section class="standing">' +
+          (f.status === "live"
+            ? 'Live · <span id="festivalGuests">' +
+              f.guests.length +
+              "</span> guests"
+            : "Approved") +
+          " · Net " +
+          cash(f.net) +
+          " · Risk " +
+          f.risk +
+          "%</section>"),
+    actions,
+  );
+  $("festivalHost").textContent = f.host;
+  locate();
+  if (pending) {
+    const quote = () => {
+      const b = budget(f, +$("safety").value, +$("publicity").value);
+      $("quote").textContent =
+        "Net " +
+        cash(b.net) +
+        " · Reach " +
+        Math.round(b.turnout * 100) +
+        "% · Crowd risk " +
+        b.risk +
+        "%" +
+        (b.net < 0 && state.money + b.net < 0 ? " · Short of funds" : "");
+      $("panel").querySelector("button").disabled =
+        b.net < 0 && state.money + b.net < 0;
+    };
+    $("safety").onchange = $("publicity").onchange = quote;
+    quote();
+  }
+}
+
 function board() {
   close();
   const source = requester(state);
@@ -1009,7 +1175,6 @@ function finances() {
   screen = finances;
 }
 $("money").onclick = finances;
-$("requests").onclick = board;
 function undoBuild() {
   const item = refundable(state);
   if (!item || !undo(state)) {
@@ -1034,8 +1199,17 @@ function hud() {
   alertCard();
   nextRequest(state);
   const req = $("requests");
-  req.textContent = state.request ? "♥ Request" : "♥ " + (state.favours || 0);
-  req.classList.toggle("active", !!state.request);
+  const fest =
+    state.festival || (state.lastFestival && !state.lastFestival.read);
+  req.onclick = fest ? festivalPanel : board;
+  req.textContent = fest
+    ? state.festival
+      ? "⚑ Festival"
+      : "⚑ Report"
+    : state.request
+      ? "♥ Request"
+      : "♥ " + (state.favours || 0);
+  req.classList.toggle("active", !!state.request || !!fest);
   if (
     previousThanks !== undefined &&
     previousThanks < (state.favours || 0) &&
@@ -2218,9 +2392,12 @@ function roadPanel() {
     ],
   ]);
 }
-const cityUnlocks = [...unlocks, ...milestonesList, ...publicBuildings].sort(
-  (a, b) => a.unlock - b.unlock,
-);
+const cityUnlocks = [
+  ...permitUnlocks,
+  ...unlocks,
+  ...milestonesList,
+  ...publicBuildings,
+].sort((a, b) => a.unlock - b.unlock);
 function cityDesk() {
   close();
   screen = cityDesk;
@@ -2252,6 +2429,9 @@ function cityDesk() {
         },
       ]),
       ["Milestones", milestones],
+      ...(state.festival || state.lastFestival
+        ? [["Festivals", festivalPanel]]
+        : []),
       ["Close", close],
       ...firms.map((b, i) => [
         label(b) + " " + (i + 1) + " · " + b.staff + "/" + slots(b),
@@ -3535,6 +3715,7 @@ function daily() {
   save(state);
 }
 function hour() {
+  updateFestival();
   updateRoads();
   schedule(state);
   staffing(state, residents, true);
@@ -3688,6 +3869,8 @@ renderer.setAnimationLoop((now) => {
     ]);
     if (finished) {
       resolveVisits(state);
+      if ($("festivalGuests") && state.festival)
+        $("festivalGuests").textContent = state.festival.guests.length;
       hud();
     }
     transport.frame(lines, viewLine);
@@ -3800,6 +3983,8 @@ renderer.setAnimationLoop((now) => {
   }
   if (arrived) {
     resolveVisits(state);
+    if ($("festivalGuests") && state.festival)
+      $("festivalGuests").textContent = state.festival.guests.length;
     if (previousThanks !== (state.favours || 0)) hud();
     if (
       sel &&

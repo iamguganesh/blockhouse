@@ -799,3 +799,15 @@ header button:hover,
   color: #087a67;
   margin: 0;
 }
+#panel .permit label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 1;
+}
+#panel .permit select {
+  width: 100%;
+  min-width: 122px;
+  font-size: 12px;
+}

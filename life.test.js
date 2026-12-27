@@ -197,10 +197,10 @@ test("a full month includes shopping, gatherings, disagreements and shelter", ()
     }
     tick(s);
   }
+  assert.ok(!seen.has("Festival"), "no festival without a permit");
   for (const activity of [
     "Shopping",
     "Sheltering",
-    "Festival",
     "Party",
     "Sharing food",
     "Talking",

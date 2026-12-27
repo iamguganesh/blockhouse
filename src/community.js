@@ -154,6 +154,7 @@ export function conversation(s, place, a, b) {
 export function rendezvous(s, residents) {
   if (
     !s.community ||
+    s.festival?.status === "live" ||
     s.weather === "Rain" ||
     s.clock < (s.day === 1 ? 16 : 16 + (s.day % 5)) ||
     s.clock >= 22 ||

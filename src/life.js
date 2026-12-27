@@ -1,3 +1,4 @@
+import { festivalPlan } from "./festivals.js";
 import { enroll, attend } from "./stories.js";
 import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
@@ -231,11 +232,9 @@ export function route(objects, start, end, pad = 0.12) {
 export const event = (s) =>
   s.weather === "Rain"
     ? ""
-    : s.day % 7 === 0
-      ? "Festival"
-      : s.day % 3 === 0
-        ? "Party"
-        : "";
+    : s.festival?.status !== "live" && (s.day % 7 === 0 || s.day % 3 === 0)
+      ? "Party"
+      : "";
 // Stable preferences and changing daily choices survive save/load and UI refreshes.
 function variety(...keys) {
   let n = 2166136261;
@@ -264,6 +263,10 @@ function choices(s, p, home, u, open, crowd) {
     why: "Time at home",
   };
   if (p.age < 6) return [rest];
+  if (s.festival?.status === "live") {
+    const plan = festivalPlan(s, p, home, open, variety(s.day, p.id, "permit"));
+    if (plan) return [plan, rest];
+  }
   if (hour >= 8 && hour < 15) {
     const care = open.find(
       (b) => b.type === "clinic" && distance(home, b) <= 22,
@@ -551,6 +554,7 @@ export function activePeople(s) {
       p.ride ||
       p.movingIn ||
       p.id === s.request?.resident ||
+      p.id === s.festival?.organizer ||
       (i - start + all.length) % all.length < limit,
   );
 }
@@ -595,6 +599,8 @@ export function routines(s) {
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
       const urgent =
+        (p.plan === "Festival" && s.festival?.status !== "live") ||
+        (hour === 16 && s.festival?.status === "live") ||
         (p.campus && hour === 8) ||
         (p.job &&
           (hour === 8 ||
@@ -750,7 +756,10 @@ export function resolveVisits(s) {
     group.forEach((p, i) => {
       if (!["store", "bench", "park"].includes(b.type)) {
         p.activity = p.plan;
-        if (b.len)
+        if (p.plan === "Festival" && s.festival?.status === "live") {
+          const guests = s.festival.guests;
+          if (!guests.includes(p.id)) guests.push(p.id);
+        } else if (b.len)
           p.activity =
             p.plan === "Jogging"
               ? "Catching breath"
