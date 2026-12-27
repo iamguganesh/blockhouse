@@ -1,3 +1,6 @@
+import { citymap } from "./citymap.js";
+import { quayTown } from "./quay.js";
+import { quaySlot } from "./sim.js";
 import { readyAt } from "./grid.js";
 import {
   startEconomy,
@@ -176,6 +179,7 @@ import {
 const $ = (id) => document.getElementById(id);
 function newTown() {
   const s = createCity();
+  if (quaySlot) quayTown(s);
   if (
     navigator.deviceMemory <= 4 ||
     navigator.hardwareConcurrency <= 4 ||
@@ -239,7 +243,7 @@ lg.rotateX(-Math.PI / 2);
     const bank = bankDistance(x, z);
     p.setY(i, bank < 0 ? Math.max(-3, bank * 1.5) : height(x, z));
     c.set(
-      inside(WOODS, x, z, 1) ? 0x477450 : p.getY(i) > 4 ? 0x61775d : 0x7eb778,
+      inside(WOODS, x, z, 1) ? 0x547e58 : p.getY(i) > 4 ? 0x61775d : 0x87af76,
     ).offsetHSL(
       Math.sin(x * 0.31 + z * 0.17) * 0.012,
       0,
@@ -4021,67 +4025,77 @@ $("speed").onclick = (e) => {
 };
 $("menu").onclick = () => {
   close();
-  panel("Your neighborhood saves automatically.", [
-    ...undoOptions(),
-    ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
+  panel(
+    quaySlot
+      ? "Willow Quay · Separate city save"
+      : "Your neighborhood saves automatically.",
     [
-      "Load",
-      () => {
-        const s = load();
-        if (s) {
-          state = s;
-          close();
-          centerTown();
+      [quaySlot ? "Return to my town" : "Play Willow Quay ↗", switchCity],
+      ...undoOptions(),
+      [
+        "Save",
+        () => note(save(state) ? "Saved" : "This browser blocked saving"),
+      ],
+      [
+        "Load",
+        () => {
+          const s = load();
+          if (s) {
+            state = startEconomy(s);
+            settle(state);
+            close();
+            centerTown();
+            resize();
+            draw();
+            hud();
+          } else note("No saved game");
+        },
+      ],
+      [
+        "Sound · " + sound.label(),
+        () => {
+          sound.cycle();
+          $("menu").click();
+        },
+      ],
+      [
+        "Graphics · " + state.graphics,
+        () => {
+          state.graphics = { high: "medium", medium: "low", low: "high" }[
+            state.graphics
+          ];
           resize();
-          draw();
-          hud();
-        } else note("No saved game");
-      },
+          save(state);
+          $("menu").click();
+        },
+      ],
+      [
+        "Debug " + (debug ? "on" : "off"),
+        () => {
+          debug = !debug;
+          close();
+        },
+      ],
+      [
+        "New game",
+        () =>
+          panel("Erase this neighborhood?", [
+            [
+              "Yes, erase",
+              () => {
+                state = newTown();
+                centerTown();
+                resize();
+                close();
+                changed();
+              },
+            ],
+            ["Keep it", close],
+          ]),
+      ],
+      ["Close", close],
     ],
-    [
-      "Sound · " + sound.label(),
-      () => {
-        sound.cycle();
-        $("menu").click();
-      },
-    ],
-    [
-      "Graphics · " + state.graphics,
-      () => {
-        state.graphics = { high: "medium", medium: "low", low: "high" }[
-          state.graphics
-        ];
-        resize();
-        save(state);
-        $("menu").click();
-      },
-    ],
-    [
-      "Debug " + (debug ? "on" : "off"),
-      () => {
-        debug = !debug;
-        close();
-      },
-    ],
-    [
-      "New game",
-      () =>
-        panel("Erase this neighborhood?", [
-          [
-            "Yes, erase",
-            () => {
-              state = newTown();
-              centerTown();
-              resize();
-              close();
-              changed();
-            },
-          ],
-          ["Keep it", close],
-        ]),
-    ],
-    ["Close", close],
-  ]);
+  );
 };
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -4792,6 +4806,24 @@ addEventListener("keydown", (e) => {
 addEventListener("pagehide", () => save(state));
 let last = performance.now();
 routines(state);
+const updateAtlas = citymap(
+  (x, z) => {
+    close();
+    target.set(x, 0, z);
+    cam.zoom = 0.78;
+    zoom(1);
+  },
+  () =>
+    panel(
+      quaySlot
+        ? "Your district saves separately."
+        : "Willow Quay · Take over a riverside city and balance its budget. Your own town stays saved.",
+      [
+        [quaySlot ? "Return to my town" : "Play Willow Quay", switchCity],
+        ["Cancel", close],
+      ],
+    ),
+);
 renderer.setAnimationLoop((now) => {
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);
@@ -5086,8 +5118,8 @@ renderer.setAnimationLoop((now) => {
     .lerpColors(night, cloudy ? overcast : day, light)
     .lerp(gold, warm * 0.44);
   scene.fog.color.copy(scene.background);
-  scene.fog.near = haze ? 222 : 350;
-  scene.fog.far = haze ? 302 : 480;
+  scene.fog.near = haze ? 222 : 258;
+  scene.fog.far = haze ? 302 : 379;
   hemi.intensity = 0.71 + light * (cloudy ? 0.64 : 0.88);
   hemi.color.setHex(snow ? 0xf7fbff : 0xd5e6ff).lerp(gold, warm * 0.32);
   sun.color.setHex(0xfff1d9).lerp(gold, warm * 0.89);
@@ -5118,11 +5150,27 @@ renderer.setAnimationLoop((now) => {
     through.net().busy,
   );
   trimFoliage();
+  updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   renderer.render(scene, cam);
   showSpeech();
 });
 resize();
+function switchCity() {
+  if (!save(state)) return note("Could not save · Check browser storage");
+  const u = new URL(location.href);
+  if (quaySlot) u.searchParams.delete("city");
+  else u.searchParams.set("city", "quay");
+  location.href = u.href;
+}
 function centerTown() {
+  if (state.quay) {
+    target.set(-8, 0, 15);
+    yaw = -0.44;
+    pitch = 0.66;
+    cam.zoom = innerWidth < 600 ? 0.54 : 0.61;
+    cam.updateProjectionMatrix();
+    return;
+  }
   const anchor =
     state.objects.find((o) => o.units) ||
     state.objects.find((o) => !o.fixed && !o.feeder);
@@ -5131,7 +5179,12 @@ function centerTown() {
     target.set(12, 0, (state.objects.find((o) => o.highway)?.z ?? -51) + 13);
     yaw = 0;
   }
-  cam.zoom = anchor ? 1 : 0.62;
+  cam.zoom = anchor ? 0.75 : 0.45;
+  if (!anchor) {
+    target.set(6, 0, -24);
+    pitch = 0.74;
+    yaw = -0.26;
+  }
   cam.updateProjectionMatrix();
 }
 centerTown();
@@ -5139,8 +5192,32 @@ draw();
 hud();
 bar();
 if (state.community && !homes(state).length)
-  note("Tap Pop. for your first city goal");
+  note("Roads → connect to the highway · Menu → try Willow Quay");
 for (const [t, fn] of [
+  [
+    "City",
+    () => {
+      close();
+      const lots = state.objects.filter((o) => !o.fixed);
+      if (!lots.length) return centerTown();
+      const bounds = new THREE.Box3();
+      for (const o of lots)
+        bounds.expandByPoint(new THREE.Vector3(o.x, 0, o.z));
+      bounds.getCenter(target);
+      yaw = -0.36;
+      pitch = 0.81;
+      const size = bounds.getSize(new THREE.Vector3());
+      cam.zoom = Math.max(
+        0.25,
+        Math.min(
+          0.64,
+          (cam.right * 1.6) / (size.x + size.z * 0.36 + 16),
+          (cam.top * 1.6) / (size.z + size.x * 0.36 + 16),
+        ),
+      );
+      zoom(1);
+    },
+  ],
   ["+", () => zoom(1.3)],
   ["−", () => zoom(1 / 1.3)],
   ["⟲", () => (yaw -= Math.PI / 4)],

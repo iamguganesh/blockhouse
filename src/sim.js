@@ -12,7 +12,9 @@ import { network, accessRoute } from "./roads.js";
 import { closeMonth } from "./progress.js";
 import { ITEMS, box2 } from "./config.js";
 import { settle } from "./life.js";
-const KEY = "blockhouse-v4";
+export const quaySlot =
+  new URLSearchParams(globalThis.location?.search).get("city") === "quay";
+const KEY = quaySlot ? "blockhouse-quay-v1" : "blockhouse-v4";
 export function normalize(s) {
   Object.assign(s, {
     v: 4,
@@ -215,13 +217,9 @@ export function createCity() {
   return startEconomy(fresh(), true);
 }
 export function load() {
-  for (const key of [
-    KEY,
-    "blockhouse-v3",
-    "blockhouse-v2",
-    "blockhouse-v1",
-    "blockhouse",
-  ])
+  for (const key of quaySlot
+    ? [KEY]
+    : [KEY, "blockhouse-v3", "blockhouse-v2", "blockhouse-v1", "blockhouse"])
     try {
       const s = JSON.parse(localStorage.getItem(key));
       if (

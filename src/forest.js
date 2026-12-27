@@ -12,7 +12,8 @@ export function forestIndex(roots) {
   return function clearance(objects, already = null) {
     const cut = new Set();
     for (const r of objects) {
-      if (r.type !== "road" && r.type !== "flat") continue;
+      if (r.type === "tree" || r.type === "fence" || r.type === "lamp")
+        continue;
       const { w, d } = box2(r);
       const c = Math.cos(r.a),
         s = Math.sin(r.a);

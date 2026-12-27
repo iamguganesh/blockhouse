@@ -68,6 +68,12 @@ export function highwayTraffic(scene) {
     net;
   const signals = new THREE.Group();
   scene.add(signals);
+  const intersections = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshLambertMaterial({ color: 0x46515c, side: THREE.DoubleSide }),
+  );
+  intersections.receiveShadow = true;
+  scene.add(intersections);
   const lamps = [];
   const colors = { green: 0x43ff91, amber: 0xffbb26, red: 0xff3828 };
   const materials = new Map();
@@ -189,14 +195,33 @@ export function highwayTraffic(scene) {
         }
       }
     }
+    const patches = [];
     for (const j of net.lights) {
-      if (!j.ped)
-        for (let k = -4; k <= 4; k++) {
-          const half = Math.sqrt(1.68 ** 2 - (k * 0.36) ** 2);
-          block(j.x, 0.195, j.z + k * 0.36, half * 2, 0.04, 0.38, 0, 0x485057);
-        }
       for (const { a, main, wide } of j.arms) {
-        const setback = 2.38;
+        const crossWide = j.arms.some(
+          (arm) => arm.wide && Math.abs(Math.sin(arm.a - a)) > 0.5,
+        );
+        const setback = !j.ped && crossWide ? 3.46 : 2.38;
+        if (!j.ped) {
+          // Only pave actual approaches so T junctions keep their far sidewalk.
+          const reach = setback - 0.57;
+          const edge = wide || (j.highway && main) ? 2.2 : 1.1;
+          const point = (along, side) => {
+            const x = j.x + along * Math.cos(a) - side * Math.sin(a);
+            const z = j.z + along * Math.sin(a) + side * Math.cos(a);
+            return [x, height(x, z) + 0.212, z];
+          };
+          for (let i = 0; i < 4; i++)
+            for (let k = -2; k < 2; k++) {
+              const x = (i * reach) / 4,
+                z = (k * edge) / 2;
+              const p = point(x, z),
+                q = point(x + reach / 4, z),
+                r = point(x, z + edge / 2),
+                t = point(x + reach / 4, z + edge / 2);
+              patches.push(...p, ...r, ...q, ...q, ...r, ...t);
+            }
+        }
         const part = (along, side, y, w, h, d, color, lit) =>
           block(
             j.x + along * Math.cos(a) - side * Math.sin(a),
@@ -238,7 +263,7 @@ export function highwayTraffic(scene) {
           part(
             j.ped ? 0.31 : setback - 0.57,
             k * 0.28,
-            0.21,
+            0.25,
             0.52,
             0.024,
             0.14,
@@ -246,6 +271,13 @@ export function highwayTraffic(scene) {
           );
       }
     }
+    intersections.geometry.dispose();
+    intersections.geometry = new THREE.BufferGeometry();
+    intersections.geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(patches, 3),
+    );
+    intersections.geometry.computeVertexNormals();
     // Batch identical street furniture across the entire town. Keep each junction independent.
     const batches = new Map();
     for (const part of signals.children) {

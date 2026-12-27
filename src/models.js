@@ -1,3 +1,4 @@
+import { skyline } from "./skyline.js";
 import { home } from "./homes.js";
 import { passenger } from "./fleet.js";
 import { pavement } from "./roadmesh.js";
@@ -956,6 +957,12 @@ export function model(o, exits = [], profile) {
   );
   if (venues[t]) {
     b.add(stage(o));
+    return g;
+  }
+  if (t === "company" || o.roomsPerFloor) {
+    const urban = sub(b, 0, 0, 0);
+    urban.scale.set(w / 6, 1, d / 6);
+    skyline(o, urban, (...params) => add(urban, GLASS, ...params, box, true));
     return g;
   }
   dress(b, o);
