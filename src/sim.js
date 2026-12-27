@@ -1,3 +1,4 @@
+import { develop, economyTick, startEconomy } from "./economy.js";
 import { forecast } from "./climate.js";
 import { wasteStart } from "./progression.js";
 import { initPurchases } from "./purchases.js";
@@ -210,6 +211,9 @@ export function fresh() {
     objects: [highway()],
   });
 }
+export function createCity() {
+  return startEconomy(fresh(), true);
+}
 export function load() {
   for (const key of [
     KEY,
@@ -371,6 +375,7 @@ export function applications(s, random = Math.random) {
   const graph = network(s.objects),
     live = linked(s, graph);
   for (const f of s.objects.filter((o) => o.units)) {
+    if (s.economy && (!f.connected || f.abandoned)) continue;
     if (!f.units.some((u) => !u.occupied && !u.unlisted && !u.expected))
       continue;
     if (f.zoned && !accessRoute(graph, f)) continue;
@@ -387,6 +392,7 @@ export function applications(s, random = Math.random) {
   }
 }
 export function accrue(s) {
+  if (s.economy) return economyTick(s);
   for (const f of s.objects)
     for (const u of f.units || [])
       if (u.occupied) s.rentEarned = (s.rentEarned || 0) + u.rent / 720;
@@ -443,6 +449,10 @@ export function tick(s, random = Math.random) {
   if (s.community) lifeDay(s, random);
   s.notice = civicDay(s, random) || s.notice;
   settle(s);
+  if (s.economy && develop(s)) {
+    s.redevelop = true;
+    settle(s);
+  }
   dayGoals(s);
   if ((s.day - 1) % 30) return s.notice;
   const net = closeMonth(s);

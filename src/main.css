@@ -886,13 +886,14 @@ header button:hover,
   }
 }
 #panel button.locked:disabled {
-  opacity: .85;
+  opacity: 0.85;
   color: #e4edf2;
   background: #3f5261;
 }
-#panel button.locked img, #panel button.locked svg {
+#panel button.locked img,
+#panel button.locked svg {
   filter: grayscale(1);
-  opacity: .64;
+  opacity: 0.64;
 }
 #panel button.locked span {
   color: white;
@@ -905,29 +906,45 @@ header button:hover,
   font-weight: 700;
 }
 .forecast {
- display:flex;
- gap:5px;
- margin:9px 0;
+  display: flex;
+  gap: 5px;
+  margin: 9px 0;
 }
 .forecast span {
- flex:1;
- text-align:center;
- padding:7px 2px;
- font-size:12px;
- color:#154155;
- background:#dceef0;
- border-radius:10px;
+  flex: 1;
+  text-align: center;
+  padding: 7px 2px;
+  font-size: 12px;
+  color: #154155;
+  background: #dceef0;
+  border-radius: 10px;
 }
 .forecast span b {
- display:block;
- font-size:24px;
- color:#15776f;
+  display: block;
+  font-size: 24px;
+  color: #15776f;
 }
 .riverline {
- padding:10px;
- text-align:center;
- color:white;
- background:#146184;
- border-radius:9px;
- margin:8px 0;
+  padding: 10px;
+  text-align: center;
+  color: white;
+  background: #146184;
+  border-radius: 9px;
+  margin: 8px 0;
+}
+
+#panel label.ledger {
+  display: grid;
+  grid-template-columns: minmax(74px, 1fr) 2fr 44px;
+  gap: 10px;
+  font-size: 13px;
+}
+#panel .ledger input {
+  margin: 0;
+  min-width: 0;
+  height: 26px;
+}
+#panel .ledger output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

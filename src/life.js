@@ -140,8 +140,8 @@ export function settle(s) {
     u.parking = lot?.id;
     lot?.cars.push(u.family[0].id);
   }
-  enroll(s);
   distribute(s);
+  enroll(s);
   accounts(s);
 }
 // A* with integer half-metre coordinates and a binary min heap.

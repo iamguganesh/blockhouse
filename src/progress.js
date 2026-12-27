@@ -1,3 +1,4 @@
+import { closeLedger } from "./economy.js";
 import { quote, recordPurchase, reversePurchase } from "./purchases.js";
 import { upkeep } from "./config.js";
 
@@ -113,6 +114,7 @@ export function balances(s) {
   };
 }
 export function collect(s) {
+  if (s.economy) return 0;
   const amount = wholeRent(s);
   if (amount <= 0) return 0;
   s.rentEarned = Math.max(0, s.rentEarned - amount);
@@ -121,6 +123,7 @@ export function collect(s) {
   return amount;
 }
 export function autoCollect(s) {
+  if (s.economy) return 0;
   if (s.autoCollect === false) return 0;
   const rent = collect(s);
   let sales = 0;
@@ -135,6 +138,7 @@ export function autoCollect(s) {
   return rent + sales;
 }
 export function closeMonth(s) {
+  if (s.economy) return closeLedger(s);
   const { rent, sales, upkeep, net, shows, tolls, ferries } = balances(s);
   const month = (s.day - 1) / 30;
   s.money +=
@@ -171,7 +175,7 @@ export function closeMonth(s) {
 export function rememberBuild(s, o) {
   s.lastBuild = {
     id: o.id,
-    cost: quote(s, o),
+    cost: o.capital ?? quote(s, o),
     until: s.day * 24 + s.clock + 2,
   };
   recordPurchase(s, o);
@@ -200,6 +204,8 @@ export function undo(s) {
   if (s.shuttle?.id === o.id) delete s.shuttle;
   reversePurchase(s, o);
   s.money += s.lastBuild.cost;
+  if (s.economy)
+    s.economy.capital = Math.max(0, s.economy.capital - s.lastBuild.cost);
   delete s.lastBuild;
   return true;
 }

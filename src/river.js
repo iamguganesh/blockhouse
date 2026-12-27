@@ -28,6 +28,7 @@ export function openPier(state, connected) {
   )
     return false;
   state.money -= pierFee;
+  if (state.economy) state.economy.capital += pierFee;
   state.pier = { passengers: 0, earned: 0 };
   return true;
 }
@@ -56,7 +57,7 @@ export function ferryTrip(s, population, connected) {
       ),
     ),
   );
-  const money = riders * 4;
+  const money = s.economy?.fares === false ? 0 : riders * 4;
   pier.stamp = stamp;
   pier.city = city;
   pier.last = riders;

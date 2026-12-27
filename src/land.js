@@ -56,6 +56,7 @@ export function buy(s, ids) {
   const total = order.reduce((sum, t) => sum + t.price, 0);
   if (total > s.money) return false;
   s.money -= total;
+  if (s.economy) s.economy.capital += total;
   s.tiles.push(...order.map((t) => t.id));
   return true;
 }

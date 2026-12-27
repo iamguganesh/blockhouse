@@ -1,3 +1,4 @@
+import { routeUtilities } from "./grid.js";
 export const utilities = {
   water: { name: "Water", unit: "L/day", use: 120, capacity: 7200, range: 24 },
   solar: { name: "Power", unit: "kWh/day", use: 4, capacity: 200, range: 23 },
@@ -10,7 +11,7 @@ export function exposure(home, factories) {
   let air = 0,
     noise = 0;
   for (const f of factories) {
-    if (f.cond === 0) continue;
+    if (f.cond === 0 || f.abandoned) continue;
     const d = distance(home, f);
     if (f.type === "landfill") {
       air += Math.max(0, 1 - d / 18) * 24;
@@ -42,7 +43,9 @@ export function distribute(s) {
     h.environment = exposure(h, factories);
     h.supplies = {};
   }
+  if (s.economy) routeUtilities(s);
   for (const [type, u] of Object.entries(utilities)) {
+    if (s.economy && type !== "recycling") continue;
     const plants = s.objects.filter(
       (o) => o.type === type || (type === "recycling" && o.type === "landfill"),
     );

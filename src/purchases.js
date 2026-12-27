@@ -1,3 +1,4 @@
+import { capitalCost } from "./economy.js";
 import { ITEMS, price } from "./config.js";
 const fixedPrices = new Set([
   "tree",
@@ -37,7 +38,7 @@ export function initPurchases(s) {
 }
 export function quote(s, o, n = 1) {
   const key = category(o),
-    base = price(o);
+    base = s.economy ? capitalCost(o) : price(o);
   if (!key) return base * n;
   const previous = s.purchases?.[key] || 0;
   // Sum successive 5% steps, including plots waiting for construction.

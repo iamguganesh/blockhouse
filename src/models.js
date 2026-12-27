@@ -694,9 +694,13 @@ function ribbon(g, o, width, color, off, lift) {
   g.add(m);
 }
 export function model(o, exits = [], profile) {
-  if (o.type === "factory" && o.lotW) {
+  if (["factory", "company"].includes(o.type) && o.lotW) {
     const g = model({ ...o, lotW: undefined, lotD: undefined });
-    g.children[0].scale.set(o.lotW / 8, 1, o.lotD / 6);
+    g.children[0].scale.set(
+      o.lotW / ITEMS[o.type].w,
+      1,
+      o.lotD / ITEMS[o.type].d,
+    );
     return g;
   }
   const g = new THREE.Group(),

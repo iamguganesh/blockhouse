@@ -1,3 +1,17 @@
+import { readyAt } from "./grid.js";
+import {
+  startEconomy,
+  weekly,
+  operating,
+  capitalCost,
+  expansion,
+  extend,
+  privateLot,
+  taxes,
+  department,
+  departments,
+  policies,
+} from "./economy.js";
 import { sky, forecast, seasonIndex, wet, symbols } from "./climate.js";
 import {
   quay,
@@ -21,7 +35,7 @@ import {
 import { pavement, roadProfiles } from "./roadmesh.js";
 import { tollCost, rates, tollSite } from "./tolls.js";
 import { castShow } from "./models.js";
-import { quote, recordPurchase } from "./purchases.js";
+import { quote } from "./purchases.js";
 import { venues, showing, curtains } from "./shows.js";
 import { progress, claim } from "./goals.js";
 import { festivalScene } from "./festivalScene.js";
@@ -104,9 +118,6 @@ import {
   network,
 } from "./roads.js";
 import {
-  balances,
-  collect,
-  autoCollect,
   rememberBuild,
   undo,
   refundable,
@@ -143,19 +154,9 @@ import {
 } from "./life.js";
 import { person } from "./models.js";
 import * as THREE from "three";
-import {
-  ITEMS,
-  unlocks,
-  price,
-  label,
-  upkeep,
-  height,
-  box2,
-  WOODS,
-} from "./config.js";
+import { ITEMS, unlocks, price, label, height, box2, WOODS } from "./config.js";
 import { model, glowMats, car, treeSeason } from "./models.js";
 import {
-  addFloor,
   occupancy,
   applications,
   accrue,
@@ -166,7 +167,7 @@ import {
   nextMonthDay,
   linked,
   make,
-  fresh,
+  createCity,
   load,
   save,
   demand,
@@ -174,7 +175,7 @@ import {
 } from "./sim.js";
 const $ = (id) => document.getElementById(id);
 function newTown() {
-  const s = fresh();
+  const s = createCity();
   if (
     navigator.deviceMemory <= 4 ||
     navigator.hardwareConcurrency <= 4 ||
@@ -188,6 +189,9 @@ let state = load() || newTown(),
   speed = 1,
   sel = null,
   build = null;
+startEconomy(state);
+for (const l of state.lines || []) l.capital ??= planLine(state, l.ids).cost;
+settle(state);
 const renderer = new THREE.WebGLRenderer({
   antialias: state.graphics !== "low",
   powerPreference: "low-power",
@@ -1216,86 +1220,114 @@ function board() {
 }
 function finances() {
   close();
-  const b = balances(state);
-  const automatic = state.autoCollect !== false;
-  const row = (title, value) =>
+  const f = weekly(state),
+    e = state.economy;
+  const row = (name, n) =>
     '<section class="ledger"><span>' +
-    title +
+    name +
     "</span><b>" +
-    cash(value) +
+    cash(Math.round(n)) +
     "</b></section>";
-  const history = (state.statements || [])
-    .map(
-      (r) =>
-        "<details><summary>Month " +
-        r.month +
-        " · " +
-        cash(r.net) +
-        "</summary>" +
-        row("Rent", r.rent) +
-        row("Sales", r.sales) +
-        (r.ferries ? row("Ferry fares", r.ferries) : "") +
-        (r.tolls ? row("Tolls", r.tolls) : "") +
-        (r.shows ? row("Shows", r.shows) : "") +
-        row("Upkeep", -r.upkeep) +
-        "</details>",
-    )
-    .join("");
   panel(
-    "<b>Operating balance</b><strong>" +
-      cash(b.net) +
-      "</strong><small>Month " +
-      Math.ceil(state.day / 30) +
-      " · " +
-      b.occupied +
-      "/" +
-      b.total +
-      " leased</small>" +
-      row("Rent earned", b.rent) +
-      row("Shop sales", b.sales) +
-      (b.ferries ? row("Ferries · paid", b.ferries) : "") +
-      (b.tolls ? row("Tolls · paid", b.tolls) : "") +
-      (b.shows ? row("Shows · paid", b.shows) : "") +
-      row("Monthly upkeep", -b.upkeep) +
+    "<b>City treasury · weekly forecast</b><strong>" +
+      cash(Math.round(f.net)) +
+      " / week</strong>" +
+      row("Property & income tax", f.tax) +
+      row("Service fees", f.fees) +
+      row("Infrastructure & services", -f.base) +
+      row("Routes & ferry", -f.transit) +
+      row("Sprawl", -f.sprawl) +
+      row("Policies", -f.policy) +
+      "<small>Settled hourly · Trip fares and event income are extra.</small>" +
       row(
-        "Rent & sales collected",
-        (state.collected || 0) + (state.salesCollected || 0),
+        "Transit fares this month",
+        e.month.fares + (state.ferryIncome || 0),
       ) +
-      (automatic
-        ? "<small>Rent and sales arrive hourly. Upkeep is charged at month-end.</small>"
-        : "<small>Collect rent anytime. Unpaid rent, sales and upkeep settle at month-end.</small>") +
-      history,
+      row("Capital spent since adoption", e.capital) +
+      (state.statements || [])
+        .map((m) => row("Month " + m.month + " · operating result", m.net))
+        .join(""),
     [
-      [
-        "Auto-collect · " + (automatic ? "On" : "Off"),
-        () => {
-          state.autoCollect = !automatic;
-          const amount = autoCollect(state);
-          save(state);
-          hud();
-          finances();
-          if (amount) note("Collected " + cash(amount));
-        },
-      ],
-      ...(!automatic
-        ? [
-            [
-              "Collect " + cash(b.available),
-              () => {
-                const amount = collect(state);
-                save(state);
-                hud();
-                finances();
-                note("Collected " + cash(amount));
-              },
-              !b.available,
-            ],
-          ]
-        : []),
+      ["Budgets", budgets],
+      ["Policies", policyDesk],
       ["Close", close],
     ],
   );
-  screen = finances;
+}
+function applyBudget() {
+  settle(state);
+  sync();
+  resetLines();
+  hud();
+  save(state);
+}
+function budgets() {
+  const e = state.economy;
+  panel(
+    "<b>Service budgets</b><small>Funding scales upkeep and capacity. Tax adjusts receipts.</small>" +
+      Object.entries({ ...departments, taxRate: "Tax multiplier" })
+        .map(
+          ([k, name]) =>
+            '<label class="ledger">' +
+            name +
+            ' <input type="range" aria-label="' +
+            name +
+            '" data-key="' +
+            k +
+            '" min="50" max="150" step="5" value="' +
+            (k === "taxRate" ? e.taxRate : e.budget[k]) +
+            '"><output></output></label>',
+        )
+        .join("") +
+      '<strong id="netFlow"></strong>',
+    [
+      ["Back", finances],
+      ["Done", close],
+    ],
+  );
+  for (const input of $("panel").querySelectorAll("input")) {
+    input.oninput = () => {
+      input.nextElementSibling.textContent = input.value + "%";
+    };
+    input.onchange = () => {
+      const k = input.dataset.key;
+      (k === "taxRate" ? e : e.budget)[k] = +input.value;
+      applyBudget();
+      forecastNet();
+    };
+    input.oninput();
+  }
+  function forecastNet() {
+    $("netFlow").textContent = cash(Math.round(weekly(state).net)) + " / week";
+  }
+  forecastNet();
+}
+function policyDesk() {
+  const e = state.economy;
+  panel(
+    "<b>City policies</b><small>Conservation saves 20% water. Clean air halves pollution exposure. Fees charge ₹0.65 per occupied cell each week.</small>",
+    [
+      ...Object.entries({
+        fares: "Transit fares",
+        fees: "Service fees",
+        conservation: "Conservation",
+        cleanAir: "Clean air",
+      }).map(([k, title]) => {
+        const obj = k in policies ? e.policies : e;
+        return [
+          (obj[k] ? "✓ " : "○ ") +
+            title +
+            (policies[k] ? " · ₹" + policies[k] + "/wk" : ""),
+          () => {
+            obj[k] = !obj[k];
+            applyBudget();
+            policyDesk();
+          },
+        ];
+      }),
+      ["Back", finances],
+    ],
+  );
 }
 $("money").onclick = finances;
 function undoBuild() {
@@ -1507,6 +1539,7 @@ function spend(n) {
     return false;
   }
   state.money -= n;
+  state.economy.capital += n;
   return true;
 }
 let floor = 0,
@@ -1545,41 +1578,28 @@ function overview(tab = "Homes") {
               : Math.round(o.cond) + "%"),
           () => focus(o),
         ]);
-  const rent = homes(state).reduce(
-      (a, { u }) => a + (u.occupied ? u.rent : 0),
-      0,
-    ),
-    cost = state.objects.reduce((a, o) => a + upkeep(o), 0);
-  panel(
-    "<b>Town</b><strong>₹" +
-      rent +
-      " rent / mo</strong><div>Upkeep ₹" +
-      cost +
-      " · Earned ₹" +
-      Math.round(state.rentEarned || 0) +
-      "</div>",
+  const f = weekly(state);
+  panel("<b>Town</b><strong>" + cash(Math.round(f.net)) + " / week</strong>", [
+    ...["Homes", "Places", "People"].map((t) => [
+      t,
+      () => overview(t),
+      tab === t,
+    ]),
     [
-      ...["Homes", "Places", "People"].map((t) => [
-        t,
-        () => overview(t),
-        tab === t,
-      ]),
-      [
-        activeIncident(state)
-          ? "⚠ City desk"
-          : offers(state).length
-            ? "City desk · Offers"
-            : "City desk",
-        cityDesk,
-      ],
-      ["Utilities", utilityDesk],
-      ["Land", landShop],
-      ["Finances", finances],
-      ["Savings", () => bankPanel()],
-      ["Close", close],
-      ...actions,
+      activeIncident(state)
+        ? "⚠ City desk"
+        : offers(state).length
+          ? "City desk · Offers"
+          : "City desk",
+      cityDesk,
     ],
-  );
+    ["Utilities", utilityDesk],
+    ["Land", landShop],
+    ["Finances", finances],
+    ["Savings", () => bankPanel()],
+    ["Close", close],
+    ...actions,
+  ]);
 }
 function doing(p) {
   if (p.ride) return p.activity;
@@ -1803,7 +1823,7 @@ function utilityDesk() {
   close();
   screen = utilityDesk;
   panel(
-    "<b>Utilities</b><strong>Served / demand</strong>" +
+    "<b>Utilities</b><small>Place plants within 7 m of a linked street.</small><strong>Served / demand</strong>" +
       serviceRows() +
       (collectionEnabled(state)
         ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"
@@ -1907,7 +1927,7 @@ function homePanel(o) {
         d.score +
         "% happy"
       : gauge(d.chance);
-  const html = `<b>${label(o)}</b><strong>₹${income}/mo</strong>
+  const html = `<b>${label(o)}</b><strong>${propertyStatus(o)}</strong><small>Private rent ₹${income}/mo</small>
  <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} ${o.floors === 1 ? "floor" : "floors"}</div>
  ${total > 1 ? `<select id="room" aria-label="Choose rental">${options}</select>` : ""}
  <div>₹${u.rent}/mo · ${connected ? status : "Connect to highway"}</div>
@@ -1939,7 +1959,7 @@ function homePanel(o) {
       !o.rentNotice &&
         o.units.every((unit) => unit.unlisted || unit.rent >= 5000),
     ],
-    ["Improve", () => improve(o, u)],
+    ["Development", () => improve(o)],
     ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
     ["More", () => propertyMenu(o)],
     ["Close", close],
@@ -1950,38 +1970,26 @@ function homePanel(o) {
       refresh();
     };
 }
-function improve(o, u) {
-  const cost = o.roomsPerFloor === 5 ? 12000 : 6000,
-    repair = Math.ceil((100 - u.cond) * 8);
-  const pay = (n, fn) => () => {
-    if (spend(n)) {
-      fn();
-      changed();
-    }
-  };
+function propertyStatus(o) {
+  return (
+    (o.abandoned
+      ? "Abandoned"
+      : o.missing?.length
+        ? "Needs " + o.missing.join(", ") + " · " + (o.stress || 0) + "/7 days"
+        : "Serviced") +
+    " · Tax " +
+    cash(Math.round((taxes(o) * state.economy.taxRate) / 100)) +
+    "/wk"
+  );
+}
+function improve(o) {
   panel(
-    "<b data-submenu>" +
-      roomTitle(o, floor) +
-      "</b> · Level " +
-      u.quality +
-      "<div>Building upkeep ₹" +
-      upkeep(o) +
-      "/mo</div>",
-    [
-      ["Repair ₹" + repair, pay(repair, () => (u.cond = 100)), !repair],
-      ["Upgrade room ₹3000", pay(3000, () => u.quality++), u.quality >= 3],
-      [
-        "Add floor · " + (o.roomsPerFloor || 1) + " more · ₹" + cost,
-        pay(cost, () => {
-          floor = o.units.length;
-          addFloor(o, u.rent);
-          if (o.zoned)
-            for (const unit of o.units.slice(floor)) unit.unlisted = true;
-        }),
-        o.floors >= 12,
-      ],
-      ["Back", refresh],
-    ],
+    "<b>Private development · Level " +
+      o.level +
+      "</b><small>" +
+      propertyStatus(o) +
+      "</small><small>Owners upgrade after 7 days at 60% occupancy. Missing services for 7 days leads to abandonment.</small>",
+    [["Back", refresh]],
   );
 }
 function propertyMenu(o) {
@@ -2157,10 +2165,11 @@ function zoningQueue() {
     house: "Residential",
     apartment: "Apartments",
     factory: "Industrial",
+    company: "Office",
     store: "Commercial",
   };
   panel(
-    "<b>Pending zones</b><small>Tap a district to locate its remaining lots.</small>",
+    "<b>Pending zones</b><small>Requires demand and a street linked to the highway, water and power.</small>",
     [
       ...waiting.map((z) => [
         names[z.kind] +
@@ -2215,13 +2224,15 @@ function zonePanel() {
       : mode === "Marquee"
         ? marquee(cells, startCell, endCell ?? startCell)
         : selection(cells, startCell, endCell, mode);
-  const kind = build.industrial
-    ? "factory"
-    : build.commercial
-      ? "store"
-      : build.roomsPerFloor
-        ? "apartment"
-        : "house";
+  const kind = build.office
+    ? "company"
+    : build.industrial
+      ? "factory"
+      : build.commercial
+        ? "store"
+        : build.roomsPerFloor
+          ? "apartment"
+          : "house";
   const plots = lots(
     chosen,
     !!build.roomsPerFloor,
@@ -2237,7 +2248,7 @@ function zonePanel() {
   );
   drawZones(state, plots);
   showCells(cells, chosen, kind);
-  const cost = quote(state, build, plots.length);
+  const cost = 0;
   const hint = !cells.length
     ? "Build a street first"
     : plots.length
@@ -2272,18 +2283,13 @@ function zonePanel() {
           : "Waiting for workers · Pollutes nearby homes"
         : !pressure[kind]
           ? "Waiting for demand"
-          : mode === "Marquee"
-            ? "Snaps to curb · Tap Zone to confirm"
-            : "Select roadside cells") +
+          : "Requires a linked road with water and power") +
       "</small>",
     [
       [
         "Zone" + (plots.length ? " " + plots.length : ""),
         () => {
-          if (!plots.length || !spend(cost)) return;
-          for (const [i, p] of plots.entries())
-            p[6] = quote(state, build, i + 1) - quote(state, build, i);
-          recordPurchase(state, build, plots.length);
+          if (!plots.length) return;
           (state.zones ??= []).push({
             kind,
             grid: true,
@@ -2296,7 +2302,7 @@ function zonePanel() {
           hud();
           save(state);
         },
-        !plots.length || cost > state.money,
+        !plots.length,
       ],
       ...["Marquee", "Fill", "Paint"].map((m) => [
         m,
@@ -2499,10 +2505,11 @@ function placeRoad(points, finish = false) {
   const segments = planStreets(points, build.mode).map((r) => ({
     ...r,
     surface: build.surface,
+    tunnel: build.tunnel,
   }));
   if (!segments.length) return note("Choose an end point");
   if (!segments.every(fits)) return note(roadNotice(segments));
-  const cost = segments.reduce((sum, r) => sum + price(r), 0);
+  const cost = segments.reduce((sum, r) => sum + capitalCost(r), 0);
   if (!spend(cost)) return;
   sound.play("road");
   if (treeNotice(segments)) sound.play("trees");
@@ -2511,6 +2518,8 @@ function placeRoad(points, finish = false) {
     state.objects.push({
       ...make("road", r.x, r.z, r.a, r.len),
       surface: r.surface,
+      capital: capitalCost(r),
+      tunnel: r.tunnel,
     });
   build.points = [points.at(-1)];
   roadHover = null;
@@ -2544,13 +2553,14 @@ function hoverRoad(e) {
   const segments = planStreets(next, build.mode).map((r) => ({
     ...r,
     surface: build.surface,
+    tunnel: build.tunnel,
   }));
   const valid = segments.every(fits);
   previewStreet(next, segments, valid);
   const info = $("routeInfo");
   if (info && segments.length)
     info.textContent = valid
-      ? cash(segments.reduce((n, r) => n + price(r), 0)) +
+      ? cash(segments.reduce((n, r) => n + capitalCost(r), 0)) +
         (treeNotice(segments) || " · Tap or Enter")
       : roadNotice(segments);
 }
@@ -2560,9 +2570,10 @@ function roadPanel() {
     segments = planStreets(points, build.mode).map((r) => ({
       ...r,
       surface: build.surface,
+      tunnel: build.tunnel,
     }));
   const ok = segments.length && segments.every(fits);
-  const cost = segments.reduce((n, r) => n + price(r), 0);
+  const cost = segments.reduce((n, r) => n + capitalCost(r), 0);
   const length = segments.reduce((n, r) => n + r.len, 0);
   previewStreet(points, segments, ok);
   const connected =
@@ -2582,6 +2593,13 @@ function roadPanel() {
         (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
+    [
+      build.tunnel ? "Tunnel ×3" : "Surface",
+      () => {
+        build.tunnel = !build.tunnel;
+        refresh();
+      },
+    ],
     [
       build.mode || "Curved",
       () => {
@@ -2638,8 +2656,11 @@ const cityUnlocks = [
   ...unlocks,
   ...milestonesList,
   ...publicBuildings,
-].sort((a, b) => a.unlock - b.unlock);
+]
+  .filter((b) => b.type !== "clinic")
+  .sort((a, b) => a.unlock - b.unlock);
 function needed(spec) {
+  if (["clinic", "firehouse", "security"].includes(spec.type || spec)) return 0;
   const type = typeof spec === "string" ? spec : spec.type;
   const required =
     requirement(typeof spec === "string" ? { type } : spec) ||
@@ -2803,12 +2824,12 @@ function jobPanel(o) {
 }
 function dealPanel() {
   const { deal, x, z, a } = build;
-  const ok = x !== undefined && fits(build);
+  const ok = x !== undefined && fits(build) && readyAt(state, build, deal.type);
   if (x !== undefined) showMark(build, ok ? 0x41dfb7 : 0xef5341);
   const factory = deal.type === "factory";
   if (factory && x !== undefined) highlight(build, 24);
   panel(
-    `<b>${deal.name}</b><strong>+${cash(deal.payment)}</strong><small>${label(build)} · ${slots(build)} jobs · ${x === undefined ? "Tap a plot" : ok ? "Investor funds construction" : "Choose clear land"}</small>${factory ? `<small>Noise 15 m · Pollution 24 m${x !== undefined ? "<br>" + impact(build) : ""}</small>` : ""}`,
+    `<b>${deal.name}</b><strong>+${cash(deal.payment)}</strong><small>${label(build)} · ${slots(build)} jobs · ${x === undefined ? "Tap a plot" : ok ? "Investor funds construction" : "Needs clear land by a supplied road"}</small>${factory ? `<small>Noise 15 m · Pollution 24 m${x !== undefined ? "<br>" + impact(build) : ""}</small>` : ""}`,
     [
       [
         "Allocate",
@@ -3269,7 +3290,7 @@ function tollPanel() {
     "Install " + cash(tollCost),
     () => {
       if (issue || !spend(tollCost)) return;
-      q.road.toll = { offset: q.along, rate: 2 };
+      q.road.toll = { capital: tollCost, offset: q.along, rate: 2 };
       sound.play("build");
       close();
       changed();
@@ -3413,7 +3434,14 @@ function refresh() {
   if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
     if (build.deal) return dealPanel();
-    if (build.type === "flat" || build.commercial || build.industrial)
+    if (build.type === "store" && !build.original && !build.deal)
+      build.commercial = true;
+    if (
+      build.type === "flat" ||
+      build.commercial ||
+      build.industrial ||
+      build.office
+    )
       return zonePanel();
     if (build.type === "road") return roadPanel();
   }
@@ -3433,10 +3461,7 @@ function refresh() {
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "bank") highlight(build, 30);
     if (resourceFor(build) && build.type !== "recycling")
-      highlight(
-        build,
-        build.type === "landfill" ? 18 : resourceFor(build).range,
-      );
+      highlight(build, build.type === "landfill" ? 18 : 7);
     if (build.type === "university") highlight(build, 50);
     if (build.type === "school" || build.type === "clinic")
       highlight(build, build.type === "clinic" ? 22 : 24);
@@ -3454,7 +3479,7 @@ function refresh() {
         : resourceFor(build)
           ? build.type === "recycling"
             ? "Place beside a road"
-            : resourceFor(build).name + " · " + resourceFor(build).range + " m"
+            : resourceFor(build).name + " · Within 7 m of linked road"
           : build.type === "bridge"
             ? "Connect both ramps"
             : build.type === "circle"
@@ -3475,6 +3500,7 @@ function refresh() {
             if (!ok) return;
             if (move) {
               if (build.type === "road") removeTrees([build]);
+              if (privateLot(move)) delete move.roadId;
               for (const p of people(state))
                 if (p.dest === move.id) {
                   if (!p.path?.length)
@@ -3489,6 +3515,8 @@ function refresh() {
             if (!spend(cost)) return;
             sound.play("build");
             const o = make(build.type, build.x, build.z, build.a, build.len);
+            o.capital = cost;
+            if (build.level) o.level = build.level;
             if (build.surface) o.surface = build.surface;
             if (build.unlock)
               Object.assign(o, {
@@ -3507,6 +3535,23 @@ function refresh() {
           },
           !ok,
         ],
+        ...(!move && departments[department(build)]
+          ? [
+              [
+                "Tier " +
+                  (build.level || 1) +
+                  " · " +
+                  cash(
+                    Math.round(operating(state, { ...build, capital: cost })),
+                  ) +
+                  "/wk",
+                () => {
+                  build.level = ((build.level || 1) % 3) + 1;
+                  refresh();
+                },
+              ],
+            ]
+          : []),
         ...(it.line && !move
           ? []
           : [
@@ -3527,7 +3572,15 @@ function refresh() {
   const o = sel,
     it = ITEMS[o.type],
     f = facility(o);
-  let html = `<b>${label(o)}</b> · ₹${upkeep(o)}/mo`;
+  let html =
+    "<b>" +
+    label(o) +
+    "</b> · " +
+    (privateLot(o)
+      ? propertyStatus(o)
+      : cash(Math.round(operating(state, o))) + "/wk") +
+    (o.attached === false ? " · Needs linked road" : "") +
+    (o.tunnel ? " · Tunnel" : "");
   const actions = [];
   const pay = (cost, fn) => () => {
     if (spend(cost)) {
@@ -3576,7 +3629,7 @@ function refresh() {
       ]);
       if (!o.wide) {
         const wider = { ...o, wide: true, original: o };
-        const fee = Math.ceil(o.len * 130);
+        const fee = Math.ceil((o.capital ?? capitalCost(o)) * 1.25);
         const clear = fits(wider);
         actions.push([
           needed("wide")
@@ -3586,6 +3639,7 @@ function refresh() {
             removeTrees([wider]);
             Object.assign(o, {
               wide: true,
+              capital: (o.capital ?? capitalCost(o)) + fee,
               surface: "asphalt",
               level: Math.max(2, o.level),
               cond: 100,
@@ -3606,7 +3660,7 @@ function refresh() {
     }
     const base = o.industry ? 4800 : price(o),
       repair = Math.ceil(((100 - o.cond) * base) / 300),
-      cost = Math.ceil(base * 0.5);
+      cost = expansion(o);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (f.capacity) html += " · Capacity " + f.capacity;
     if (venues[o.type]) {
@@ -3656,11 +3710,7 @@ function refresh() {
     if (o.type === "factory") {
       highlight(o, 24);
       html += "<small>Noise 15 m · Pollution 24 m · " + impact(o) + "</small>";
-      if (!o.filters)
-        actions.push([
-          "Air filters ₹8500",
-          pay(8500, () => (o.filters = true)),
-        ]);
+      if (!o.filters) html += " · Filters at level 3";
       else html += " · Filtered";
     }
     if (o.type === "bank") {
@@ -3688,8 +3738,7 @@ function refresh() {
     }
     const resource = resourceFor(o);
     if (resource) {
-      if (o.type !== "recycling")
-        highlight(o, o.type === "landfill" ? 18 : resource.range);
+      if (o.type !== "recycling") highlight(o, o.type === "landfill" ? 18 : 7);
       html +=
         "<div>" +
         o.used +
@@ -3698,9 +3747,7 @@ function refresh() {
         " " +
         resource.unit +
         " · " +
-        (resource === utilities.recycling
-          ? "by truck"
-          : resource.range + " m coverage") +
+        (resource === utilities.recycling ? "by truck" : "Road network") +
         "</div>";
       if (o.type === "landfill") {
         html +=
@@ -3744,12 +3791,13 @@ function refresh() {
         people(state).filter((p) => p.dest === o.id && p.activity === "Queuing")
           .length +
         " waiting";
-    actions.push(
-      ["Repair ₹" + repair, pay(repair, () => (o.cond = 100)), !repair],
-      ...(!o.investor
-        ? [["Upgrade ₹" + cost, pay(cost, () => o.level++), o.level >= 3]]
-        : []),
-    );
+    if (!privateLot(o))
+      actions.push(
+        ["Repair ₹" + repair, pay(repair, () => (o.cond = 100)), !repair],
+        ...(!o.investor && o.type !== "road"
+          ? [["Extend ₹" + cost, pay(cost, () => extend(o)), o.level >= 3]]
+          : []),
+      );
   }
   if (!o.fixed && !o.investor) actions.push(["More", () => propertyMenu(o)]);
   const visitors = residents.filter(
@@ -3790,6 +3838,7 @@ const groups = [
       ["flat", { special: "Residential" }],
       ["store", { commercial: true, special: "Commercial" }],
       ["factory", { industrial: true, special: "Industrial" }],
+      ["company", { office: true, special: "Office" }],
       ["flat", { roomsPerFloor: 5 }],
       ["flat", { rich: true }],
       ["flat", { rich: true, roomsPerFloor: 5 }],
@@ -3807,7 +3856,7 @@ const groups = [
       ["gate"],
     ],
   ],
-  ["Services", "◆", [["store"], ["bank"], ["security"], ["lamp"]]],
+  ["Services", "◆", [["bank"], ["security"], ["lamp"]]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ["fence"]]],
 ];
 function bar() {
@@ -3830,14 +3879,16 @@ function bar() {
       const extra = [...unlocks, ...publicBuildings]
         .filter(
           (u) =>
-            state.peak >= u.unlock &&
+            (state.peak >= u.unlock || u.type === "clinic") &&
             (u.group === name ||
+              (name === "Zones" && u.type === "store") ||
               items.some(([t, p]) => !p?.commercial && t === u.type)),
         )
         .map((u) => [u.type, u]);
       if (name === "Services")
         for (const rule of protections.slice(1))
-          if (state.peak >= rule.threshold) extra.push([rule.type]);
+          if (state.peak >= rule.threshold || rule.type === "firehouse")
+            extra.push([rule.type]);
       const catalog = [...items, ...extra].filter(
         ([type]) => type !== "school",
       );
@@ -3897,6 +3948,8 @@ function bar() {
               pressure.store +
               "% · I " +
               pressure.factory +
+              "% · O " +
+              pressure.company +
               "%</span>"
             : "") +
           progressHint(),
@@ -3939,7 +3992,12 @@ function bar() {
           card.querySelector("span").textContent = props.special;
           card.style.borderBottom =
             "4px solid " +
-            { flat: "#38bb78", store: "#3095e9", factory: "#f4ac24" }[type];
+            {
+              flat: "#38bb78",
+              store: "#3095e9",
+              factory: "#f4ac24",
+              company: "#b391ff",
+            }[type];
         }
         if (props?.rich || props?.unlock)
           card.insertAdjacentHTML(
@@ -4131,7 +4189,10 @@ function tap(x, y) {
   }
   if (
     !build.original &&
-    (build.type === "flat" || build.commercial || build.industrial)
+    (build.type === "flat" ||
+      build.commercial ||
+      build.industrial ||
+      build.office)
   ) {
     return zonePick(pickTerrain(0.21));
   }
@@ -4648,6 +4709,10 @@ function landShop() {
 function daily() {
   state.clock = 0;
   const msg = tick(state);
+  if (state.redevelop) {
+    delete state.redevelop;
+    draw();
+  }
   outline();
 
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
@@ -4666,7 +4731,7 @@ function hour() {
   }
 
   pressure = zoneDemand(state);
-  const deposit = autoCollect(state);
+  const deposit = state.economy.lastDeposit;
   if (deposit && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     $("money").animate(
       [{ backgroundColor: "#199768" }, { backgroundColor: "transparent" }],
@@ -4737,9 +4802,13 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.2, (now - last) / 1000);
   last = now;
   const h = Math.floor(state.clock);
-  if (!state.community || state.objects.some((o) => o.units))
+  if (
+    !state.community ||
+    state.objects.some((o) => !o.fixed) ||
+    Object.values(state.economy.policies).some(Boolean)
+  )
     state.clock += dt * speed * 0.4;
-  if (h !== Math.floor(state.clock)) accrue(state);
+  if (h !== Math.floor(state.clock)) state.economy.lastDeposit = accrue(state);
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
@@ -4810,9 +4879,7 @@ renderer.setAnimationLoop((now) => {
     save(state);
     note(
       label(completed) +
-        (completed.investor || completed.industry || completed.type === "store"
-          ? " ready · Hiring"
-          : " ready · Set rent"),
+        (!completed.units ? " ready · Hiring" : " ready · Listed"),
     );
     if (build?.cells) refresh();
   }

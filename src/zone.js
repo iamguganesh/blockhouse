@@ -1,3 +1,4 @@
+import { ready, readyAt } from "./grid.js";
 import * as THREE from "three";
 import { make, apartments, addFloor } from "./sim.js";
 import { height, ITEMS } from "./config.js";
@@ -46,6 +47,11 @@ export function zoneDemand(s) {
     house,
     apartment: house,
     store: clamp(population * 18 - stores * 65),
+    company: clamp(
+      workers * 25 +
+        population * 4 -
+        s.objects.filter((o) => o.type === "company").length * 45,
+    ),
     factory: clamp(workers * 22 + stores * 10 - industry * 35),
   };
 }
@@ -57,9 +63,15 @@ export function growZones(s, dt, pressure) {
   const index = s.zones.findIndex((z) => {
     rate = z.grid ? pressure[z.kind] / 100 : 1;
     if (!rate) return false;
+    if (!z.grid && s.economy) {
+      const [x, y] = z.plots[0];
+      return readyAt(s, { x, z: y }, z.kind);
+    }
     if (z.grid) {
-      const i = z.plots.findIndex((p) =>
-        s.objects.some((o) => o.id === p[5] && o.cond !== 0),
+      const i = z.plots.findIndex(
+        (p) =>
+          (!s.economy || ready(s, p[5], z.kind)) &&
+          s.objects.some((o) => o.id === p[5] && o.cond !== 0),
       );
       if (i < 0) return false;
       if (i) [z.plots[0], z.plots[i]] = [z.plots[i], z.plots[0]];
@@ -76,14 +88,15 @@ export function growZones(s, dt, pressure) {
   zone.time = (zone.time || 0) + dt * rate;
   if (zone.time < (zone.investor ? 10 : BUILD_SECONDS)) return false;
   zone.time = 0;
-  const [x, z, a = 0, lotW, lotD] = zone.plots.shift();
-  if (zone.kind === "factory" && !zone.investor) {
+  const [x, z, a = 0, lotW, lotD, roadId] = zone.plots.shift();
+  if (["company", "factory"].includes(zone.kind) && !zone.investor) {
     const o = {
-      ...make("factory", x, z, a),
+      ...make(zone.kind, x, z, a),
+      roadId,
       lotW,
       lotD,
       zoned: true,
-      industry: true,
+      industry: zone.kind === "factory",
     };
     s.objects.push(o);
     if (!zone.plots.length) s.zones.shift();
@@ -98,9 +111,12 @@ export function growZones(s, dt, pressure) {
   if (zone.kind === "store") {
     const shop = {
       ...make("store", x, z, a),
+      roadId,
       lotW,
       lotD,
       zoned: true,
+      level: zone.unlock ? 3 : 1,
+      special: zone.special,
       shopStyle: Math.floor(Math.random() * 3),
     };
     s.objects.push(shop);
@@ -108,7 +124,7 @@ export function growZones(s, dt, pressure) {
     return shop;
   }
   const o = make("flat", x, z, a);
-  if (lotW) Object.assign(o, { lotW, lotD });
+  if (lotW) Object.assign(o, { lotW, lotD, roadId });
   o.zoned = true;
   o.rich = !!zone.rich;
   if (zone.kind === "apartment") apartments(o);
@@ -129,7 +145,7 @@ export function growZones(s, dt, pressure) {
     while (o.floors < 10) addFloor(o);
   }
   if (o.rich) for (const u of o.units) u.quality = 2;
-  for (const u of o.units) u.unlisted = true;
+  if (!s.economy) for (const u of o.units) u.unlisted = true;
   s.objects.push(o);
   if (!zone.plots.length) s.zones.shift();
   return o;
@@ -148,6 +164,7 @@ const colors = {
   house: 0x4cefa7,
   apartment: 0x1bb777,
   store: 0x47baff,
+  company: 0xb391ff,
   factory: 0xffb637,
 };
 const zoneMaterials = Object.fromEntries(
@@ -219,7 +236,7 @@ export function cancelZone(s, zone) {
   s.zones.splice(index, 1);
   s.money += refundFor(zone);
   const key = zone.kind === "house" ? "flat" : zone.kind;
-  if (s.purchases?.[key])
+  if ((!s.economy || refundFor(zone)) && s.purchases?.[key])
     s.purchases[key] = Math.max(0, s.purchases[key] - zone.plots.length);
   return true;
 }

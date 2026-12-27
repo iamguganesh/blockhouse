@@ -1,3 +1,4 @@
+import { funding } from "./economy.js";
 import { facility, route, people, contains } from "./life.js";
 import { serviceMap, dist, atDistance, elevation } from "./roads.js";
 import { owns } from "./land.js";
@@ -102,7 +103,11 @@ export function planLine(s, ids, map) {
         : 48;
   return {
     mode,
-    capacity,
+    capacity: Math.floor(
+      capacity *
+        funding(s, "transit") *
+        Math.min(...stops.map((b) => b.level || 1)),
+    ),
     length,
     legs,
     stops,
@@ -128,11 +133,13 @@ export function newLine(s, ids) {
   const plan = planLine(s, ids);
   if (plan.error || s.money < plan.cost) return false;
   s.money -= plan.cost;
+  if (s.economy) s.economy.capital += plan.cost;
   s.lineId = (s.lineId || 0) + 1;
   (s.lines ??= []).push({
     id: s.lineId,
     ids: [...ids],
     mode: plan.mode,
+    capital: plan.cost,
     index: 0,
     pos: 0,
     dwell: 2,
@@ -206,8 +213,11 @@ export function runLines(s, lines, residents, net, dt, others = []) {
         aboard--;
         arrived = true;
         l.trips++;
-        l.income += fare[r.mode];
-        s.money += fare[r.mode];
+        if (s.economy?.fares !== false) {
+          l.income += fare[r.mode];
+          s.money += fare[r.mode];
+          if (s.economy) s.economy.month.fares += fare[r.mode];
+        }
         if (!p.rides)
           remember(p, s.day, "First ride on " + r.mode + " " + l.id);
         p.lastRideDay = s.day;

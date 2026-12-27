@@ -6,7 +6,7 @@ const mix = (a, b, t) => ({
   x: a.x + (b.x - a.x) * t,
   z: a.z + (b.z - a.z) * t,
 });
-function project(r, p) {
+export function project(r, p) {
   const t = (p.x - r.x) * Math.cos(r.a) - (p.z - r.z) * Math.sin(r.a);
   return local(r, Math.max(-r.len / 2, Math.min(r.len / 2, t)), 0);
 }

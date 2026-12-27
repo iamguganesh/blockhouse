@@ -8,8 +8,11 @@ export function remember(p, day, text) {
 export function seats(o) {
   return o.cond === 0
     ? 0
-    : (o.type === "school" ? 24 : o.type === "university" ? 36 : 0) *
-        (o.level || 1);
+    : Math.floor(
+        (o.type === "school" ? 24 : o.type === "university" ? 36 : 0) *
+          (o.level || 1) *
+          (o.funding ?? 1),
+      );
 }
 export function enroll(s) {
   const campuses = s.objects.filter(

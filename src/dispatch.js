@@ -300,7 +300,11 @@ export function serviceStep(s, seconds, signals) {
       );
       const last = t.index === t.path.length - 1;
       const max = Math.min(
-        t.kind === "waste" ? 4.2 * speedFactor(signals, t) : 7,
+        t.kind === "waste"
+          ? 4.2 * speedFactor(signals, t)
+          : 7 *
+              (lookup(s, t.base)?.funding ?? 1) *
+              Math.sqrt(lookup(s, t.base)?.level || 1),
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );

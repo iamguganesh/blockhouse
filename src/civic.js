@@ -41,10 +41,12 @@ const investors = [
   { type: "company", unlock: 200, name: "Northstar Labs", payment: 68000 },
 ];
 export const milestones = [
-  ...protections.map((p) => ({
-    unlock: p.threshold,
-    special: p.risk + " · " + ITEMS[p.type].name,
-  })),
+  ...protections
+    .filter((p) => !["firehouse", "security"].includes(p.type))
+    .map((p) => ({
+      unlock: p.threshold,
+      special: p.risk + " · " + ITEMS[p.type].name,
+    })),
   ...investors.map((i) => ({
     unlock: i.unlock,
     special: ITEMS[i.type].name + " offer",
@@ -70,15 +72,17 @@ export function accept(s, type, x, z, a) {
   return true;
 }
 export const slots = (o) =>
-  o.type === "store"
-    ? 2 * (o.level || 1)
-    : o.type === "factory"
-      ? o.industry
-        ? Math.min(32, Math.max(1, Math.round((o.lotW * o.lotD) / 3)))
-        : 16
-      : o.type === "company"
-        ? 24
-        : 0;
+  o.abandoned || o.connected === false
+    ? 0
+    : o.type === "store"
+      ? 2 * (o.level || 1)
+      : o.type === "factory"
+        ? o.industry
+          ? Math.min(32, Math.max(1, Math.round((o.lotW * o.lotD) / 3)))
+          : 16
+        : o.type === "company"
+          ? 24
+          : 0;
 export function hire(o, p, residents) {
   if (
     !p ||

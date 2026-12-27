@@ -17,7 +17,7 @@ export const goals = [
     0,
     1,
     1500,
-    "Zone a home beside the road. Once built, set rent and welcome your first family.",
+    "Place water and solar beside a linked street, then zone homes. Owners list them automatically.",
     "Housing",
   ],
   [
@@ -37,7 +37,7 @@ export const goals = [
     5,
     4,
     2000,
-    "Employ four residents. Build shops or accept business offers at the City desk.",
+    "Employ four residents. Zone shops or accept business offers at the City desk.",
     "Jobs",
   ],
   [
