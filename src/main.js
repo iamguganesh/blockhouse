@@ -1,3 +1,10 @@
+import {
+  stages,
+  requirement,
+  nextStage,
+  collectionEnabled,
+  wasteStart,
+} from "./progression.js";
 import { pavement, roadProfiles } from "./roadmesh.js";
 import { tollCost, rates, tollSite } from "./tolls.js";
 import { castShow } from "./models.js";
@@ -48,6 +55,9 @@ import {
   responseOption,
   schedule,
   serviceStep,
+  tripStatus,
+  baseStatus,
+  vehicleName,
   units,
 } from "./dispatch.js";
 import { ledger } from "./banking.js";
@@ -511,9 +521,15 @@ function sync() {
   updateFestival();
   staffing(state, residents);
   respond(state);
-  for (const item of cityUnlocks)
-    if (peak < item.unlock && state.peak >= item.unlock)
-      note("Unlocked · " + item.special);
+  const earned = cityUnlocks.filter(
+    (item) => peak < item.unlock && state.peak >= item.unlock,
+  );
+  if (earned.length && $("panel").dataset.catalog) {
+    const category = $("panel").dataset.catalog;
+    [...$("bar").children].find((b) => b.textContent === category)?.click();
+  }
+  if (earned.length)
+    note("Unlocked · " + earned.map((m) => m.special).join(" · "));
   byId = new Map(residents.map((p) => [p.id, p]));
   properties = new Map(
     state.objects.map((o, i) => [
@@ -591,7 +607,10 @@ function renderDispatch(dt) {
   for (const t of trips) {
     let m = serviceModels.get(t);
     if (!m) {
-      m = serviceVehicle(t.kind);
+      m = serviceVehicle(
+        t.kind,
+        properties.get(t.base)?.o.type === "recycling",
+      );
       scene.add(m);
       serviceModels.set(t, m);
     }
@@ -611,7 +630,7 @@ function renderDispatch(dt) {
       (lamp, i) => (lamp.visible = Math.floor(state.clock * 8 + i) % 2 === 0),
     );
     const working = t.wait > 0 && !t.returning;
-    lift.visible = working;
+    lift.visible = working && t.kind === "waste";
     lift.rotation.x = 1.9 * Math.sin(t.wait * 1.63);
     crew.visible = working;
     if (working) {
@@ -636,11 +655,16 @@ function renderDispatch(dt) {
     if (tracking === t) {
       target.x = t.x;
       target.z = t.z;
-      $("panel").firstChild.textContent =
-        units[t.kind] +
-        " · " +
-        (t.returning ? "Returning" : working ? "On scene" : "En route");
+      $("panel").firstChild.textContent = tripStatus(state, t);
     }
+  }
+  if (screen === fleetDesk && !resolved) {
+    const row = $("panel").lastElementChild;
+    trips.forEach((t, i) => {
+      const button = row.children[i],
+        text = tripStatus(state, t);
+      if (button && button.textContent !== text) button.textContent = text;
+    });
   }
   if (resolved) {
     save(state);
@@ -653,7 +677,10 @@ function renderDispatch(dt) {
 function watchTrip(t) {
   close();
   tracking = t;
-  panel(units[t.kind] + " · Live", [["Stop", close]]);
+  panel(tripStatus(state, t), [
+    ["Fleet", fleetDesk],
+    ["Stop", close],
+  ]);
 }
 function emergencyActions() {
   const e = activeIncident(state);
@@ -1143,7 +1170,9 @@ function board() {
       spot
         ? ["Show place", () => focus(spot)]
         : [
-            "Build · " + cash(quote(state, { type })),
+            needed(type)
+              ? "🔒 " + needed(type) + " residents"
+              : "Build · " + cash(quote(state, { type })),
             () => {
               close();
               highlight(home);
@@ -1390,6 +1419,7 @@ function showMark(o, color) {
 }
 function panel(html, actions = []) {
   const p = $("panel");
+  if (!html) delete p.dataset.catalog;
   p.hidden = !html;
   p.innerHTML = html || "";
   if (!html) return;
@@ -1708,6 +1738,7 @@ function renewalSummary(o) {
 }
 function serviceRows(home) {
   return Object.entries(utilities)
+    .filter(([type]) => type !== "recycling" || collectionEnabled(state))
     .map(([type, u]) => {
       const stats = home ? home.supplies[type] : totals(state, type);
       const need = stats.need;
@@ -1724,16 +1755,15 @@ function utilityDesk() {
   panel(
     "<b>Utilities</b><strong>Served / demand</strong>" +
       serviceRows() +
-      "<small>Trucks collect bins from 06:00. Connect homes and waste sites by road.</small>",
+      (collectionEnabled(state)
+        ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"
+        : "<small>Garbage collection unlocks at " +
+          wasteStart +
+          " residents.</small>"),
     [
       ...["water", "solar", "recycling", "landfill"].map((type) => [
         ITEMS[type].name + " " + cash(quote(state, { type })),
-        () => {
-          close();
-          build = { type, group: "Services", a: 0 };
-          bar();
-          refresh();
-        },
+        () => placeService(type),
       ]),
       ["Close", close],
     ],
@@ -1750,6 +1780,7 @@ function utilityDesk() {
       '"><span>' +
       cash(quote(state, { type: key })) +
       "</span>";
+    lockCard(b, key);
   });
   const closeButton = $("panel").lastElementChild.lastElementChild;
   closeButton.setAttribute("aria-label", "Close");
@@ -2551,11 +2582,81 @@ function roadPanel() {
   ]);
 }
 const cityUnlocks = [
+  ...stages,
   ...permitUnlocks,
   ...unlocks,
   ...milestonesList,
   ...publicBuildings,
 ].sort((a, b) => a.unlock - b.unlock);
+function needed(spec) {
+  const type = typeof spec === "string" ? spec : spec.type;
+  const required =
+    requirement(typeof spec === "string" ? { type } : spec) ||
+    publicBuildings.find((b) => b.type === type)?.unlock ||
+    protections.find((r) => r.type === type)?.threshold ||
+    0;
+  return required > (state.peak || 0) ? required : 0;
+}
+function lockCard(button, spec) {
+  const need = needed(spec);
+  if (!need) return;
+  button.disabled = true;
+  button.classList.add("locked");
+  const name = button.getAttribute("aria-label") || button.textContent;
+  button.setAttribute(
+    "aria-label",
+    name + " · Unlocks at " + need + " residents",
+  );
+  button.title = name + " · " + need + " residents";
+  const caption = button.querySelector("span,small");
+  if (caption) caption.textContent = "🔒 " + need + " pop.";
+  else button.textContent += " 🔒 " + need;
+}
+function progressHint() {
+  const peak = state.peak || 0,
+    next = nextStage(cityUnlocks, peak);
+  return next
+    ? '<small class="nextStage">Next · ' +
+        next.unlock +
+        " residents · " +
+        next.special +
+        "</small>"
+    : "";
+}
+function fleetDesk() {
+  close();
+  screen = fleetDesk;
+  const trips = state.trips || [];
+  const bases = state.objects.filter((o) =>
+    ["landfill", "recycling", "security", "clinic", "firehouse"].includes(
+      o.type,
+    ),
+  );
+  const waiting = state.objects.filter((o) => o.units && o.waste > 0);
+  const count = waiting.reduce((n, o) => n + o.waste, 0);
+  panel(
+    "<b>Service fleet</b><strong>" +
+      trips.length +
+      " on duty</strong><small>" +
+      count +
+      " kg waiting · " +
+      waiting.length +
+      (waiting.length === 1 ? " home</small>" : " homes</small>") +
+      (!bases.some((o) => o.type === "landfill" || o.type === "recycling")
+        ? "<small>Connect a landfill to homes by road. Collection starts at 06:00.</small>"
+        : "<small>Collection 06:00–21:00 · Emergency calls all day</small>"),
+    [
+      ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
+      ...bases.map((o) => [
+        label(o) + " · " + baseStatus(state, o),
+        () => focus(o),
+      ]),
+      ["Utilities", utilityDesk],
+      ["Milestones", milestones],
+      ["Close", close],
+    ],
+  );
+}
 function cityDesk() {
   close();
   screen = cityDesk;
@@ -2587,6 +2688,7 @@ function cityDesk() {
         },
       ]),
       ["City goals", goalPanel],
+      ["Fleet", fleetDesk],
       ["Milestones", milestones],
       ...(state.festival || state.lastFestival
         ? [["Festivals", festivalPanel]]
@@ -2846,7 +2948,10 @@ function milestones() {
   panel(
     "<b>Population · " +
       residents.length +
+      " · Peak " +
+      state.peak +
       "</b>" +
+      progressHint() +
       cityUnlocks
         .map(
           (item) =>
@@ -2980,6 +3085,7 @@ function lineInfo(id) {
   );
 }
 function placeService(type) {
+  if (needed(type)) return milestones();
   close();
   build = { type, group: "Services", a: 0, points: [] };
   bar();
@@ -2994,7 +3100,11 @@ function transportDesk() {
       " rides",
     [
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
-      ["New route", () => startRoute()],
+      [
+        "New route",
+        () => startRoute(),
+        !!needed("busstop") && !state.objects.some((o) => modes[o.type]),
+      ],
       ...lines.map((r) => [
         r.line.mode +
           " " +
@@ -3021,6 +3131,7 @@ function transportDesk() {
       "<small>" +
       cash(quote(state, { type })) +
       "</small>";
+    lockCard(b, type);
   });
 }
 function entertainmentDesk() {
@@ -3059,6 +3170,7 @@ function entertainmentDesk() {
       " h</small><small>" +
       cash(v.fee) +
       "/show</small>";
+    lockCard(btn, type);
   });
 }
 function educationDesk() {
@@ -3074,9 +3186,11 @@ function educationDesk() {
       ...["school", "university"].map((type) => [
         ITEMS[type].name +
           " · " +
-          (state.peak < 45 ? "45 residents" : cash(quote(state, { type }))),
+          (needed(type)
+            ? "🔒 " + needed(type) + " residents"
+            : cash(quote(state, { type }))),
         () => placeService(type),
-        state.peak < 45,
+        !!needed(type),
       ]),
       ...schools.map((o) => [
         label(o) + " · " + o.students + "/" + seats(o),
@@ -3234,6 +3348,14 @@ function signalPanel() {
   ]);
 }
 function refresh() {
+  if (
+    build &&
+    !build.original &&
+    !build.deal &&
+    !build.lineTool &&
+    needed(build)
+  )
+    return milestones();
   if (build?.lineTool) return linePanel();
   if (build?.tollTool) return tollPanel();
   if (build?.signalTool) return signalPanel();
@@ -3392,15 +3514,22 @@ function refresh() {
         "% capacity" +
         (o.load > 100 ? " · Traffic noise" : "");
       actions.push([
-        o.toll ? "Toll · " + cash(o.toll.rate) : "Add toll",
+        o.toll
+          ? "Toll · " + cash(o.toll.rate)
+          : needed("toll")
+            ? "Toll 🔒 " + needed("toll")
+            : "Add toll",
         () => (o.toll ? manageToll(o) : tollTool()),
+        !o.toll && !!needed("toll"),
       ]);
       if (!o.wide) {
         const wider = { ...o, wide: true, original: o };
         const fee = Math.ceil(o.len * 130);
         const clear = fits(wider);
         actions.push([
-          "4 lanes · " + cash(fee) + (clear ? treeNotice([wider]) : ""),
+          needed("wide")
+            ? "4 lanes 🔒 " + needed("wide")
+            : "4 lanes · " + cash(fee) + (clear ? treeNotice([wider]) : ""),
           pay(fee, () => {
             removeTrees([wider]);
             Object.assign(o, {
@@ -3410,7 +3539,7 @@ function refresh() {
               cond: 100,
             });
           }),
-          !clear || state.money < fee,
+          !!needed("wide") || !clear || state.money < fee,
         ]);
         if (!clear) html += "<small>Clear both verges to widen</small>";
       } else html += " · 4 lanes";
@@ -3499,7 +3628,8 @@ function refresh() {
       )
     ) {
       const t = state.trips?.find((t) => t.base === o.id);
-      if (t) actions.push(["Follow " + units[t.kind], () => watchTrip(t)]);
+      if (t)
+        actions.push(["Follow " + vehicleName(state, t), () => watchTrip(t)]);
       else
         html +=
           "<small>Fleet · " + (o.cond ? "Ready" : "Needs repair") + "</small>";
@@ -3644,6 +3774,7 @@ function bar() {
     b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
+      $("panel").dataset.catalog = name;
       const extra = [...unlocks, ...publicBuildings]
         .filter(
           (u) =>
@@ -3702,6 +3833,7 @@ function bar() {
           },
         ]);
       }
+      if (name === "Services") options.push(["Fleet", fleetDesk]);
       panel(
         "<b>" +
           name +
@@ -3714,20 +3846,29 @@ function bar() {
               "% · I " +
               pressure.factory +
               "%</span>"
-            : ""),
+            : "") +
+          progressHint(),
         [...options, ["Close", close]],
       );
       if (name === "Roads") roadTiles();
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
         buttons[0].className = "utility";
+        ["busstop", "school", "theatre", "signal", "landfill"].forEach(
+          (type, i) => {
+            if (i !== 3 && !(type === "landfill" && collectionEnabled(state)))
+              lockCard(buttons[catalog.length + 1 + i], type);
+          },
+        );
         const tool = buttons[catalog.length + 4];
         tool.title = tool.textContent;
         tool.setAttribute("aria-label", tool.title);
         tool.className = "tile";
         tool.innerHTML =
           '<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true"><path stroke="#99afba" stroke-width="6" d="M32 39v20m-10 0h20"/><rect x="18" y="1" width="28" height="49" rx="7" fill="#112331" stroke="#acc2ca" stroke-width="2"/><circle fill="#ff645c" cx="32" cy="11" r="6"/><circle fill="#ffbe44" cx="32" cy="25" r="6"/><circle fill="#44ec98" cx="32" cy="39" r="6"/></svg><span>₹750</span>';
+        lockCard(tool, "signal");
       }
+      if (name === "Roads") lockCard(buttons[catalog.length], "toll");
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
         const card = buttons[i + Number(name === "Services")];
@@ -3753,6 +3894,7 @@ function bar() {
             "beforeend",
             "<i>" + (props.rich ? "★" : "↑") + "</i>",
           );
+        lockCard(card, { type, ...props });
       });
       $("panel").lastElementChild.classList.add("catalog");
       if (name === "Zones")

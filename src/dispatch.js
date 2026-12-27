@@ -1,3 +1,4 @@
+import { collectionEnabled } from "./progression.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { serviceMap, dist, elevation } from "./roads.js";
@@ -117,6 +118,28 @@ export function dispatch(s, automatic = false) {
   });
   return true;
 }
+export function vehicleName(s, t) {
+  return t.kind === "waste" && lookup(s, t.base)?.type === "recycling"
+    ? "Recycling truck"
+    : units[t.kind];
+}
+export function tripStatus(s, t) {
+  const phase = t.returning
+    ? "Returning"
+    : t.wait > 0
+      ? t.kind === "waste"
+        ? "Lifting bin"
+        : "On scene"
+      : "En route";
+  return (
+    vehicleName(s, t) +
+    " · " +
+    phase +
+    (t.kind === "waste"
+      ? " · " + weight(t) + " kg · " + Object.keys(t.cargo).length + " stops"
+      : "")
+  );
+}
 function weight(t) {
   return Object.values(t.cargo).reduce((n, v) => n + v, 0);
 }
@@ -127,6 +150,19 @@ function available(b) {
     room,
     (b.type === "landfill" ? 100 : 80) * b.level - (b.processed || 0),
   );
+}
+export function baseStatus(s, base) {
+  if (!base.cond) return "Repair";
+  if (s.trips?.some((t) => t.base === base.id)) return "Dispatched";
+  if (!depot(base)) return "Standby";
+  if (base.type === "landfill" && base.stored >= landfillLimit(base))
+    return "Full";
+  if (s.clock < 6 || s.clock >= 21) return "Starts 06:00";
+  if (available(base) <= 0) return "Daily limit";
+  const waiting = s.objects.filter((o) => o.units && o.waste > 0);
+  if (waiting.length && !waiting.some((home) => routes(s)(base, home)))
+    return "No road to bins";
+  return "Standby";
 }
 function stop(s, base, from, t) {
   const load = t ? weight(t) : 0;
@@ -164,7 +200,7 @@ export function schedule(s) {
     (e.service !== "security" || s.clock >= (e.opens || 0) + 3)
   )
     dispatch(s, true);
-  if (s.clock < 6 || s.clock >= 21) return;
+  if (s.clock < 6 || s.clock >= 21 || !collectionEnabled(s)) return;
   if (s.collectionDay !== s.day) {
     s.collectionDay = s.day;
     for (const o of s.objects) {

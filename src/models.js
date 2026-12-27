@@ -186,20 +186,24 @@ const contact = new THREE.MeshBasicMaterial({
   opacity: 0.36,
   depthWrite: false,
 });
-export function serviceVehicle(kind) {
+export function serviceVehicle(kind, recycling = false) {
   const g = new THREE.Group(),
     waste = kind === "waste",
     police = kind === "security",
     fire = kind === "firehouse";
   const paint = waste
-    ? 0x24986e
+    ? recycling
+      ? 0x1466a0
+      : 0x24986e
     : fire
       ? 0xea432b
       : police
         ? 0x143969
         : 0xfcfaf2;
   const accent = waste
-    ? 0x9ccc54
+    ? recycling
+      ? 0x74e1de
+      : 0x9ccc54
     : fire
       ? 0xffdc58
       : police
@@ -268,6 +272,107 @@ export function serviceVehicle(kind) {
       }
     }
   }
+  // One cached assembly for equipment that distinguishes each responder from above.
+  g.add(
+    miniature("equipment:" + kind + ":" + recycling, (p) => {
+      const panel = (...args) => p("block", ...args);
+      if (waste) {
+        for (const side of [-1, 1]) {
+          p(
+            "tube",
+            DARK,
+            side * 0.6,
+            0.32,
+            -0.48,
+            0.57,
+            0.24,
+            0.57,
+            0,
+            0,
+            Math.PI / 2,
+          );
+          p(
+            "tube",
+            0xb3c0c4,
+            side * 0.728,
+            0.32,
+            -0.48,
+            0.29,
+            0.028,
+            0.29,
+            0,
+            0,
+            Math.PI / 2,
+          );
+          panel(0x374654, side * 0.52, 1.17, -1.57, 0.13, 1.09, 0.18, 0.16);
+          panel(0xffbc39, side * 0.49, 1.73, -1.51, 0.2, 0.13, 0.18);
+          for (let j = 0; j < 4; j++)
+            panel(
+              0xffdb69,
+              side * 0.67,
+              0.98,
+              -1.28 + j * 0.26,
+              0.055,
+              0.22,
+              0.11,
+              0.52,
+            );
+        }
+        if (recycling) {
+          for (let j = 0; j < 3; j++) {
+            panel(0x183443, 0, 1.69, -1.16 + j * 0.56, 1.06, 0.095, 0.45);
+            panel(
+              [0x65c170, 0xffbc40, 0x66adef][j],
+              0,
+              1.75,
+              -1.16 + j * 0.56,
+              0.95,
+              0.06,
+              0.35,
+            );
+          }
+        } else {
+          panel(0x2b6958, 0, 1.68, -0.62, 1.09, 0.06, 1.58);
+          for (let j = 0; j < 6; j++)
+            panel(0xb4dd71, 0, 1.73, -1.24 + j * 0.25, 1.13, 0.068, 0.065);
+        }
+      } else if (fire) {
+        for (const side of [-1, 1]) {
+          p(
+            "ring",
+            0xfab549,
+            side * 0.69,
+            1.15,
+            -1.09,
+            0.53,
+            0.53,
+            0.64,
+            0,
+            Math.PI / 2,
+          );
+          panel(0xd02518, side * 0.48, 1.6, -0.6, 0.14, 0.13, 1.74);
+        }
+      } else if (police) {
+        panel(0x264057, 0, 0.93, -0.92, 1, 0.08, 0.31);
+        for (const side of [-1, 1])
+          for (let i = 0; i < 6; i++)
+            panel(
+              0x2165af,
+              0.66 * side,
+              0.68 + (i % 2) * 0.063,
+              i * 0.15 - 0.47,
+              0.04,
+              0.09,
+              0.14,
+            );
+      } else {
+        for (const side of [-1, 1]) {
+          panel(0x29465a, side * 0.3, 1.24, -1.61, 0.46, 0.36, 0.06);
+          panel(0xff4a3e, side * 0.48, 1.51, -1.62, 0.21, 0.1, 0.06);
+        }
+      }
+    }),
+  );
   const lamps = [-1, 1].map((side) => {
     const light = add(g, TRIM, 0.3 * side, 1.4, cab, 0.47, 0.15, 0.22);
     light.material = new THREE.MeshBasicMaterial({
@@ -282,7 +387,7 @@ export function serviceVehicle(kind) {
     add(lift, 0xffd252, 0, 0.59, -0.25, 0.69, 0.1, 0.52);
   }
   const crew = sub(g, 0, 0, 0);
-  add(crew, fire ? 0xffba3b : paint, 0, 0.49, 0, 0.38, 0.61, 0.33);
+  add(crew, fire || waste ? 0xffba3b : paint, 0, 0.49, 0, 0.38, 0.61, 0.33);
   add(crew, 0xbd8763, 0, 0.97, 0, 0.34, 0.35, 0.35, ball);
   add(crew, paint, 0, 1.11, 0, 0.41, 0.2, 0.41, ball);
   for (const side of [-1, 1])

@@ -885,3 +885,22 @@ header button:hover,
     top: 110px;
   }
 }
+#panel button.locked:disabled {
+  opacity: .85;
+  color: #e4edf2;
+  background: #3f5261;
+}
+#panel button.locked img, #panel button.locked svg {
+  filter: grayscale(1);
+  opacity: .64;
+}
+#panel button.locked span {
+  color: white;
+  background: #354957;
+}
+#panel .nextStage {
+  display: block;
+  margin: 5px 0;
+  color: #12665d;
+  font-weight: 700;
+}

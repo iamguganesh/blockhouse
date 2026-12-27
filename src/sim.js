@@ -1,3 +1,4 @@
+import { wasteStart } from "./progression.js";
 import { initPurchases } from "./purchases.js";
 import { dayGoals } from "./goals.js";
 import { lifeDay } from "./stories.js";
@@ -319,6 +320,12 @@ export function demand(s, flat, u, live = linked(s)) {
   }
   if (s.community && flat.supplies)
     for (const [type, resource] of Object.entries(utilities)) {
+      if (
+        type === "recycling" &&
+        (s.peak || 0) < wasteStart &&
+        !flat.supplies[type].need
+      )
+        continue;
       const { need, received, available } = flat.supplies[type];
       const ratio =
         u.occupied && need

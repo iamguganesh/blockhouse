@@ -119,8 +119,8 @@ export const publicBuildings = [
   { type: "clinic", unlock: 20, special: "Health clinic", group: "Services" },
   {
     type: "school",
-    unlock: 45,
-    special: "School and university",
+    unlock: 25,
+    special: "School",
     group: "Services",
   },
   { type: "graveyard", unlock: 75, special: "Graveyard", group: "Services" },
