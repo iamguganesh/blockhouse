@@ -3,9 +3,22 @@ import * as THREE from "three";
 import { layout, spawn, step, phase } from "./junctions.js";
 import { height } from "./config.js";
 
-// Four streams of through traffic in nine draw calls.
+import { motorwayTrim } from "./details.js";
+// Four streams of through traffic with fixed draw cost.
 export function highwayTraffic(scene) {
   const count = 144;
+  const trim = [false, true].map((truck) => {
+    const body = motorwayTrim(truck);
+    const mesh = new THREE.InstancedMesh(body.geometry, body.material, count);
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = truck;
+    scene.add(mesh);
+    return mesh;
+  });
+  const wheel = new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(
+    Math.PI / 2,
+  );
   const box = new THREE.BoxGeometry();
   const shell = new RoundedBoxGeometry(1, 1, 1, 1, 0.11);
   const parts = [
@@ -13,7 +26,7 @@ export function highwayTraffic(scene) {
     0x162434, 0x9db2bc,
   ].map((color, index) => {
     const m = new THREE.InstancedMesh(
-      index < 2 ? shell : box,
+      index < 2 ? shell : index === 6 || index === 7 ? wheel : box,
       new THREE.MeshLambertMaterial({ color }),
       count,
     );
@@ -263,6 +276,7 @@ export function highwayTraffic(scene) {
       ...buses,
     ];
     step(net, cars, dt, others);
+    for (const mesh of trim) mesh.count = 0;
     for (const { main, name, mesh, j } of lamps)
       mesh.visible = phase(j, main) === name;
     for (let i = 0; i < count; i++) {
@@ -292,23 +306,36 @@ export function highwayTraffic(scene) {
       dummy.scale.set(truck ? 3.05 : 1.92, 1, 1.06);
       dummy.updateMatrix();
       shadows.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, y, z);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      const mesh = trim[truck ? 1 : 0];
+      mesh.setMatrixAt(mesh.count++, dummy.matrix);
       put(4, 0, 0.19, truck ? 2.51 : 1.54, 0.16, 0.74);
       put(6, truck ? 1 : 0.53, 0.15, 0.29, 0.29, 0.92);
       put(7, truck ? -1 : -0.53, 0.15, 0.29, 0.29, 0.92);
       put(8, truck ? 1.44 : 0.87, 0.24, 0.07, 0.09, 0.78);
       put(3, truck ? -1.44 : -0.87, 0.38, 0.04, 0.12, 0.68);
-      put(5, -0.1, truck ? 1.33 : 0.85, truck ? 2.17 : 0.85, 0.06, 0.77);
+      put(
+        5,
+        truck ? 0.98 : -0.1,
+        truck ? 1.12 : 0.85,
+        truck ? 0.94 : 0.85,
+        0.06,
+        truck ? 0.89 : 0.77,
+      );
       put(0, 0, 0.33, truck ? 2.85 : 1.72, 0.47, 0.83);
       put(
         1,
-        -0.1,
-        truck ? 0.85 : 0.67,
-        truck ? 2.15 : 0.94,
-        truck ? 0.93 : 0.34,
-        0.74,
+        truck ? 0.98 : -0.1,
+        truck ? 0.82 : 0.67,
+        truck ? 0.85 : 0.94,
+        truck ? 0.54 : 0.34,
+        truck ? 0.82 : 0.74,
       );
       put(2, truck ? 1.44 : 0.87, 0.39, 0.035, 0.1, 0.61);
     }
+    for (const m of trim) m.instanceMatrix.needsUpdate = true;
     shadows.instanceMatrix.needsUpdate = true;
     for (const m of parts) m.instanceMatrix.needsUpdate = true;
   };

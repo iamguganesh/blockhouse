@@ -1,3 +1,5 @@
+import { dress, facade, vehicleTrim, flowerRing } from "./details.js";
+import { resident, miniature } from "./miniatures.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 const bevel = new RoundedBoxGeometry(1, 1, 1, 1, 0.055);
 import { bridgeHeight } from "./roads.js";
@@ -99,6 +101,50 @@ const DARK = 0x273947,
   TRIM = 0xfff1dc,
   GLASS = 0x508299;
 export function tree(g, x, z, pine) {
+  const crown = miniature("crown" + !!pine, (p) => {
+    for (const side of [-1, 1])
+      p(
+        "tube",
+        0x765038,
+        0.19 * side,
+        1.06,
+        0,
+        0.088,
+        0.623,
+        0.088,
+        0,
+        0,
+        -side * 0.71,
+      );
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4,
+        r = pine ? 0.36 : 0.53;
+      if (pine)
+        p(
+          "taper",
+          i % 2 ? 0x376e52 : 0x498353,
+          r * Math.cos(a),
+          1.14 + (i % 3) * 0.25,
+          r * Math.sin(a),
+          0.49,
+          0.63,
+          0.47,
+        );
+      else
+        p(
+          "stone",
+          [0x48834a, 0x70a750, 0x89b954][i % 3],
+          r * Math.cos(a),
+          1.51 + (i % 3) * 0.265,
+          r * Math.sin(a),
+          0.73,
+          0.69,
+          0.76,
+        );
+    }
+  });
+  crown.position.set(x, 0, z);
+  g.add(crown);
   add(g, 0x7a5236, x, 0.6, z, 0.22, 1.2, 0.22, pole);
   if (pine)
     [0, 1, 2].forEach((i) =>
@@ -155,6 +201,7 @@ export function serviceVehicle(kind) {
         ? 0xf6f6ee
         : 0xe6383d;
   const len = police ? 2.28 : 3.16;
+  g.add(vehicleTrim(kind));
   const cab = police ? 0.14 : 0.84;
   const shadow = new THREE.Mesh(pole, contact);
   shadow.position.y = 0.045;
@@ -241,6 +288,7 @@ export function serviceVehicle(kind) {
 }
 export function car(g, x, z, c, r) {
   const s = sub(g, x, 0, z, r);
+  s.add(vehicleTrim("car"));
   add(s, 0x355568, 0, 0.81, 0.4, 0.88, 0.36, 0.055).rotation.x = -0.36;
   add(s, 0x355568, 0, 0.81, -0.71, 0.85, 0.34, 0.055).rotation.x = 0.41;
   add(s, 0x223040, 0, 0.455, 1.01, 0.53, 0.12, 0.05);
@@ -252,11 +300,20 @@ export function car(g, x, z, c, r) {
   add(s, GLASS, 0, 0.84, -0.15, 0.95, 0.26, 0.9);
   for (const a of [-0.5, 0.5]) {
     for (const b of [-0.65, 0.65])
-      add(s, 0x222222, a, 0.28, b, 0.2, 0.48, 0.48, pole).rotation.z =
+      add(s, 0x222222, a, 0.245, b, 0.48, 0.16, 0.48, pole).rotation.z =
         Math.PI / 2;
     for (const z of [-0.65, 0.65])
-      add(s, 0x9eb1b6, a * 1.21, 0.28, z, 0.02, 0.24, 0.24, pole).rotation.z =
-        Math.PI / 2;
+      add(
+        s,
+        0x9eb1b6,
+        a * 1.17,
+        0.245,
+        z,
+        0.245,
+        0.026,
+        0.245,
+        pole,
+      ).rotation.z = Math.PI / 2;
     add(s, DARK, a * 0.96, 0.84, -0.14, 0.04, 0.3, 0.09);
     add(s, 0xfff0b0, a * 0.6, 0.48, 1.01, 0.2, 0.12, 0.04, box, true);
     add(s, 0xc4302b, a * 0.6, 0.48, -1.01, 0.2, 0.1, 0.04);
@@ -512,6 +569,25 @@ export function model(o, exits = []) {
       add(gate, 0xffcd67, side * 1.52, 2.16, 0.3, 0.24, 0.38, 0.19, box, true);
       add(gate, DARK, side * 1.52, 0.38, 0, 0.42, 0.66, 0.52);
     }
+    gate.add(
+      miniature("gateTrim", (p) => {
+        for (const s of [-1, 1]) {
+          p("tube", 0x253745, 1.53 * s, 3.88, 0, 0.055, 0.95, 0.055);
+          p("block", 0xffbf45, s * 1.302, 4.151, 0, 0.45, 0.31, 0.06);
+          for (let i = 0; i < 4; i++)
+            p(
+              "block",
+              0xf6cd79,
+              1.52 * s,
+              0.31 + i * 0.42,
+              0.13,
+              0.422,
+              0.084,
+              0.22,
+            );
+        }
+      }),
+    );
     add(gate, 0x285853, 0, 3, 0, 3.82, 0.65, 0.54);
     add(gate, 0xd56d44, 0, 3.42, 0, 4.15, 0.19, 0.85);
     for (let i = -1; i <= 1; i++)
@@ -704,6 +780,7 @@ export function model(o, exits = []) {
     const island = sub(g, 0, height(o.x, o.z) + 0.22, 0);
     add(island, 0x80b06a, 0, -0.32, 0, 4.9, 0.84, 4.9, pole);
     tree(island, 0, 0);
+    island.add(flowerRing());
     for (const side of [-1, 1])
       add(island, 0xfdb943, side * 1.4, 0.28, 0, 0.86, 0.6, 0.86, ball);
     return g;
@@ -719,8 +796,13 @@ export function model(o, exits = []) {
       const deck = sub(g, x, h, 0);
       deck.rotation.z = slope;
       add(deck, 0x475461, 0, -0.05, 0, 1.13, 0.34, 3.35);
-      for (const side of [-1, 1])
+      for (const side of [-1, 1]) {
         add(deck, 0xd3dfdc, 0, 0.31, side * 1.58, 1.15, 0.41, 0.13);
+        add(deck, 0x325368, 0, 0.68, side * 1.58, 1.14, 0.065, 0.11);
+        add(deck, 0x618297, 0, 0.59, side * 1.58, 0.08, 0.21, 0.08);
+        if (i % 3 === 0)
+          add(deck, 0xffb334, 0, 0.42, side * 1.5, 0.2, 0.1, 0.04);
+      }
       if (i % 2 === 0) add(deck, 0xffcf68, 0, 0.14, 0, 0.77, 0.02, 0.1);
       if (i === -5 || i === 4)
         add(g, 0x879798, x, h - 2.05, 0, 0.74, 3.75, 2.76);
@@ -728,7 +810,9 @@ export function model(o, exits = []) {
     return g;
   }
   if (t === "path") {
-    ribbon(g, o, 1, 0xcdb68f, 0, 0.09);
+    ribbon(g, o, 1, 0xd8c7a4, 0, 0.09);
+    for (const side of [-1, 1])
+      ribbon(g, o, 0.08, 0x987054, side * 0.46, 0.102);
     return g;
   }
   const b = sub(g, 0, 0, 0),
@@ -748,6 +832,7 @@ export function model(o, exits = []) {
       ),
     ),
   );
+  dress(b, o);
   if (["company", "factory", "firehouse", "shelter", "pump"].includes(t)) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
     const color = {
@@ -1094,6 +1179,7 @@ export function model(o, exits = []) {
     const house = sub(b, 0, 0, 0);
     house.scale.set(w / 5, 1, d / 5);
     flat(house, o);
+    facade(house, o);
     if (!o.roomsPerFloor) {
       for (let i = 0; i < 3; i++)
         add(house, 0xd5ccba, -0.89, 0.27, 1.89 + 0.21 * i, 0.81, 0.06, 0.17);
@@ -1168,6 +1254,7 @@ export function model(o, exits = []) {
   }
   if (t === "store") {
     const shop = sub(b, 0, 0, 0);
+    facade(shop, o);
     shop.scale.set(w / 5, 1, d / 3.9);
     const tint = [0xc4553d, 0x247886, 0xe59632][o.shopStyle || 0];
     add(shop, 0x364e5e, 0, 2.37, -0.32, 4.88, 0.16, 2.96);
@@ -1241,55 +1328,25 @@ export function model(o, exits = []) {
   return g;
 }
 
-export function person(id) {
-  const g = new THREE.Group();
-  const shirt = [
-    0xce5546, 0x357aad, 0xf2b84b, 0x775593, 0x479783, 0xe989ae, 0x2c4868,
-  ][id % 7];
-  for (const x of [-0.1, 0.1]) {
-    const leg = sub(g, x, 0.4, 0);
-    add(leg, DARK, 0, -0.18, 0, 0.145, 0.36, 0.15);
-    add(leg, id % 3 ? TRIM : 0x52372d, 0, -0.35, 0.04, 0.16, 0.1, 0.235);
-  }
-  add(g, shirt, 0, 0.61, 0, 0.42, 0.5, 0.25);
-  const skin = [0xd39b77, 0x915944, 0xe2ae86][id % 3];
-  add(g, skin, 0, 1, 0, 0.38, 0.4, 0.37, ball);
-  add(
-    g,
-    [0x432f29, 0x241f24, 0x704130, 0xc19668][id % 4],
-    0,
-    1.12,
-    -0.04,
-    0.4,
-    0.25,
-    0.38,
-    ball,
-  );
-  for (const x of [-0.26, 0.26]) {
-    const arm = sub(g, x, 0.8, 0);
-    add(arm, skin, 0, -0.25, 0, 0.115, 0.29, 0.13);
-    add(arm, shirt, 0, -0.07, 0, 0.15, 0.21, 0.18);
-  }
+export function person(id, age) {
+  const g = resident(id, age);
   const food = sub(g, 0, 0, 0);
   add(food, TRIM, 0, 0, 0, 0.42, 0.04, 0.42, pole);
   add(food, 0xff8530, 0, 0.08, 0, 0.28, 0.16, 0.28, ball);
   const umbrella = sub(g, 0, 0, 0);
   add(umbrella, DARK, 0.24, 1.18, 0, 0.035, 0.85, 0.035, pole);
-  add(umbrella, 0x36a6bc, 0, 1.56, 0, 1.25, 0.34, 1.25, cone);
-  const face = sub(g.children[3], 0, 0, 0);
-  for (const x of [-0.19, 0.19])
-    add(face, 0x33292b, x, 0.04, 0.456, 0.101, 0.135, 0.095, ball);
-  add(face, 0xa64f45, 0, -0.18, 0.455, 0.16, 0.04, 0.05);
-  if (id % 4 === 1) add(face, 0x392829, 0, 0.34, -0.46, 0.57, 0.58, 0.57, ball);
-  if (id % 4 === 2) add(face, shirt, 0, 0.31, 0.37, 1.16, 0.12, 0.89, pole);
-  if (id % 4 === 3)
-    add(face, 0x45312f, 0, -0.03, -0.34, 1.07, 1.35, 0.54, ball);
-  add(g, TRIM, 0, 0.785, 0.115, 0.19, 0.05, 0.044);
-  const pack = sub(g, 0, 0.644, -0.19);
-  add(pack, 0x985732, 0, 0, 0, 0.35, 0.39, 0.16);
-  add(pack, 0xd09956, 0, 0.1, -0.09, 0.36, 0.13, 0.06);
-  g.userData.pack = pack;
-  g.userData.face = face;
+  add(
+    umbrella,
+    [0x36a6bc, 0xf7bd40, 0xf06462][id % 3],
+    0,
+    1.68,
+    0,
+    1.25,
+    0.34,
+    1.25,
+    cone,
+  );
+  add(umbrella, DARK, 0, 1.86, 0, 0.06, 0.09, 0.06, pole);
   return g;
 }
 
@@ -1328,15 +1385,18 @@ export function batch(root) {
 }
 
 export function gesture(m, p, partner, time, moving) {
-  const [left, right, body, head, hair, a, b, food, umbrella] = m.children;
+  const [left, right, body, head, , a, b, food, umbrella] = m.children;
   m.userData.pack.visible =
     p.plan === "In class" ||
     p.activity === "In class" ||
     (moving && p.plan === "Working");
-  m.userData.face.visible = !p.simple;
+  const { eyes, knees, elbows } = m.userData;
+  eyes.visible = !p.simple;
+  eyes.scale.y = Math.sin(time * 1.87 + p.id) > 0.996 ? 0.12 : 1;
+  const jog = p.plan === "Jogging";
   const dance = ["Party", "Festival"].includes(p.activity);
   const phase = time * 5 + p.id,
-    stride = Math.sin(time * 12 + p.id);
+    stride = Math.sin(time * (jog ? 14 : 10) + p.id);
   const arguing = p.activity === "Arguing",
     talk = p.activity === "Talking";
   const giving = p.activity === "Sharing food";
@@ -1358,6 +1418,21 @@ export function gesture(m, p, partner, time, moving) {
         : 0;
   right.rotation.x = seated ? -1.5 : -left.rotation.x;
   for (const [i, arm] of [a, b].entries()) {
+    const swing = stride * (i ? -1 : 1);
+    knees[i].rotation.x = seated
+      ? 1.54
+      : moving
+        ? 0.08 + Math.max(0, swing) * (jog ? 1.08 : 0.52)
+        : 0;
+    elbows[i].rotation.x = moving
+      ? jog
+        ? -1.08
+        : -0.3 - 0.18 * swing
+      : seated
+        ? -0.72
+        : talk
+          ? -0.45
+          : -0.13;
     const sign = i ? 1 : -1;
     arm.rotation.z = dance ? sign * (2 + 0.5 * beat) : arguing ? sign * 0.5 : 0;
     arm.rotation.x = moving
@@ -1382,8 +1457,14 @@ export function gesture(m, p, partner, time, moving) {
   if (!moving && p.activity === "Checking in with the guard")
     b.rotation.z = 2.3 + 0.45 * beat;
   const nod = talk && !speaker ? 0.045 * Math.sin(phase * 1.6) : 0;
-  head.position.y = 1 + nod;
-  hair.position.y = 1.12 + nod;
+  body.rotation.y = moving ? 0.125 * stride : 0;
+  head.position.y = 1.085 + nod + 0.008 * Math.sin(time * 3 + p.id);
+  head.rotation.x = nod * 2 + (p.activity?.startsWith("Reading") ? 0.23 : 0);
+  head.rotation.y = partner
+    ? 0.035 * beat
+    : moving
+      ? 0.06 * stride
+      : 0.18 * Math.sin(time * 1.3 + p.id);
   food.visible = Boolean(giving && partner && p.id < partner.id && !moving);
   if (food.visible)
     food.position.set(
@@ -1398,7 +1479,7 @@ export function gesture(m, p, partner, time, moving) {
   const props = (m.userData.tools ??= {});
   const kind = moving
     ? null
-    : p.activity.startsWith("Reading") || p.activity === "In class"
+    : p.activity?.startsWith("Reading") || p.activity === "In class"
       ? "book"
       : p.activity === "Filling a water bottle"
         ? "bottle"
@@ -1554,6 +1635,7 @@ export function transitVehicle(mode, color) {
   const g = new THREE.Group(),
     bus = mode === "Bus",
     length = bus ? 3.45 : 4.15;
+  g.add(vehicleTrim(mode));
   add(g, DARK, 0, 0.21, 0, 0.98, 0.26, length);
   add(g, color, 0, 0.66, 0, 1.05, 0.91, length);
   add(g, 0x20394c, 0, 0.84, 0, 1.08, 0.49, length + 0.02);

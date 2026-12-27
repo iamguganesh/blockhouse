@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ITEMS } from "./src/config.js";
+import { make } from "./src/sim.js";
+import {
+  model,
+  person,
+  gesture,
+  serviceVehicle,
+  transitVehicle,
+} from "./src/models.js";
+import { motorwayTrim } from "./src/details.js";
+
+function check(root, label) {
+  root.updateMatrixWorld(true);
+  let meshes = 0;
+  root.traverse((m) => {
+    if (!m.isMesh) return;
+    meshes++;
+    assert.ok(m.matrixWorld.elements.every(Number.isFinite), label);
+    const { position, normal } = m.geometry.attributes;
+    assert.ok(
+      position.count > 2 && position.array.every(Number.isFinite),
+      label,
+    );
+    assert.ok(normal.array.every(Number.isFinite), label);
+  });
+  assert.ok(meshes, label);
+}
+
+test("all placeable models have finite geometry and transforms", () => {
+  for (const t of Object.keys(ITEMS))
+    check(
+      model(
+        make(
+          t,
+          0,
+          0,
+          0,
+          ["road", "path", "fence"].includes(t) ? 12 : undefined,
+        ),
+      ),
+      t,
+    );
+});
+test("fleet and two highway trim batches have finite geometry", () => {
+  for (const t of ["firehouse", "security", "clinic", "waste"])
+    check(serviceVehicle(t), t);
+  for (const t of ["bus", "rail", "metro"])
+    check(transitVehicle(t, 0xffdc42), t);
+  for (const truck of [false, true]) check(motorwayTrim(truck), "highway");
+});
+test("residents grow across life stages and share geometry without sharing poses", () => {
+  const cast = [8, 16, 25, 65].map((age) => person(3, age));
+  for (const p of cast) check(p, "resident");
+  assert.equal(new Set(cast.map((m) => m.userData.ageBand)).size, 4);
+  assert.ok(
+    cast[0].scale.y < cast[1].scale.y && cast[1].scale.y < cast[2].scale.y,
+  );
+  const a = cast[2],
+    b = person(3, 25);
+  assert.equal(
+    a.children[3].children[0].geometry,
+    b.children[3].children[0].geometry,
+  );
+  assert.notEqual(a.userData.knees[0], b.userData.knees[0]);
+  gesture(a, { id: 3, activity: "Talking", seat: true }, null, 1, false);
+  gesture(b, { id: 3, activity: "Walking", plan: "Jogging" }, null, 1, true);
+  assert.ok(a.userData.knees.every((m) => m.rotation.x > 1.4));
+  assert.notEqual(
+    b.userData.knees[0].rotation.x,
+    b.userData.knees[1].rotation.x,
+  );
+  assert.ok(b.userData.elbows[0].rotation.x < -1);
+});

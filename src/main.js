@@ -1,3 +1,4 @@
+import { ageBand } from "./miniatures.js";
 import {
   modes,
   colours,
@@ -1300,7 +1301,7 @@ function profile(p) {
         () => {
           close();
           follow = p;
-          cam.zoom = 2;
+          cam.zoom = 3.5;
           zoom(1);
           panel("Following " + p.name, [["Stop", close]]);
         },
@@ -3277,7 +3278,7 @@ function tap(x, y) {
 let yaw = 0,
   pitch = 0.84;
 const zoom = (f) => {
-  cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, 0.25, 4);
+  cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, 0.25, 7);
   cam.updateProjectionMatrix();
 };
 const pts = new Map();
@@ -3740,11 +3741,9 @@ renderer.setAnimationLoop((now) => {
     }
   for (const p of list) {
     let m = figures.get(p);
-    if (!m) {
-      m = person(p.id);
-      m.scale.setScalar(
-        p.age < 13 ? 0.73 : p.age < 18 ? 0.89 : 0.97 + (p.id % 6) * 0.015,
-      );
+    if (!m || m.userData.ageBand !== ageBand(p.age)) {
+      if (m) actors.remove(m);
+      m = person(p.id, p.age);
       actors.add(m);
       m.userData.p = p;
       figures.set(p, m);
