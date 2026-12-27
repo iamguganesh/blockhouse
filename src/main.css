@@ -862,3 +862,9 @@ header button:hover,
   background: #234860;
   color: white;
 }
+#panel button.transitcard:first-child {
+  background: #edf7f6;
+}
+#panel button.transitcard:hover {
+  background: #d4efea;
+}

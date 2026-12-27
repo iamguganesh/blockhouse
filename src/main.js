@@ -1,3 +1,6 @@
+import { castShow } from "./models.js";
+import { quote, recordPurchase } from "./purchases.js";
+import { venues, showing, curtains } from "./shows.js";
 import { progress, claim } from "./goals.js";
 import { festivalScene } from "./festivalScene.js";
 import {
@@ -837,8 +840,14 @@ function draw() {
   world.clear();
   const h = state.objects.find((o) => o.highway);
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
-  for (const o of state.objects)
-    world.add(batch(model(o, o === h ? exits : [])));
+  for (const o of state.objects) {
+    const root = batch(model(o, o === h ? exits : []));
+    if (venues[o.type]) {
+      castShow(root, o);
+      root.userData.venue = o;
+    }
+    world.add(root);
+  }
   sync();
   resetLines();
 }
@@ -1110,7 +1119,7 @@ function board() {
       spot
         ? ["Show place", () => focus(spot)]
         : [
-            "Build · " + cash(item.cost),
+            "Build · " + cash(quote(state, { type })),
             () => {
               close();
               highlight(home);
@@ -1149,6 +1158,7 @@ function finances() {
         "</summary>" +
         row("Rent", r.rent) +
         row("Sales", r.sales) +
+        (r.shows ? row("Shows", r.shows) : "") +
         row("Upkeep", -r.upkeep) +
         "</details>",
     )
@@ -1165,6 +1175,7 @@ function finances() {
       " leased</small>" +
       row("Rent earned", b.rent) +
       row("Shop sales", b.sales) +
+      (b.shows ? row("Shows · paid", b.shows) : "") +
       row("Monthly upkeep", -b.upkeep) +
       "<small>Already collected " +
       cash(state.collected || 0) +
@@ -1189,13 +1200,14 @@ function finances() {
 }
 $("money").onclick = finances;
 function undoBuild() {
+  const amount = state.lastBuild?.cost;
   const item = refundable(state);
   if (!item || !undo(state)) {
     note("Undo expired or property in use");
     close();
     return;
   }
-  const amount = price(item);
+
   close();
   changed();
   note("Refunded " + cash(amount));
@@ -1206,8 +1218,9 @@ function undoOptions() {
     : [];
 }
 
-let previousThanks;
+let previousThanks, displayedShows;
 function hud() {
+  displayedShows = state.showIncome;
   checkGoals();
   bins();
   alertCard();
@@ -1687,7 +1700,7 @@ function utilityDesk() {
       "<small>Trucks collect bins from 06:00. Connect homes and waste sites by road.</small>",
     [
       ...["water", "solar", "recycling", "landfill"].map((type) => [
-        ITEMS[type].name + " " + cash(ITEMS[type].cost),
+        ITEMS[type].name + " " + cash(quote(state, { type })),
         () => {
           close();
           build = { type, group: "Services", a: 0 };
@@ -1708,7 +1721,7 @@ function utilityDesk() {
       '<img alt="" src="' +
       icons[key] +
       '"><span>' +
-      cash(ITEMS[key].cost) +
+      cash(quote(state, { type: key })) +
       "</span>";
   });
   const closeButton = $("panel").lastElementChild.lastElementChild;
@@ -2036,7 +2049,7 @@ function zonePanel() {
   );
   drawZones(state, plots);
   showCells(cells, chosen, build.commercial);
-  const cost = plots.length * price(build);
+  const cost = quote(state, build, plots.length);
   const hint = !cells.length
     ? "Build a street first"
     : plots.length
@@ -2062,6 +2075,7 @@ function zonePanel() {
       "Zone" + (plots.length ? " " + plots.length : ""),
       () => {
         if (!plots.length || !spend(cost)) return;
+        recordPurchase(state, build, plots.length);
         (state.zones ??= []).push({
           kind: build.commercial
             ? "store"
@@ -2875,8 +2889,46 @@ function transportDesk() {
       "</text></svg>" +
       ITEMS[type].name +
       "<small>" +
-      cash(ITEMS[type].cost) +
+      cash(quote(state, { type })) +
       "</small>";
+  });
+}
+function entertainmentDesk() {
+  close();
+  screen = entertainmentDesk;
+  const types = Object.keys(venues);
+  const built = state.objects.filter((o) => venues[o.type]);
+  panel(
+    "<b>Entertainment</b><strong>" +
+      cash(state.showIncome || 0) +
+      "</strong><small>Paid this month · Each show earns a fee plus ₹3 per guest.</small>",
+    [
+      ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
+      ...built.map((o) => [
+        label(o) + " · " + cash(o.boxOffice || 0),
+        () => focus(o),
+      ]),
+      ["Close", close],
+    ],
+  );
+  const buttons = $("panel").querySelectorAll("button");
+  types.forEach((type, i) => {
+    const v = venues[type],
+      btn = buttons[i];
+    btn.className = "transitcard";
+    btn.setAttribute("aria-label", ITEMS[type].name);
+    btn.innerHTML =
+      '<img width="70" height="70" alt="" src="' +
+      icons[type] +
+      '">' +
+      ITEMS[type].name +
+      "<small>" +
+      cash(quote(state, { type })) +
+      "</small><small>" +
+      v.hours.join(" · ") +
+      " h</small><small>" +
+      cash(v.fee) +
+      "/show</small>";
   });
 }
 function educationDesk() {
@@ -2892,7 +2944,7 @@ function educationDesk() {
       ...["school", "university"].map((type) => [
         ITEMS[type].name +
           " · " +
-          (state.peak < 45 ? "45 residents" : cash(ITEMS[type].cost)),
+          (state.peak < 45 ? "45 residents" : cash(quote(state, { type }))),
         () => placeService(type),
         state.peak < 45,
       ]),
@@ -2960,7 +3012,7 @@ function refresh() {
           ? build.from
             ? "Tap where it ends."
             : "Tap where it starts."
-          : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + price(build)}`,
+          : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + quote(state, build)}`,
         [...undoOptions(), ["Done", close]],
       );
     const cover = protections.find((p) => p.type === build.type);
@@ -2977,7 +3029,7 @@ function refresh() {
     const ok =
         fits(build) &&
         (!build.type.startsWith("bus") || roadside(state.objects, build, 4.5)),
-      cost = move ? 0 : price(build);
+      cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const access =
       ok && build.type === "parking" && !driveway(layout, build, 0);
@@ -3131,6 +3183,33 @@ function refresh() {
       cost = Math.ceil(price(o) * 0.5);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (f.capacity) html += " · Capacity " + f.capacity;
+    if (venues[o.type]) {
+      const v = venues[o.type],
+        show = o.show;
+      html +=
+        "<small>" +
+        v.hours.map((h) => h + ":00").join(" · ") +
+        " · " +
+        cash(v.fee + 2 * (o.level - 1)) +
+        "/show + ₹3/guest</small>";
+      if (show)
+        html +=
+          '<section class="standing">' +
+          (showing(state, o) ? "Live" : "Last show") +
+          " · " +
+          show.title +
+          " · " +
+          show.audience.length +
+          " guests · " +
+          cash(show.income) +
+          "</section>";
+      html +=
+        "<small>" +
+        (o.performances || 0) +
+        (o.performances === 1 ? " show · " : " shows · ") +
+        cash(o.boxOffice || 0) +
+        " lifetime</small>";
+    }
     if (o.cars) {
       const statuses = o.cars.map((id) => state.vehicles[id]?.status);
       html +=
@@ -3249,7 +3328,7 @@ function refresh() {
   const visitors = residents.filter(
     (p) => p.dest === o.id && !["Home", "Sheltering"].includes(p.activity),
   );
-  if (o.lastVisit)
+  if (o.lastVisit && !venues[o.type])
     html +=
       "<p>" +
       o.visits +
@@ -3260,9 +3339,19 @@ function refresh() {
       " · " +
       o.lastVisit.action +
       "</p>";
-  for (const p of visitors)
-    if (!o.units?.some((u) => u.family?.includes(p)))
-      actions.push([p.name + " · " + doing(p), () => profile(p)]);
+  if (venues[o.type] && visitors.length) {
+    actions.push([
+      "Visitors · " + visitors.length,
+      () =>
+        panel("<b data-submenu>Visitors</b>", [
+          ["Back", refresh],
+          ...visitors.map((p) => [p.name + " · " + doing(p), () => profile(p)]),
+        ]),
+    ]);
+  } else
+    for (const p of visitors)
+      if (!o.units?.some((u) => u.family?.includes(p)))
+        actions.push([p.name + " · " + doing(p), () => profile(p)]);
   actions.push(["Close", close]);
   panel(html, actions);
 }
@@ -3328,7 +3417,7 @@ function bar() {
         return [
           label(spec) +
             " · ₹" +
-            price(spec) +
+            quote(state, spec) +
             (ITEMS[type].line
               ? "/2 m"
               : props?.roomsPerFloor
@@ -3353,6 +3442,7 @@ function bar() {
         options.push(
           ["Transport", transportDesk],
           ["Education", educationDesk],
+          ["Entertainment", entertainmentDesk],
         );
         options.push([
           "Traffic lights · ₹750",
@@ -3368,7 +3458,7 @@ function bar() {
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
         buttons[0].className = "utility";
-        const tool = buttons[catalog.length + 3];
+        const tool = buttons[catalog.length + 4];
         tool.title = tool.textContent;
         tool.setAttribute("aria-label", tool.title);
         tool.className = "tile";
@@ -3386,7 +3476,7 @@ function bar() {
           '<img alt="" src="' +
           icons[key] +
           '"><span>₹' +
-          price({ type, ...props }).toLocaleString("en-IN") +
+          quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
         if (props?.rich || props?.unlock)
@@ -3894,6 +3984,8 @@ function daily() {
   save(state);
 }
 function hour() {
+  const receipts = curtains(state);
+  if (receipts) note("Show fees · +" + cash(receipts));
   updateFestival();
   updateRoads();
   schedule(state);
@@ -4148,6 +4240,7 @@ renderer.setAnimationLoop((now) => {
       const point = b.type === "parking" ? state.vehicles?.[p.id]?.bay : b;
       if (point) m.rotation.y = Math.atan2(point.x - p.x, point.z - p.z);
     }
+    if (!moving && p.seat && venues[b?.type]) m.rotation.y = b.a + Math.PI;
     if (p.meeting && p.seat && b?.type !== "bench") m.position.y -= 0.13;
     p.simple =
       (state.graphics === "low" && cam.zoom < 1) ||
@@ -4164,7 +4257,11 @@ renderer.setAnimationLoop((now) => {
     resolveVisits(state);
     if ($("festivalGuests") && state.festival)
       $("festivalGuests").textContent = state.festival.guests.length;
-    if (previousThanks !== (state.favours || 0)) hud();
+    if (
+      previousThanks !== (state.favours || 0) ||
+      state.showIncome !== displayedShows
+    )
+      hud();
     if (
       sel &&
       !$("rent") &&
@@ -4188,6 +4285,13 @@ renderer.setAnimationLoop((now) => {
             (!m.userData.small && Math.max(...m.scale.toArray()) > 0.65);
       });
     }
+    if (g.userData.animateShow)
+      g.userData.animateShow(
+        cam.zoom > 0.6 &&
+          Math.hypot(g.position.x - target.x, g.position.z - target.z) < 35 &&
+          showing(state, g.userData.venue),
+        clock * 2.5,
+      );
   }
   $("debug").textContent = debug
     ? `Day ${state.day} · ${residents.length} residents · ${renderer.info.render.calls} draws · D skips day`

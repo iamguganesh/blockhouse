@@ -1,4 +1,5 @@
-import { ITEMS, price, upkeep } from "./config.js";
+import { quote, recordPurchase, reversePurchase } from "./purchases.js";
+import { upkeep } from "./config.js";
 
 // A request is tied to a resident, their current home and a real visit.
 export const wishes = {
@@ -42,8 +43,8 @@ export function nextRequest(s) {
       const score =
         (fan ? 4 : 0) +
         (type === s.lastWish ? 0 : 2) +
-        (s.money >= ITEMS[type].cost ? 6 : 0) -
-        Math.log(ITEMS[type].cost);
+        (s.money >= quote(s, { type }) ? 6 : 0) -
+        Math.log(quote(s, { type }));
       candidates.push({ home: home.id, resident: resident.id, type, score });
     }
   }
@@ -95,7 +96,8 @@ export function balances(s) {
     total,
     available,
     rent,
-    net: rent + sales - upkeepCost,
+    shows: s.showIncome || 0,
+    net: rent + sales + (s.showIncome || 0) - upkeepCost,
   };
 }
 export function collect(s) {
@@ -107,20 +109,26 @@ export function collect(s) {
   return amount;
 }
 export function closeMonth(s) {
-  const { rent, sales, upkeep, net } = balances(s);
+  const { rent, sales, upkeep, net, shows } = balances(s);
   const month = (s.day - 1) / 30;
-  s.money += net - (s.collected || 0);
+  s.money += net - (s.collected || 0) - shows;
   s.statements = [
-    { month, rent, sales, upkeep, net },
+    { month, rent, sales, upkeep, net, ...(shows ? { shows } : {}) },
     ...(s.statements || []),
   ].slice(0, 12);
+  s.showIncome = 0;
   s.rentEarned = 0;
   s.collected = 0;
   for (const o of s.objects) if (o.sales) o.sales = 0;
   return net;
 }
 export function rememberBuild(s, o) {
-  s.lastBuild = { id: o.id, cost: price(o), until: s.day * 24 + s.clock + 2 };
+  s.lastBuild = {
+    id: o.id,
+    cost: quote(s, o),
+    until: s.day * 24 + s.clock + 2,
+  };
+  recordPurchase(s, o);
 }
 export function refundable(s) {
   const last = s.lastBuild;
@@ -129,6 +137,7 @@ export function refundable(s) {
   if (
     !o ||
     o.fixed ||
+    o.performances ||
     o.visits ||
     o.sales ||
     o.cars?.length ||
@@ -143,6 +152,7 @@ export function undo(s) {
   if (!o) return false;
   s.objects.splice(s.objects.indexOf(o), 1);
   if (s.shuttle?.id === o.id) delete s.shuttle;
+  reversePurchase(s, o);
   s.money += s.lastBuild.cost;
   delete s.lastBuild;
   return true;

@@ -1,3 +1,5 @@
+import { stage } from "./stages.js";
+import { venues } from "./shows.js";
 import { dress, facade, vehicleTrim, flowerRing } from "./details.js";
 import { resident, miniature } from "./miniatures.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -832,6 +834,10 @@ export function model(o, exits = []) {
       ),
     ),
   );
+  if (venues[t]) {
+    b.add(stage(o));
+    return g;
+  }
   dress(b, o);
   if (["company", "factory", "firehouse", "shelter", "pump"].includes(t)) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
@@ -1706,4 +1712,55 @@ export function viaduct(a, b, objects) {
     add(root, 0x83929a, 0, -0.39, z, 1.56, 0.46, 0.9);
   }
   return batch(root);
+}
+
+// Attach animated parts after static batching so their transforms stay independent.
+const stageLights = new THREE.MeshBasicMaterial({
+  vertexColors: true,
+  toneMapped: false,
+});
+export function castShow(root, o) {
+  const stageMesh = root.children[0].children[0],
+    idle = stageMesh.material;
+  const group = new THREE.Group();
+  root.children[0].add(group);
+  const film = o.type === "cinema",
+    comic = o.type === "comedy";
+  if (film) {
+    group.add(
+      miniature("screen-ship", (p) => {
+        p("oval", 0xfff3cd, 0, 0, 0, 0.8, 0.16, 0.07);
+        p("oval", 0xff6874, 0, 0.085, 0, 0.44, 0.21, 0.07);
+        p("oval", 0xffd847, -0.44, 0, 0, 0.21, 0.07, 0.05);
+      }),
+    );
+  } else {
+    group.add(person(comic ? 5 : 7, 30));
+    if (!comic) group.add(person(12, 36));
+  }
+  root.userData.animateShow = (live, time) => {
+    stageMesh.material = live ? stageLights : idle;
+    group.visible = !!live;
+    if (!live) return;
+    if (film) {
+      group.position.set(
+        1.76 * Math.sin(time),
+        2.51 + 0.22 * Math.cos(time * 3),
+        -1.51,
+      );
+      return;
+    }
+    group.children.forEach((actor, i) => {
+      const sign = i ? 1 : -1;
+      actor.position.set(comic ? 0 : sign * 0.72, 0.43, comic ? -0.95 : -0.78);
+      const p = {
+        id: i + 1,
+        x: actor.position.x,
+        z: actor.position.z,
+        activity: comic || Math.cos(time) > 0.1 ? "Talking" : "Party",
+      };
+      gesture(actor, p, { id: 3, x: 0, z: comic ? 2 : 0.6 }, time, false);
+    });
+  };
+  group.visible = false;
 }

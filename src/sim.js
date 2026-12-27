@@ -1,4 +1,5 @@
-import {dayGoals} from "./goals.js";
+import { initPurchases } from "./purchases.js";
+import { dayGoals } from "./goals.js";
 import { lifeDay } from "./stories.js";
 import { initLand } from "./land.js";
 import { payday } from "./banking.js";
@@ -89,6 +90,7 @@ export function normalize(s) {
   }
   initLand(s);
   settle(s);
+  initPurchases(s);
   return s;
 }
 const unit = () => ({ rent: 900, quality: 1, cond: 100, occupied: false });

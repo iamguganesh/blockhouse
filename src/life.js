@@ -1,3 +1,4 @@
+import { admit, venues, showing, chair, seatsAt } from "./shows.js";
 import { festivalPlan } from "./festivals.js";
 import { enroll, attend } from "./stories.js";
 import { accounts } from "./banking.js";
@@ -25,33 +26,36 @@ export function contains(o, p, pad = 0) {
 }
 export function facility(o) {
   const level = o.level || 1;
-  const capacity =
-    {
-      store: level,
-      park: 4 + level * 2,
-      parking: 3 + level,
-      bench: level + 1,
-      flat: (o.units?.length || o.floors) * 2,
-    }[o.type] || 0;
+  const capacity = venues[o.type]
+    ? seatsAt(o)
+    : {
+        store: level,
+        park: 4 + level * 2,
+        parking: 3 + level,
+        bench: level + 1,
+        flat: (o.units?.length || o.floors) * 2,
+      }[o.type] || 0;
   const entrance = local(
     o,
     o.type === "flat" ? -0.8 : o.type === "store" ? 1.4 : 0,
     box2(o).d / 2 + 0.45,
   );
   const points = Array.from({ length: capacity }, (_, i) =>
-    local(
-      o,
-      o.type === "parking"
-        ? ((i - (capacity - 1) / 2) * 4.6) / capacity
-        : o.type === "park"
-          ? (i % 2 ? 1 : -1) * (i < 2 ? 1.2 : 0.55)
-          : (i - (capacity - 1) / 2) * 0.42,
-      o.type === "park"
-        ? (i % 2 ? -1 : 1) * (1 + Math.floor(i / 2) * 0.5)
-        : o.type === "store"
-          ? 1.5
-          : 0,
-    ),
+    venues[o.type]
+      ? local(o, ...chair(o, i))
+      : local(
+          o,
+          o.type === "parking"
+            ? ((i - (capacity - 1) / 2) * 4.6) / capacity
+            : o.type === "park"
+              ? (i % 2 ? 1 : -1) * (i < 2 ? 1.2 : 0.55)
+              : (i - (capacity - 1) / 2) * 0.42,
+          o.type === "park"
+            ? (i % 2 ? -1 : 1) * (1 + Math.floor(i / 2) * 0.5)
+            : o.type === "store"
+              ? 1.5
+              : 0,
+        ),
   );
   return {
     capacity,
@@ -333,7 +337,13 @@ function choices(s, p, home, u, open, crowd) {
         ? "Exploring a new place"
         : "A change of scenery";
     let action, point, finish;
-    if (t === "store") {
+    if (venues[t]) {
+      const show = showing(s, b);
+      if (!show || show.audience.length >= seatsAt(b) || seed < 0.28) continue;
+      action = "Watching " + show.title;
+      why = "Show at the " + ITEMS[t].name.toLowerCase();
+      score += 32;
+    } else if (t === "store") {
       if (
         !shopping ||
         (hour < 9 + Math.floor(variety(p.id, s.day, "shop") * 3) && s.day !== 1)
@@ -563,6 +573,7 @@ export function routines(s) {
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
   const active = new Set(residents);
+  const showtime = s.objects.some((b) => venues[b.type] && showing(s, b));
   const trips = new Map(),
     open = s.objects.filter((o) => o.cond > 0),
     crowd = new Map();
@@ -599,6 +610,8 @@ export function routines(s) {
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
       const urgent =
+        showtime ||
+        venues[previous?.type] ||
         (p.plan === "Festival" && s.festival?.status !== "live") ||
         (hour === 16 && s.festival?.status === "live") ||
         (p.campus && hour === 8) ||
@@ -754,6 +767,20 @@ export function resolveVisits(s) {
           (a.shopped === s.day && a.service === hour) || a.start - c.start,
     );
     group.forEach((p, i) => {
+      if (venues[b.type]) {
+        const index = admit(s, b, p);
+        if (index < 0) {
+          p.activity = "Waiting";
+          delete p.seat;
+          return;
+        }
+        Object.assign(p, points[index]);
+        p.seat = true;
+        p.activity = p.plan;
+        delete p.partner;
+        recordVisit(s, p, b, stamp);
+        return;
+      }
       if (!["store", "bench", "park"].includes(b.type)) {
         p.activity = p.plan;
         if (p.plan === "Festival" && s.festival?.status === "live") {

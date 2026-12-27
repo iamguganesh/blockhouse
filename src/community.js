@@ -162,7 +162,15 @@ export function rendezvous(s, residents) {
   )
     return;
   const ready = residents.filter(
-    (p) => !p.ride && !(p.age < 6) && !p.movingIn && p.history,
+    (p) =>
+      !p.ride &&
+      !s.objects.some(
+        (o) =>
+          o.id === p.dest && o.show?.stamp === s.day * 24 + Math.floor(s.clock),
+      ) &&
+      !(p.age < 6) &&
+      !p.movingIn &&
+      p.history,
   );
   if (ready.length < 2) return;
   const a = ready[Math.floor(Math.random() * ready.length)];

@@ -7,6 +7,9 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  theatre: I("Theatre", 6, 5, 5800, 130),
+  cinema: I("Cinema", 6, 5, 6500, 155),
+  comedy: I("Comedy club", 5, 4, 3400, 85),
   busstop: I("Bus stop", 2, 1, 350, 8),
   busstand: I("Bus stand", 4, 2, 1600, 42),
   metro: I("Subway station", 3, 2.4, 4500, 100),
