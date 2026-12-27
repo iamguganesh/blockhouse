@@ -8,10 +8,10 @@ export function frontage(objects, fits) {
       road.type !== "road" ||
       road.highway ||
       road.cond === 0 ||
-      road.len < cell
+      road.len + 1e-6 < cell
     )
       continue;
-    const count = Math.floor(road.len / cell);
+    const count = Math.floor((road.len + 1e-6) / cell);
     for (const side of [-1, 1]) {
       const a = road.a + (side > 0 ? Math.PI : 0),
         c = Math.cos(a),
@@ -48,6 +48,34 @@ export function nearestCell(cells, p) {
     }
   }
   return found;
+}
+// Anchor the rectangle in street coordinates, even for gestures that begin
+// in a gutter or finish off-grid. Complete each selected column to its curb.
+export function marquee(cells, from, to = from) {
+  if (!from || !cells.length) return [];
+  const first =
+    nearestCell(cells, from) ??
+    nearestCell(cells, to) ??
+    cells.reduce((best, q) => (distance(q) < distance(best) ? q : best));
+  function distance(q) {
+    return (q.x - from.x) ** 2 + (q.z - from.z) ** 2;
+  }
+  const project = axes({ ...from, a: first.a });
+  const [u, v] = project(to);
+  const depth = new Map();
+  const key = (q) => q.strip + ":" + q.col;
+  for (const q of cells) {
+    const [x, y] = project(q);
+    if (
+      x < Math.min(0, u) - cell / 2 ||
+      x >= Math.max(0, u) + cell / 2 ||
+      y < Math.min(0, v) - cell / 2 ||
+      y >= Math.max(0, v) + cell / 2
+    )
+      continue;
+    depth.set(key(q), Math.max(depth.get(key(q)) ?? 0, q.row));
+  }
+  return cells.filter((q) => q.row <= depth.get(key(q)));
 }
 export function selection(cells, first, last, mode) {
   if (!first) return [];
@@ -146,7 +174,7 @@ export function lots(cells, apartment = false, fits = () => true) {
             d * cell - 1,
             anchor.road,
           ];
-          if (fits(plot)) {
+          if (fits(plot, plots)) {
             best = { plot, w, d, area: w * d };
             break;
           }

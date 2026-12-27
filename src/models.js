@@ -1,3 +1,4 @@
+import { pavement } from "./roadmesh.js";
 import { stage } from "./stages.js";
 import { venues } from "./shows.js";
 import { dress, facade, vehicleTrim, flowerRing } from "./details.js";
@@ -7,7 +8,7 @@ const bevel = new RoundedBoxGeometry(1, 1, 1, 1, 0.055);
 import { bridgeHeight } from "./roads.js";
 import * as THREE from "three";
 import { facility } from "./life.js";
-import { ITEMS, height, surfaces, box2 } from "./config.js";
+import { ITEMS, height, box2 } from "./config.js";
 const box = new THREE.BoxGeometry(1, 1, 1),
   ball = new THREE.IcosahedronGeometry(0.5, 2),
   pole = new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
@@ -557,7 +558,7 @@ function ribbon(g, o, width, color, off, lift) {
   m.userData.own = true;
   g.add(m);
 }
-export function model(o, exits = []) {
+export function model(o, exits = [], profile) {
   if (o.type === "factory" && o.lotW) {
     const g = model({ ...o, lotW: undefined, lotD: undefined });
     g.children[0].scale.set(o.lotW / 8, 1, o.lotD / 6);
@@ -735,75 +736,7 @@ export function model(o, exits = []) {
       }
       return g;
     }
-    if (o.wide) {
-      ribbon(g, o, 4.4, 0x414c59, 0, 0.12);
-      for (const side of [-1, 1]) {
-        ribbon(g, o, 0.56, 0xbcc3c5, side * 2.48, 0.17);
-        ribbon(g, o, 0.082, 0xf2f1dc, side * 2.13, 0.15);
-        ribbon(g, o, 0.052, 0xffbd4d, side * 0.07, 0.15);
-        for (let x = -o.len / 2 + 0.7; x < o.len / 2 - 0.4; x += 1.7) {
-          const off = side * 1.1;
-          const y = height(
-            o.x + x * Math.cos(o.a) + off * Math.sin(o.a),
-            o.z - x * Math.sin(o.a) + off * Math.cos(o.a),
-          );
-          add(g, TRIM, x, y + 0.164, off, 0.83, 0.018, 0.065);
-        }
-      }
-      return g;
-    }
-    const road = surfaces[o.surface || "asphalt"];
-    ribbon(g, o, 2.2, road.color, 0, 0.1);
-    if (o.level >= 2)
-      for (const side of [-1, 1])
-        ribbon(g, o, 0.055, 0xf5c043, side * 1.065, 0.15);
-    if (o.level >= 3)
-      for (const side of [-1, 1])
-        ribbon(g, o, 0.057, 0xfff1bc, side * 0.083, 0.145);
-    if (o.surface === "sand" || o.surface === "gravel") {
-      const sand = o.surface === "sand";
-      for (const side of [-1, 1]) {
-        ribbon(g, o, 0.52, sand ? 0xebc784 : 0xbcb5a8, side * 1.36, 0.12);
-        for (const tire of [0.24, 0.79])
-          ribbon(g, o, 0.13, sand ? 0xb7844b : 0x756f68, side * tire, 0.13);
-      }
-      return g;
-    }
-    for (let k = -o.len / 2 + 1; k < o.len / 2 - 0.2; k += 1.55)
-      for (const side of [-1, 1]) {
-        const v = side * 1.39;
-        add(
-          g,
-          0x979ea5,
-          k,
-          height(
-            o.x + k * Math.cos(o.a) + v * Math.sin(o.a),
-            o.z - k * Math.sin(o.a) + v * Math.cos(o.a),
-          ) + 0.163,
-          v,
-          0.035,
-          0.013,
-          0.48,
-        );
-      }
-    for (const side of [-1, 1]) {
-      ribbon(g, o, 0.56, 0xb9babb, side * 1.38, 0.16);
-      ribbon(g, o, 0.09, 0xe6e1d9, side * 1.13, 0.18);
-      ribbon(g, o, 0.045, 0xeeeade, side * 0.99, 0.125);
-    }
-    const c = Math.cos(o.a),
-      s = Math.sin(o.a);
-    for (let x = -o.len / 2 + 0.6; x < o.len / 2; x += 1.6)
-      add(
-        g,
-        0xf4e7b0,
-        x,
-        height(o.x + x * c, o.z - x * s) + 0.13,
-        0,
-        0.7,
-        0.02,
-        0.1,
-      );
+    g.add(pavement(o, profile));
     return g;
   }
   if (t === "circle") {
@@ -1420,7 +1353,7 @@ export function batch(root) {
     groups.get(key).push(m);
   });
   for (const parts of groups.values()) {
-    if (parts.length < 3) continue;
+    if (parts.length < 2) continue;
     const first = parts[0],
       mesh = new THREE.InstancedMesh(
         first.geometry,

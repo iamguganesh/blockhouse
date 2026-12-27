@@ -1,3 +1,4 @@
+import { pavement, roadProfiles } from "./roadmesh.js";
 import { tollCost, rates, tollSite } from "./tolls.js";
 import { castShow } from "./models.js";
 import { quote, recordPurchase } from "./purchases.js";
@@ -92,7 +93,7 @@ import {
 } from "./progress.js";
 import { shuttle } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
-import { frontage, nearestCell, selection, lots } from "./frontage.js";
+import { frontage, marquee, nearestCell, selection, lots } from "./frontage.js";
 import {
   zoneDemand,
   cancelZone,
@@ -854,8 +855,9 @@ function draw() {
   world.clear();
   const h = state.objects.find((o) => o.highway);
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
+  const profiles = roadProfiles(state.objects);
   for (const o of state.objects) {
-    const root = batch(model(o, o === h ? exits : []));
+    const root = batch(model(o, o === h ? exits : [], profiles.get(o)));
     if (venues[o.type]) {
       castShow(root, o);
       root.userData.venue = o;
@@ -1394,11 +1396,12 @@ function panel(html, actions = []) {
   p.append(row);
 }
 function close() {
+  document.body.classList.remove("zoning");
   trackingLine = viewLine = null;
   transport.show();
   tracking = null;
   wishRing.visible = false;
-  planLayer.clear();
+  clearPlan();
   drawZones(state);
   if (follow) {
     cam.zoom = 1;
@@ -2050,14 +2053,9 @@ const ghostMat = new THREE.MeshBasicMaterial({
   opacity: 0.62,
   depthTest: false,
 });
-function preview(x, z, w, d, a, valid = true) {
-  const m = new THREE.Mesh(ghostGeo, ghostMat);
-  ghostMat.color.set(valid ? 0x43ddff : 0xff6052);
-  m.position.set(x, height(x, z) + 0.28, z);
-  m.rotation.y = a;
-  m.scale.set(w, 0.1, d);
-  m.renderOrder = 4;
-  planLayer.add(m);
+function clearPlan() {
+  for (const m of planLayer.children) if (m.userData.own) m.geometry.dispose();
+  planLayer.clear();
 }
 function clearSelection() {
   build.startCell = build.endCell = null;
@@ -2118,13 +2116,16 @@ function zoningQueue() {
   );
 }
 function zonePanel() {
+  document.body.classList.add("zoning");
   build.mode ??= "Marquee";
   build.cells ??= frontage(state.objects, fits);
   const { cells, mode, startCell, endCell } = build;
   const chosen =
     mode === "Paint"
       ? build.paint || []
-      : selection(cells, startCell, endCell, mode);
+      : mode === "Marquee"
+        ? marquee(cells, startCell, endCell ?? startCell)
+        : selection(cells, startCell, endCell, mode);
   const kind = build.industrial
     ? "factory"
     : build.commercial
@@ -2132,8 +2133,18 @@ function zonePanel() {
       : build.roomsPerFloor
         ? "apartment"
         : "house";
-  const plots = lots(chosen, !!build.roomsPerFloor, ([x, z, a, lotW, lotD]) =>
-    fits({ type: build.type, x, z, a, lotW, lotD }),
+  const plots = lots(
+    chosen,
+    !!build.roomsPerFloor,
+    ([x, z, a, lotW, lotD], accepted) => {
+      const lot = { type: build.type, x, z, a, lotW, lotD };
+      return (
+        fits(lot) &&
+        !accepted.some(([x, z, a, lotW, lotD]) =>
+          hit(lot, { type: build.type, x, z, a, lotW, lotD }),
+        )
+      );
+    },
   );
   drawZones(state, plots);
   showCells(cells, chosen, kind);
@@ -2152,7 +2163,7 @@ function zonePanel() {
         : mode === "Paint"
           ? "Paint from the sidewalk"
           : !startCell
-            ? "Tap first cell or drag"
+            ? "Drag across cells"
             : !endCell
               ? "Tap opposite cell"
               : "Start at sidewalk · " +
@@ -2172,7 +2183,9 @@ function zonePanel() {
           : "Waiting for workers · Pollutes nearby homes"
         : !pressure[kind]
           ? "Waiting for demand"
-          : "Drag from the road") +
+          : mode === "Marquee"
+            ? "Snaps to curb · Tap Zone to confirm"
+            : "Select roadside cells") +
       "</small>",
     [
       [
@@ -2217,23 +2230,7 @@ function zonePanel() {
   );
 }
 function zonePick(p, drag = false) {
-  let q = nearestCell(build.cells, p);
-  if (
-    drag &&
-    build.mode === "Marquee" &&
-    build.startCell &&
-    (!q || Math.abs(Math.sin(q.a - build.startCell.a)) > 0.001)
-  ) {
-    // Keep the rectangle anchored even over blocked corners and gaps.
-    const first = build.startCell,
-      c = Math.cos(first.a),
-      s = Math.sin(first.a);
-    const dx = p.x - first.x,
-      dz = p.z - first.z;
-    const u = 2 * Math.round((dx * c - dz * s) / 2),
-      v = 2 * Math.round((dx * s + dz * c) / 2);
-    q = { ...first, x: first.x + u * c + v * s, z: first.z - u * s + v * c };
-  }
+  const q = nearestCell(build.cells, p);
   if (!q) return;
   if (build.mode === "Paint") {
     const list = (build.paint ??= []);
@@ -2318,16 +2315,15 @@ function highwayStart() {
   cam.updateProjectionMatrix();
 }
 function previewStreet(points, segments, ok) {
-  planLayer.clear();
+  clearPlan();
+  const profiles = roadProfiles([...state.objects, ...segments]);
+  ghostMat.color.set(ok ? 0x43ddff : 0xff6052);
   for (const r of segments) {
-    preview(r.x, r.z, r.len + 0.05, 3.32, r.a, ok);
-    for (const side of [-1, 1])
-      guideLine(
-        r.x + side * 1.6 * Math.sin(r.a),
-        r.z + side * 1.6 * Math.cos(r.a),
-        r.len,
-        r.a,
-      );
+    const m = pavement(r, profiles.get(r), ghostMat);
+    m.position.set(r.x, 0, r.z);
+    m.rotation.y = r.a;
+    m.renderOrder = 4;
+    planLayer.add(m);
   }
   if (!build.free && segments.length) {
     const end = points.at(-1),
@@ -2381,13 +2377,13 @@ function roadPoint(p) {
     through.net().lights,
   );
 }
-function pickTerrain() {
+function pickTerrain(lift = 0) {
   const { origin, direction } = ray.ray;
   const p = new THREE.Vector3();
   let y = 0;
   for (let i = 0; i < 4; i++) {
     ray.ray.at((y - origin.y) / direction.y, p);
-    y = height(p.x, p.z);
+    y = height(p.x, p.z) + lift;
   }
   return p;
 }
@@ -3935,7 +3931,7 @@ function tap(x, y) {
     !build.original &&
     (build.type === "flat" || build.commercial || build.industrial)
   ) {
-    return zonePick(p);
+    return zonePick(pickTerrain(0.21));
   }
   if (!build.original && build.type === "road") {
     const q = roadPoint(p),
@@ -4009,7 +4005,7 @@ function landAt(x, y) {
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
   );
-  return pickTerrain();
+  return pickTerrain(build?.cells ? 0.21 : 0);
 }
 const el = renderer.domElement;
 el.onpointerdown = (e) => {
@@ -4026,9 +4022,10 @@ el.onpointerdown = (e) => {
       if (p) build.dragStart = roadPoint(p);
     }
     zoneDrag = null;
-    if (build?.cells && !build.original) {
+    if (build?.cells && !build.original && e.button === 0 && !e.shiftKey) {
       const p = landAt(e.clientX, e.clientY);
-      if (p && nearestCell(build.cells, p)) zoneDrag = { p };
+      if (build.mode === "Marquee" || nearestCell(build.cells, p))
+        zoneDrag = { p, x: e.clientX, y: e.clientY };
     }
     moved = 0;
     multi = false;
@@ -4036,6 +4033,7 @@ el.onpointerdown = (e) => {
   pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (pts.size > 1) {
     multi = true;
+    zoneDrag = null;
     if (build) delete build.dragStart;
   }
 };
@@ -4084,18 +4082,7 @@ el.onpointermove = (e) => {
     delete build.dragStart;
   }
   if (zoneDrag && build?.cells) {
-    if (moved > 10) {
-      if (!zoneDrag.started) {
-        if (build.mode !== "Paint") clearSelection();
-        zonePick(zoneDrag.p, true);
-        zoneDrag.started = true;
-      }
-      const p = landAt(e.clientX, e.clientY);
-      if (p && nearestCell(build.cells, p) !== zoneDrag.last) {
-        zoneDrag.last = nearestCell(build.cells, p);
-        zonePick(p, true);
-      }
-    }
+    updateZoneDrag(e);
     return;
   }
   if (
@@ -4116,18 +4103,37 @@ el.onpointermove = (e) => {
   target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -162, 162);
   target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 162);
 };
+function updateZoneDrag(e) {
+  if (
+    !zoneDrag.started &&
+    Math.hypot(e.clientX - zoneDrag.x, e.clientY - zoneDrag.y) < 4
+  )
+    return;
+  const p = landAt(e.clientX, e.clientY);
+  if (build.mode === "Marquee") {
+    build.startCell = zoneDrag.p;
+    build.endCell = p;
+    refresh();
+  } else {
+    if (!zoneDrag.started) zonePick(zoneDrag.p, true);
+    const q = nearestCell(build.cells, p);
+    if (q && q !== zoneDrag.last) zonePick(p, true);
+    zoneDrag.last = q;
+  }
+  zoneDrag.started = true;
+}
 el.onpointerup = (e) => {
   if (build) delete build.dragStart;
-  if (zoneDrag?.started && !multi && build?.cells && build.mode === "Marquee") {
-    const p = landAt(e.clientX, e.clientY);
-    if (p) zonePick(p, true);
-  }
+  if (zoneDrag && build?.cells && !multi) updateZoneDrag(e);
+  const dragged = zoneDrag?.started;
+  zoneDrag = null;
   pts.delete(e.pointerId);
   if (!pts.size && multi && build?.type === "road" && !build.original)
     refresh();
   if (
     !pts.size &&
     !multi &&
+    !dragged &&
     (moved < 10 ||
       (e.button === 0 &&
         !e.shiftKey &&
@@ -4140,7 +4146,10 @@ el.onpointerup = (e) => {
 el.onpointerleave = () => {
   if (!pts.size && build?.type === "road" && !build.original) refresh();
 };
-el.onpointercancel = (e) => pts.delete(e.pointerId);
+el.onpointercancel = (e) => {
+  zoneDrag = null;
+  pts.delete(e.pointerId);
+};
 el.onwheel = (e) => zoom(e.deltaY < 0 ? 1.1 : 0.9);
 addEventListener("resize", resize);
 const day = new THREE.Color(0xb9d8d6),

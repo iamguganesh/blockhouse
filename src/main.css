@@ -879,3 +879,9 @@ header button:hover,
   color: #25625b;
   font-size: 12px;
 }
+@media (max-width: 600px) and (orientation: portrait) {
+  body.zoning #view {
+    flex-direction: row;
+    top: 110px;
+  }
+}
