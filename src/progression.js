@@ -1,25 +1,91 @@
-// Household-scale milestones. Existing public buildings, disaster responses
-// and late-game projects retain their own thresholds.
+// Core tiers are scaled to individual simulated residents. Regional projects
+// keep their own larger thresholds in config.js.
 export const stages = [
-  [2, "Pocket parks", ["park", "bench"]],
-  [5, "Landfill & garbage trucks", ["landfill"]],
-  [5, "Local shops & parking", ["store", "parking"]],
-  [8, "Street lamps, gates & fences", ["lamp", "gate", "fence"]],
-  [15, "Bus routes", ["busstop", "busstand"]],
-  [20, "Bank & traffic signals", ["bank", "signal"]],
-  [25, "Apartments", ["apartments"]],
-  [35, "Theatre & four-lane roads", ["theatre", "wide"]],
-  [45, "Recycling trucks", ["recycling"]],
-  [50, "Cinema & toll booths", ["cinema", "toll"]],
-  [75, "Premium homes & comedy clubs", ["rich", "comedy"]],
-  [100, "University & premium apartments", ["university", "richApartments"]],
-  [150, "Subway", ["metro"]],
-  [250, "Railway", ["rail"]],
-].map(([unlock, special, keys]) => ({ unlock, special, keys }));
+  [
+    0,
+    "Little Hamlet",
+    0,
+    "Starter roads, water, power and low-density zoning",
+    [],
+  ],
+  [
+    5,
+    "Worthy Village",
+    2500,
+    "Landfill, shops, parking, security, parks and street furniture",
+    [
+      "landfill",
+      "store",
+      "parking",
+      "security",
+      "park",
+      "bench",
+      "lamp",
+      "gate",
+      "fence",
+    ],
+  ],
+  [
+    20,
+    "Tiny Town",
+    5000,
+    "Clinic, fire station, school, bank, buses and traffic lights",
+    ["clinic", "firehouse", "school", "bank", "busstop", "busstand", "signal"],
+  ],
+  [
+    35,
+    "Boom Town",
+    8500,
+    "Apartments, university, utility extensions, recycling, theatre and four lanes",
+    ["apartments", "university", "extension", "recycling", "theatre", "wide"],
+  ],
+  [
+    100,
+    "Big City",
+    15000,
+    "Metro, tunnels, pumps, cemetery, tolls, premium housing and cinemas",
+    [
+      "metro",
+      "tunnel",
+      "pump",
+      "graveyard",
+      "toll",
+      "rich",
+      "richApartments",
+      "cinema",
+      "comedy",
+    ],
+  ],
+  [
+    250,
+    "Metropolis",
+    30000,
+    "Railway and disaster shelter",
+    ["rail", "shelter"],
+  ],
+].map(([unlock, name, bonus, description, keys]) => ({
+  unlock,
+  name,
+  bonus,
+  keys,
+  special: name + " · " + description,
+}));
+export const tierAt = (peak) =>
+  stages.findLast((t) => t.unlock <= peak) ?? stages[0];
+export function advance(s, population) {
+  const peak = s.peak || 0;
+  s.peak = Math.max(peak, population);
+  const earned = stages.filter((t) => t.unlock > peak && t.unlock <= s.peak);
+  const bonus = earned.reduce((sum, t) => sum + t.bonus, 0);
+  s.money += bonus;
+  return { earned, bonus };
+}
 const levels = new Map(stages.flatMap((m) => m.keys.map((k) => [k, m.unlock])));
 export const wasteStart = levels.get("landfill");
 export function requirement(spec) {
   if (spec.unlock) return spec.unlock;
+  if (spec.type === "road" && spec.tunnel) return levels.get("tunnel");
+  if (spec.type === "road" && spec.wide) return levels.get("wide");
   if (spec.commercial || spec.industrial) return 0;
   const key = spec.roomsPerFloor
     ? spec.rich

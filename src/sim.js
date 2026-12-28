@@ -1,3 +1,4 @@
+import { assess, growthFactor, unhappy } from "./wellbeing.js";
 import { develop, economyTick, startEconomy } from "./economy.js";
 import { forecast } from "./climate.js";
 import { wasteStart } from "./progression.js";
@@ -337,6 +338,10 @@ export function demand(s, flat, u, live = linked(s)) {
       score += ratio * 9 - 3;
       if (ratio < 1) why.push(resource.name + " shortage");
     }
+  if (s.economy && flat.satisfaction != null) {
+    score = (score + flat.satisfaction) / 2;
+    if (s.economy.taxRate > 100) why.push("High taxes");
+  }
   score = Math.max(1, score);
   const fair = Math.round(450 + u.quality * 200 + score * 5);
   const ratio = u.rent / fair;
@@ -362,7 +367,10 @@ export function demand(s, flat, u, live = linked(s)) {
     score: Math.round(Math.max(0, Math.min(100, score))),
     why,
     fair,
-    chance,
+    chance:
+      s.economy && flat.satisfaction < unhappy
+        ? 0
+        : Math.min(0.96, chance * growthFactor(s)),
   };
 }
 // One application round every two in-game hours. Each offer reserves one room.
@@ -370,6 +378,7 @@ export function applications(s, random = Math.random) {
   const stamp = s.day * 24 + Math.floor(s.clock);
   if (!s.community || stamp % 2 || s.round === stamp) return;
   s.round = stamp;
+  if (s.economy && s.satisfaction < unhappy) return;
   const graph = network(s.objects),
     live = linked(s, graph);
   for (const f of s.objects.filter((o) => o.units)) {
@@ -407,6 +416,7 @@ export function tick(s, random = Math.random) {
   const graph = network(s.objects),
     live = linked(s, graph);
   const flats = s.objects.filter((o) => o.type === "flat");
+  if (s.economy) assess(s);
   const decisions = [];
   for (const f of flats) {
     for (const u of f.units) u.cond = Math.max(0, u.cond - 0.2);
@@ -428,13 +438,16 @@ export function tick(s, random = Math.random) {
         u.occupied = true;
       } else if (
         u.occupied &&
-        (d < 40 || u.family?.some((p) => p.mood <= -35)) &&
+        (d < 40 ||
+          f.satisfaction < unhappy ||
+          s.satisfaction < unhappy ||
+          u.family?.some((p) => p.mood <= -35)) &&
         random() < 0.12
       ) {
         s.notice =
-          u.family[0].name +
+          (u.family?.[0]?.name ?? "A household") +
           " moved out " +
-          (u.family.some((p) => p.mood <= -35)
+          (u.family?.some((p) => p.mood <= -35)
             ? "after neighbourhood disputes"
             : f.environment?.air
               ? "due to pollution"
@@ -447,7 +460,7 @@ export function tick(s, random = Math.random) {
   if (s.community) lifeDay(s, random);
   s.notice = civicDay(s, random) || s.notice;
   settle(s);
-  if (s.economy && develop(s)) {
+  if (s.economy && develop(s, addFloor)) {
     s.redevelop = true;
     settle(s);
   }

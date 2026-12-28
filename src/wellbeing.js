@@ -1,0 +1,78 @@
+// Sample once per household block, never per render frame. A resident in a
+// crowded building has the same vote as one in a detached house.
+const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+export const unhappy = 40;
+export function assess(s) {
+  const services = s.objects.filter(
+    (o) => o.cond && ["security", "firehouse", "park"].includes(o.type),
+  );
+  const queues = s.objects.filter(
+    (o) => o.type === "road" && o.load > 100 && o.cond,
+  );
+  const tax = Math.max(0, (s.economy?.taxRate ?? 100) - 100) * 0.94;
+  let total = 0,
+    count = 0,
+    jobs = 0,
+    employed = 0;
+  for (const o of s.objects) {
+    if (!o.abandoned && o.connected && o.cond) {
+      jobs += o.jobs || 0;
+      employed += o.staff || 0;
+    }
+    if (!o.units) continue;
+    const near = (kind, r) =>
+      services.some(
+        (b) =>
+          b.type === kind &&
+          Math.hypot(b.x - o.x, b.z - o.z) <= r * (b.funding ?? 1),
+      );
+    const jam = queues.some((r) => {
+      const dx = o.x - r.x,
+        dz = o.z - r.z,
+        c = Math.cos(r.a),
+        sn = Math.sin(r.a);
+      return (
+        Math.abs(dx * c - dz * sn) <= r.len / 2 + 5 &&
+        Math.abs(dx * sn + dz * c) < 7
+      );
+    });
+    const supplied = (k) => {
+      const u = o.supplies?.[k];
+      return u?.need ? Math.min(1, u.received / u.need) : Number(!!o.connected);
+    };
+    const local =
+      18 +
+      22 * supplied("water") +
+      22 * supplied("solar") +
+      (o.clinic ? 10 : 0) +
+      (o.rich || near("security", 14) ? 10 : 0) +
+      (near("firehouse", 19) ? 6 : 0) +
+      (near("park", 15) ? 7 : 0) +
+      (o.school ? 5 : 0) -
+      (o.environment?.air || 0) -
+      (o.environment?.noise || 0) -
+      (jam ? 14 : 0) -
+      tax;
+    let pop = 0,
+      mood = 0;
+    for (const u of o.units)
+      if (u.occupied) {
+        pop += u.family?.length || 1;
+        for (const p of u.family || []) mood += p.mood || 0;
+      }
+    o.satisfaction = clamp(local + (pop ? (mood / pop) * 0.3 : 0));
+    count += pop;
+    total += pop * o.satisfaction;
+  }
+  s.satisfaction = count ? clamp(total / count) : clamp(65 - tax);
+  s.jobAccess = jobs > 0 && (jobs > employed || employed >= count * 0.25);
+  return s.satisfaction;
+}
+export function growthFactor(s) {
+  if (!s.economy || s.satisfaction == null) return 1;
+  if (s.satisfaction < unhappy) return 0;
+  return Math.min(
+    1.45,
+    0.42 + (s.satisfaction - unhappy) * 0.015 + (s.jobAccess ? 0.24 : 0),
+  );
+}

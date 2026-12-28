@@ -41,12 +41,6 @@ const investors = [
   { type: "company", unlock: 200, name: "Northstar Labs", payment: 68000 },
 ];
 export const milestones = [
-  ...protections
-    .filter((p) => !["firehouse", "security"].includes(p.type))
-    .map((p) => ({
-      unlock: p.threshold,
-      special: p.risk + " · " + ITEMS[p.type].name,
-    })),
   ...investors.map((i) => ({
     unlock: i.unlock,
     special: ITEMS[i.type].name + " offer",

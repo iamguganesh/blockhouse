@@ -1,3 +1,4 @@
+import { growthFactor } from "./wellbeing.js";
 import { ready, readyAt } from "./grid.js";
 import * as THREE from "three";
 import { make, apartments, addFloor } from "./sim.js";
@@ -41,8 +42,15 @@ export function zoneDemand(s) {
       }
     }
   }
-  const clamp = (v) => Math.max(0, Math.min(100, Math.round(v)));
-  const house = clamp(100 - 18 * vacant + Math.min(30, population * 2));
+  const clamp = (v) =>
+    Math.max(0, Math.min(100, Math.round(Math.min(100, v) * growthFactor(s))));
+  const house = clamp(
+    85 -
+      18 * vacant +
+      Math.min(30, population * 2) +
+      (s.jobAccess ? 20 : 0) +
+      (s.satisfaction == null ? 15 : 0),
+  );
   return {
     house,
     apartment: house,

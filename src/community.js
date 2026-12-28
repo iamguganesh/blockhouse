@@ -1,3 +1,4 @@
+import { unhappy } from "./wellbeing.js";
 import { wet } from "./climate.js";
 import { local, contains, homes, settle, facility, route } from "./life.js";
 import { riverZ, halfWidth } from "./river.js";
@@ -21,7 +22,12 @@ export function shuttle(s, dt) {
   if (!s.shuttle && !first) return;
   if (!s.shuttle) {
     const path = accessRoute(network(s.objects), first.o);
-    if (first.o.zoned && !path) {
+    if (
+      s.satisfaction < unhappy ||
+      first.o.satisfaction < unhappy ||
+      first.o.abandoned ||
+      (first.o.zoned && !path)
+    ) {
       delete first.u.expected;
       return;
     }
@@ -49,7 +55,12 @@ export function shuttle(s, dt) {
     if (unit?.expected && !unit.occupied) {
       const o = home,
         u = unit;
-      if (o.zoned && !accessRoute(network(s.objects), o)) {
+      if (
+        s.satisfaction < unhappy ||
+        o.satisfaction < unhappy ||
+        o.abandoned ||
+        (o.zoned && !accessRoute(network(s.objects), o))
+      ) {
         delete u.expected;
         return;
       }

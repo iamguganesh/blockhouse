@@ -1146,3 +1146,19 @@ header button:hover,
     padding: 5px 7px;
   }
 }
+#tools #population {white-space:nowrap;font-size:12px;padding:5px 8px}
+#population progress{display:block;width:100%;height:5px;margin-top:4px;border:0;accent-color:#25caa1;border-radius:4px;overflow:hidden}
+#population progress::-webkit-progress-bar{background:#8099a667}
+#population progress::-webkit-progress-value{background:#17bca2}
+#pulse b{font-size:13px;white-space:nowrap}
+#money.insolvent{background:#a32d37;color:white}
+#money.insolvent:before{content:"⚠ "}
+#celebrate{position:fixed;top:22%;left:50%;transform:translateX(-50%);text-align:center;z-index:10;background:#103643f5;color:#ffde84;padding:15px 24px;border:1px solid #ffda78;border-radius:18px;font-weight:800;pointer-events:none;box-shadow:0 8px 30px #10243066}
+@media(prefers-reduced-motion:no-preference){#celebrate{animation:cheer .45s ease-out}}
+@keyframes cheer{from{opacity:0;transform:translate(-50%,12px) scale(.85)}70%{transform:translateX(-50%) scale(1.05)}}
+@media(max-width:410px){#pulse{gap:4px;padding:6px}#pulse strong,#pulse b{font-size:11px}#tools #population{font-size:11px;padding:4px}}
+#townTier{display:block;color:#95e1d9;font-size:11px}
+#panel .catalog button.utility{color:white}
+@media(max-height:550px){
+ body #panel[hidden]~#pulse{display:flex!important;align-items:center;gap:6px;bottom:86px;right:8px;padding:5px 8px}
+}

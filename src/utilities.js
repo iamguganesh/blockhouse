@@ -119,14 +119,14 @@ export const landfillLimit = (o) => 6000 * (o.level || 1);
 export const resourceFor = (o) =>
   o.type === "landfill" ? utilities.recycling : utilities[o.type];
 export const publicBuildings = [
-  { type: "clinic", unlock: 20, special: "Health clinic", group: "Services" },
+  { type: "clinic", special: "Health clinic", group: "Services" },
   {
     type: "school",
-    unlock: 25,
+
     special: "School",
     group: "Services",
   },
-  { type: "graveyard", unlock: 75, special: "Graveyard", group: "Services" },
+  { type: "graveyard", special: "Graveyard", group: "Services" },
 ];
 export function neighbourhoodDay(s, random) {
   if (!s.community) return;

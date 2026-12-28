@@ -1,3 +1,4 @@
+import { requirement } from "./progression.js";
 import { closeLedger } from "./economy.js";
 import { quote, recordPurchase, reversePurchase } from "./purchases.js";
 import { upkeep } from "./config.js";
@@ -37,6 +38,7 @@ export function nextRequest(s) {
     if (!people.length) continue;
     const local = s.objects.filter((b) => nearby(home, b));
     for (const type of Object.keys(wishes)) {
+      if (s.economy && requirement({ type }) > (s.peak || 0)) continue;
       if (local.some((b) => b.type === type && b.cond > 0)) continue;
       const fan = people.find((p) => favourites[p.interest] === type);
       const resident =

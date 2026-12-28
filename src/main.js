@@ -1,3 +1,4 @@
+import { assess } from "./wellbeing.js";
 import { curbSnap } from "./footways.js";
 import { placementGhost } from "./feel/ghost.js";
 import { feedback } from "./feel/feedback.js";
@@ -9,6 +10,7 @@ import { quaySlot } from "./sim.js";
 import { readyAt } from "./grid.js";
 import {
   startEconomy,
+  emergencyLoan,
   weekly,
   operating,
   capitalCost,
@@ -35,6 +37,8 @@ import {
 } from "./river.js";
 import {
   stages,
+  advance,
+  tierAt,
   requirement,
   nextStage,
   collectionEnabled,
@@ -619,7 +623,6 @@ let pressure,
   pierLinked = false;
 let hasStreet = false;
 function sync() {
-  pressure = zoneDemand(state);
   hasStreet =
     !!state.awards?.link ||
     [...linked(state)].some(
@@ -635,18 +638,38 @@ function sync() {
   updateRoads();
   active = activePeople(state);
   const peak = state.peak || 0;
-  state.peak = Math.max(peak, residents.length);
+  const reward = advance(state, residents.length);
   updateFestival();
   staffing(state, residents);
+  assess(state);
+  pressure = zoneDemand(state);
   respond(state);
   const earned = cityUnlocks.filter(
     (item) => peak < item.unlock && state.peak >= item.unlock,
   );
+  if (
+    earned.length &&
+    [educationDesk, transportDesk, utilityDesk, entertainmentDesk].includes(
+      screen,
+    )
+  )
+    screen();
   if (earned.length && $("panel").dataset.catalog) {
     const category = $("panel").dataset.catalog;
     [...$("bar").children].find((b) => b.textContent === category)?.click();
   }
-  if (earned.length)
+  if (reward.bonus) {
+    const banner = $("celebrate");
+    banner.textContent =
+      "★ " +
+      reward.earned.map((m) => m.name).join(" · ") +
+      "  +" +
+      cash(reward.bonus);
+    banner.hidden = false;
+    clearTimeout(banner.timer);
+    banner.timer = setTimeout(() => (banner.hidden = true), 5200);
+    save(state);
+  } else if (earned.length)
     note("Unlocked · " + earned.map((m) => m.special).join(" · "));
   byId = new Map(residents.map((p) => [p.id, p]));
   properties = new Map(
@@ -1327,7 +1350,15 @@ function finances() {
     cash(Math.round(n)) +
     "</b></section>";
   panel(
-    "<b>City treasury · weekly forecast</b><strong>" +
+    (state.money < 0
+      ? "<b>⚠ Bankruptcy risk</b><small>Reduce spending or raise revenue. Construction requires available cash.</small>"
+      : "") +
+      (e.loanHours
+        ? "<small>Emergency loan · " +
+          Math.ceil(e.loanHours / 168) +
+          " weeks remaining</small>"
+        : "") +
+      "<b>City treasury · weekly forecast</b><strong>" +
       cash(Math.round(f.net)) +
       " / week</strong>" +
       row("Property & income tax", f.tax) +
@@ -1336,6 +1367,7 @@ function finances() {
       row("Routes & ferry", -f.transit) +
       row("Sprawl", -f.sprawl) +
       row("Policies", -f.policy) +
+      (f.repayment ? row("Loan payment", -f.repayment) : "") +
       "<small>Settled hourly · Trip fares and event income are extra.</small>" +
       row(
         "Transit fares this month",
@@ -1346,6 +1378,20 @@ function finances() {
         .map((m) => row("Month " + m.month + " · operating result", m.net))
         .join(""),
     [
+      ...(state.money < 0 && !e.loanHours
+        ? [
+            [
+              "Borrow ₹5,000 · repay ₹550/wk for 10 weeks",
+              () => {
+                if (emergencyLoan(state)) {
+                  hud();
+                  save(state);
+                  finances();
+                }
+              },
+            ],
+          ]
+        : []),
       ["Budgets", budgets],
       ["Policies", policyDesk],
       ["Close", close],
@@ -1362,7 +1408,7 @@ function applyBudget() {
 function budgets() {
   const e = state.economy;
   panel(
-    "<b>Service budgets</b><small>Funding scales upkeep and capacity. Tax adjusts receipts.</small>" +
+    "<b>Service budgets</b><small>Funding scales capacity. Tax above 100% lowers satisfaction.</small>" +
       Object.entries({ ...departments, taxRate: "Tax multiplier" })
         .map(
           ([k, name]) =>
@@ -1496,10 +1542,30 @@ function hud() {
       : offers(state).length
         ? "Town •"
         : "Town";
-  $("population").textContent = "Pop. " + residents.length.toLocaleString();
+  const current = tierAt(state.peak),
+    next =
+      stages.find((t) => t.unlock > state.peak) ??
+      cityUnlocks.find((t) => t.unlock > state.peak),
+    pop = $("population");
+  const percent = next
+    ? Math.min(100, (100 * residents.length) / next.unlock)
+    : 100;
+  pop.innerHTML =
+    "Pop. " +
+    residents.length.toLocaleString() +
+    (next ? " / " + next.unlock.toLocaleString() : "") +
+    '<progress aria-label="Next milestone" max="100" value="' +
+    percent +
+    '"></progress>';
+  pop.title =
+    current.name +
+    (next ? " → " + (next.name || next.special) + " · " + next.unlock : "");
+  $("money").classList.toggle("insolvent", state.money < 0);
+  $("money").title =
+    state.money < 0 ? "Bankruptcy risk · Open finances" : "Finances";
   $("money").textContent = "₹" + state.money.toLocaleString("en-IN");
-  $("date").textContent =
-    `M${Math.ceil(state.day / 30)} · D ${((state.day - 1) % 30) + 1}`;
+  $("date").innerHTML =
+    `M${Math.ceil(state.day / 30)} · D ${((state.day - 1) % 30) + 1}<small id="townTier">${current.name}</small>`;
 }
 const corners = (o) => {
   const { w, d } = box2(o),
@@ -1636,7 +1702,7 @@ function close() {
   bar();
 }
 function spend(n) {
-  if (state.money < n) {
+  if (!Number.isFinite(n) || n < 0 || state.money < n) {
     note(`You need ₹${n - state.money} more`);
     return false;
   }
@@ -2726,11 +2792,16 @@ function roadPanel() {
       ? []
       : [
           [
-            build.tunnel ? "Tunnel ×3" : "Surface",
+            needed("tunnel")
+              ? "Tunnel 🔒 " + needed("tunnel")
+              : build.tunnel
+                ? "Tunnel ×3"
+                : "Surface",
             () => {
               build.tunnel = !build.tunnel;
               refresh();
             },
+            !!needed("tunnel"),
           ],
         ]),
     [
@@ -2788,18 +2859,11 @@ const cityUnlocks = [
   ...permitUnlocks,
   ...unlocks,
   ...milestonesList,
-  ...publicBuildings,
-]
-  .filter((b) => b.type !== "clinic")
-  .sort((a, b) => a.unlock - b.unlock);
+].sort((a, b) => a.unlock - b.unlock);
 function needed(spec) {
-  if (["clinic", "firehouse", "security"].includes(spec.type || spec)) return 0;
-  const type = typeof spec === "string" ? spec : spec.type;
-  const required =
-    requirement(typeof spec === "string" ? { type } : spec) ||
-    publicBuildings.find((b) => b.type === type)?.unlock ||
-    protections.find((r) => r.type === type)?.threshold ||
-    0;
+  const required = requirement(
+    typeof spec === "string" ? { type: spec } : spec,
+  );
   return required > (state.peak || 0) ? required : 0;
 }
 function lockCard(button, spec) {
@@ -2808,11 +2872,11 @@ function lockCard(button, spec) {
   button.disabled = true;
   button.classList.add("locked");
   const name = button.getAttribute("aria-label") || button.textContent;
-  button.setAttribute(
-    "aria-label",
-    name + " · Unlocks at " + need + " residents",
-  );
-  button.title = name + " · " + need + " residents";
+
+  const tier = stages.find((t) => t.unlock === need);
+  button.title =
+    name + " · " + (tier ? tier.name + " · " : "") + need + " residents";
+  button.setAttribute("aria-label", button.title);
   const caption = button.querySelector("span,small");
   if (caption) caption.textContent = "🔒 " + need + " pop.";
   else button.textContent += " 🔒 " + need;
@@ -3155,12 +3219,16 @@ function milestones() {
       residents.length +
       " · Peak " +
       state.peak +
-      "</b>" +
+      "</b><strong>" +
+      tierAt(state.peak).name +
+      " · " +
+      state.satisfaction +
+      "% satisfied</strong><small>Below 40% pauses arrivals. Provide water, power, safety and clinics. Reduce traffic, pollution and taxes.</small>" +
       progressHint() +
       cityUnlocks
         .map(
           (item) =>
-            `<div class="ledger">${state.peak >= item.unlock ? "✓" : "◇"} ${item.unlock.toLocaleString()} <b>${item.special}</b></div>`,
+            `<div class="ledger">${state.peak >= item.unlock ? "✓" : "◇"} ${item.unlock.toLocaleString()} <b>${item.special}${item.bonus ? " · +" + cash(item.bonus) : ""}</b></div>`,
         )
         .join(""),
     [
@@ -3298,6 +3366,7 @@ function placeService(type) {
 }
 function transportDesk() {
   close();
+  screen = transportDesk;
   const types = ["busstop", "busstand", "metro", "rail"];
   panel(
     "<b>Public transport</b> · " +
@@ -3381,6 +3450,7 @@ function entertainmentDesk() {
 }
 function educationDesk() {
   close();
+  screen = educationDesk;
   const schools = state.objects.filter((o) => seats(o));
   panel(
     "<b>Education</b> · " +
@@ -3390,11 +3460,7 @@ function educationDesk() {
       " graduates<small>8 school days · 12 university days</small>",
     [
       ...["school", "university"].map((type) => [
-        ITEMS[type].name +
-          " · " +
-          (needed(type)
-            ? "🔒 " + needed(type) + " residents"
-            : cash(quote(state, { type }))),
+        ITEMS[type].name + " · " + cash(quote(state, { type })),
         () => placeService(type),
         !!needed(type),
       ]),
@@ -3404,6 +3470,9 @@ function educationDesk() {
       ]),
       ["Done", close],
     ],
+  );
+  ["school", "university"].forEach((key, i) =>
+    lockCard($("panel").querySelectorAll("button")[i], key),
   );
 }
 
@@ -3667,22 +3736,25 @@ function refresh() {
             changed();
             animatePlacement(o);
           },
-          !ok,
+          !ok || (!move && cost > state.money),
         ],
         ...(!move && departments[department(build)]
           ? [
               [
-                "Tier " +
-                  (build.level || 1) +
-                  " · " +
-                  cash(
-                    Math.round(operating(state, { ...build, capital: cost })),
-                  ) +
-                  "/wk",
+                needed("extension")
+                  ? "Upgrade 🔒 " + needed("extension")
+                  : "Tier " +
+                    (build.level || 1) +
+                    " · " +
+                    cash(
+                      Math.round(operating(state, { ...build, capital: cost })),
+                    ) +
+                    "/wk",
                 () => {
                   build.level = ((build.level || 1) % 3) + 1;
                   refresh();
                 },
+                !!needed("extension"),
               ],
             ]
           : []),
@@ -3929,7 +4001,15 @@ function refresh() {
       actions.push(
         ["Repair ₹" + repair, pay(repair, () => (o.cond = 100)), !repair],
         ...(!o.investor && o.type !== "road"
-          ? [["Extend ₹" + cost, pay(cost, () => extend(o)), o.level >= 3]]
+          ? [
+              [
+                needed("extension")
+                  ? "Extend 🔒 " + needed("extension")
+                  : "Extend ₹" + cost,
+                pay(cost, () => extend(o)),
+                !!needed("extension") || o.level >= 3 || cost > state.money,
+              ],
+            ]
           : []),
       );
   }
@@ -4013,16 +4093,13 @@ function bar() {
       const extra = [...unlocks, ...publicBuildings]
         .filter(
           (u) =>
-            (state.peak >= u.unlock || u.type === "clinic") &&
-            (u.group === name ||
-              (name === "Zones" && u.type === "store") ||
-              items.some(([t, p]) => !p?.commercial && t === u.type)),
+            u.group === name ||
+            (name === "Zones" && u.type === "store") ||
+            items.some(([t, p]) => !p?.commercial && t === u.type),
         )
         .map((u) => [u.type, u]);
       if (name === "Services")
-        for (const rule of protections.slice(1))
-          if (state.peak >= rule.threshold || rule.type === "firehouse")
-            extra.push([rule.type]);
+        for (const rule of protections.slice(1)) extra.push([rule.type]);
       const catalog = [...items, ...extra].filter(
         ([type]) => type !== "school",
       );
@@ -4898,7 +4975,6 @@ function hour() {
     save(state);
   }
 
-  pressure = zoneDemand(state);
   const deposit = state.economy.lastDeposit;
   if (deposit && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     $("money").animate(
@@ -4912,6 +4988,8 @@ function hour() {
   updateRoads();
   schedule(state);
   staffing(state, residents, true);
+  assess(state);
+  pressure = zoneDemand(state);
   applications(state);
   routines(state);
   active = activePeople(state);

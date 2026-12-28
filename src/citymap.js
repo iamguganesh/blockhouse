@@ -21,7 +21,8 @@ export function citymap(jump, switchCity) {
     ctx = canvas.getContext("2d");
   const demand = document.createElement("button");
   demand.id = "pulse";
-  demand.innerHTML = "<strong></strong><section></section>";
+  demand.innerHTML =
+    '<strong></strong><b title="Citizen satisfaction"></b><section></section>';
   for (const [i, c] of Object.values(colors).entries())
     demand.lastChild.insertAdjacentHTML(
       "beforeend",
@@ -39,7 +40,7 @@ export function citymap(jump, switchCity) {
   const modes = ["Districts", "Traffic", "Utilities", "Walking"];
   block.querySelector("#place").onclick = switchCity;
   block.querySelector("#layer").onclick = (e) => {
-    layer = (layer + 1) % 3;
+    layer = (layer + 1) % modes.length;
     e.currentTarget.textContent = modes[layer];
     last = -Infinity;
   };
@@ -66,6 +67,14 @@ export function citymap(jump, switchCity) {
       ? "Return to your town"
       : "Play Willow Quay in a separate save";
     const net = Math.round(weekly(s).net);
+    const mood = demand.querySelector("b");
+    mood.textContent = "☺ " + s.satisfaction + "%";
+    mood.style.color =
+      s.satisfaction < 40
+        ? "#ff9679"
+        : s.satisfaction < 60
+          ? "#ffd275"
+          : "#79efba";
     const output = demand.firstChild;
     output.textContent =
       (net < 0 ? "−" : "+") +

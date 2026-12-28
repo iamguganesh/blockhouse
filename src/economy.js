@@ -1,3 +1,4 @@
+import { assess, unhappy } from "./wellbeing.js";
 import { price, height } from "./config.js";
 import { bankDistance, pierFee } from "./river.js";
 export const privateTypes = ["flat", "store", "factory", "company"];
@@ -107,10 +108,18 @@ export function utilization(o) {
 export function taxes(o) {
   const used = utilization(o) * tilesOf(o);
   // Weekly assessments per 2 m square, calibrated to the starter district.
-  const density = o.roomsPerFloor ? 2.6 : 1;
+  const density =
+    (o.roomsPerFloor ? 2.6 : 1) *
+    (o.baseUnits ? o.units.length / o.baseUnits : 1);
   const value = (o.landValue || 1) * density * 1.35 ** ((o.level || 1) - 1);
   const activity = { flat: 1, store: 1.2, factory: 1.35, company: 1.6 }[o.type];
   return used * value * (5.5 + 2.23 * activity);
+}
+export function emergencyLoan(s) {
+  if (s.money >= 0 || s.economy.loanHours > 0) return false;
+  s.money += 5000;
+  s.economy.loanHours = week * 10;
+  return true;
 }
 export function weekly(s) {
   const e = s.economy;
@@ -149,10 +158,12 @@ export function weekly(s) {
       (s.lines || []).reduce((n, l) => n + (l.capital || 0), 0)) *
     0.02 *
     funding(s, "transit");
-  const cost = base + transit + sprawl + policy;
+  const repayment = e.loanHours > 0 ? 550 : 0;
+  const cost = base + transit + sprawl + policy + repayment;
   tax *= e.taxRate / 100;
   return {
     tax,
+    repayment,
     fees,
     base,
     transit,
@@ -168,8 +179,12 @@ export function economyTick(s) {
   if (e.stamp >= stamp) return 0;
   e.stamp = stamp;
   const flow = weekly(s);
+  if (flow.repayment) e.loanHours--;
   for (const k of ["tax", "fees", "cost"]) e.month[k] += flow[k] / week;
   e.carry += flow.net / week;
+  // Discard floating-point residue only when an hourly series reaches a whole rupee.
+  if (Math.abs(e.carry - Math.round(e.carry)) < 1e-9)
+    e.carry = Math.round(e.carry);
   const payout = Math.trunc(e.carry);
   s.money += payout;
   e.carry -= payout;
@@ -204,10 +219,15 @@ export function closeLedger(s) {
   }
   return report.net;
 }
-export function develop(s) {
+export function develop(s, expandHome) {
+  const score = assess(s);
   let changed = false;
   for (const o of s.objects.filter(privateLot)) {
-    const short = !o.connected || (o.roomsPerFloor && o.missing?.length);
+    const short =
+      !o.connected ||
+      score < unhappy ||
+      o.satisfaction < unhappy ||
+      (o.roomsPerFloor && o.missing?.length);
     o.stress = short ? (o.stress || 0) + 1 : 0;
     if (o.stress >= 7 && !o.abandoned) {
       o.abandoned = true;
@@ -227,11 +247,24 @@ export function develop(s) {
     }
     o.cond = 100;
     for (const u of o.units || []) u.cond = 100;
-    o.growth = utilization(o) >= 0.6 ? (o.growth || 0) + 1 : 0;
+    o.growth =
+      score >= 60 && (o.satisfaction ?? score) >= 60 && utilization(o) >= 0.6
+        ? (o.growth || 0) + 1
+        : 0;
     if (o.growth >= 7 && (o.level || 1) < 3) {
       o.level = (o.level || 1) + 1;
       o.growth = 0;
       changed = true;
+      if (
+        expandHome &&
+        o.units &&
+        s.jobAccess &&
+        score >= 65 &&
+        o.floors < 12
+      ) {
+        o.baseUnits ??= o.units.length;
+        expandHome(o, o.units[0].rent);
+      }
       for (const u of o.units || []) u.quality = Math.max(u.quality, o.level);
       if (o.type === "factory" && o.level === 3) o.filters = true;
     }
