@@ -259,6 +259,8 @@ export function rendezvous(s, residents) {
   const ready = residents.filter(
     (p) =>
       !p.ride &&
+      p.plan !== "Ice cream date" &&
+      p.warnedNight !== s.day &&
       !s.objects.some(
         (o) =>
           o.id === p.dest && o.show?.stamp === s.day * 24 + Math.floor(s.clock),

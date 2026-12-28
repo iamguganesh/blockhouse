@@ -5,7 +5,7 @@ const half = (v) =>
     : v.truck
       ? 1.51
       : v.kind
-        ? v.kind === "security"
+        ? v.kind === "security" || v.kind === "patrol"
           ? 1.15
           : v.kind === "hearse"
             ? 1.39

@@ -129,16 +129,18 @@ export function nightLights(scene) {
         (o.highway ||
           ["lamp", "nightmarket", "store", "busstop"].includes(o.type)),
     );
-    const needed = fixtures.reduce(
-      (n, o) =>
-        n +
-        (o.highway
-          ? 4 * Math.ceil(o.len / 18)
-          : o.type === "nightmarket"
-            ? 10
-            : 2),
-      0,
-    );
+    const needed =
+      2 +
+      fixtures.reduce(
+        (n, o) =>
+          n +
+          (o.highway
+            ? 4 * Math.ceil(o.len / 18)
+            : o.type === "nightmarket"
+              ? 10
+              : 2),
+        0,
+      );
     if (!fixed || needed > capacity) {
       fixed?.dispose();
       capacity = Math.max(128, needed * 2);
@@ -214,6 +216,31 @@ export function nightLights(scene) {
           );
       }
     }
+    if (s.cart) {
+      const { x, z } = s.cart;
+      fixed.add(
+        halo,
+        x,
+        height(x, z) + 1.87,
+        z,
+        0.94,
+        0.94,
+        0,
+        [1, 0.46, 0.31],
+        0.72,
+      );
+      fixed.add(
+        ground,
+        x,
+        height(x, z) + 0.31,
+        z,
+        2.35,
+        1.9,
+        s.cart.a,
+        honey,
+        0.5,
+      );
+    }
     fixed.finish();
   }
   function vehicle(v) {
@@ -231,7 +258,14 @@ export function nightLights(scene) {
     if (!view.intersectsSphere(bounds)) return;
     const dx = Math.sin(a),
       dz = Math.cos(a),
-      l = v.truck || v.kind ? 1.48 : 0.9;
+      l =
+        v.kind === "patrol" || v.kind === "security"
+          ? 0.83
+          : v.kind === "icecream"
+            ? 1.3
+            : v.truck || v.kind
+              ? 1.48
+              : 0.9;
     const y = height(x, z) + (v.lift || 0);
     const cx = x + dx * (l + 1.54),
       cz = z + dz * (l + 1.54);

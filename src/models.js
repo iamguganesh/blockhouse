@@ -311,6 +311,17 @@ export function cargoMotion(g, t, mill) {
   }
 }
 export function serviceVehicle(kind, recycling = false) {
+  if (kind === "patrol") kind = "security";
+  if (kind === "icecream") {
+    const g = new THREE.Group(),
+      crew = sub(g, 0, 0, 0),
+      lift = sub(g, 0, 0, 0);
+    g.add(iceVendor(true));
+    crew.add(iceCone(1));
+    crew.scale.setScalar(2);
+    g.userData = { crew, lift, lamps: [] };
+    return g;
+  }
   if (kind === "freight") return freightTruck();
   if (kind === "hearse") {
     const g = new THREE.Group(),
@@ -2020,7 +2031,22 @@ export function gesture(m, p, partner, time, moving) {
       ? 0.06 * stride
       : 0.18 * Math.sin(time * 1.3 + p.id);
   food.visible = Boolean(giving && partner && p.id < partner.id && !moving);
-  if (seated && p.activity?.startsWith("Eating ")) {
+  const date = !moving && p.activity === "Eating ice cream";
+  if (date && !m.userData.cone) {
+    m.userData.cone = iceCone(p.id);
+    m.add(m.userData.cone);
+  }
+  if (m.userData.cone) m.userData.cone.visible = date;
+  if (date) {
+    const bite = 0.5 + 0.5 * Math.sin(time * 2.2 + p.id * 2);
+    m.userData.cone.position.set(
+      0.21 - 0.13 * bite,
+      0.84 + 0.21 * bite,
+      0.36 - 0.13 * bite,
+    );
+    b.rotation.x = -1.1 - bite * 0.43;
+    elbows[1].rotation.x = -0.62 - bite * 0.58;
+  } else if (seated && p.activity?.startsWith("Eating ")) {
     food.visible = true;
     const bite = 0.5 + 0.5 * Math.sin(time * 2.5 + p.id);
     food.position.set(0.14, 0.92 + bite * 0.31, 0.38 - 0.15 * bite);
@@ -2386,4 +2412,105 @@ export function castShow(root, o) {
     });
   };
   group.visible = false;
+}
+
+const scoops = [0xffc04e, 0x8fdbb1, 0xff82b2, 0x935038];
+function iceCone(id) {
+  const flavor = id % 4;
+  return miniature("ice-scoop-" + flavor, (p) => {
+    p("taper", 0xeaa552, 0, 0, 0, 0.14, 0.19, 0.14, Math.PI);
+    p("oval", scoops[flavor], 0, 0.12, 0, 0.18, 0.16, 0.18);
+    p("oval", 0xfff1cf, 0, 0.2, 0, 0.135, 0.116, 0.135);
+    p("stone", 0xe54648, 0.016, 0.262, 0, 0.06, 0.06, 0.06);
+  });
+}
+const vendorPaint = new THREE.MeshBasicMaterial({
+  vertexColors: true,
+  color: 0xded9d7,
+  toneMapped: false,
+});
+export function iceVendor(van) {
+  const mint = 0x35cdbe,
+    pink = 0xed568a,
+    white = 0xfff5dc,
+    ink = 0x253448;
+  const mesh = miniature(van ? "gelato-van" : "gelato-cart", (p) => {
+    const box = (...a) => p("block", ...a);
+    const wheel = (x, z, r) => {
+      p("tube", ink, x, r, z, r * 2, 0.105, r * 2, 0, 0, Math.PI / 2);
+      p("tube", white, x, r, z, r, 0.12, r, 0, 0, Math.PI / 2);
+    };
+    if (van) {
+      box(mint, 0, 0.56, 0, 1.12, 0.63, 2.62);
+      box(white, 0, 1.18, -0.41, 1.12, 1.06, 1.8);
+      box(ink, 0, 1, 0.88, 1.02, 0.59, 0.73);
+      box(white, 0, 1.33, 0.88, 1.12, 0.1, 0.91);
+      box(pink, 0, 1.75, -0.41, 1.18, 0.12, 1.92);
+      for (const side of [-1, 1]) {
+        for (const z of [-0.87, 0.87]) wheel(side * 0.56, z, 0.245);
+        box(white, side * 0.38, 0.54, 1.32, 0.23, 0.14, 0.06);
+        box(0xb4373a, side * 0.4, 0.48, -1.32, 0.18, 0.18, 0.06);
+        box(ink, side * 0.565, 1.21, -0.4, 0.05, 0.56, 1.41);
+        box(pink, side * 0.6, 0.93, -0.4, 0.18, 0.07, 1.53);
+        for (let i = -3; i <= 3; i++) {
+          box(
+            i % 2 ? mint : white,
+            side * 0.59,
+            1.54,
+            -0.4 + i * 0.215,
+            0.16,
+            0.17,
+            0.215,
+          );
+          if (i % 2)
+            p(
+              "stone",
+              scoops[(i + 3) / 2],
+              side * 0.59,
+              1.03,
+              -0.4 + i * 0.19,
+              0.14,
+              0.14,
+              0.14,
+            );
+        }
+      }
+      p("taper", 0xffb343, 0, 2, -0.42, 0.42, 0.52, 0.42, Math.PI);
+      p("oval", pink, 0, 2.28, -0.42, 0.54, 0.47, 0.54);
+      p("oval", white, 0, 2.52, -0.42, 0.4, 0.36, 0.4);
+    } else {
+      box(mint, 0, 0.52, 0, 1.35, 0.63, 0.55);
+      box(white, 0, 0.86, 0, 1.46, 0.095, 0.63);
+      box(pink, 0, 0.54, 0.286, 1.12, 0.25, 0.035);
+      for (const side of [-1, 1]) {
+        wheel(0.67 * side, 0, 0.205);
+        box(white, 0.59 * side, 1.26, -0.15, 0.042, 0.95, 0.042);
+      }
+      for (let i = 0; i < 4; i++)
+        p("oval", scoops[i], (i - 1.5) * 0.265, 0.92, 0, 0.234, 0.24, 0.234);
+      for (let i = -4; i <= 4; i++) {
+        const color = i % 2 ? pink : white;
+        box(color, i * 0.174, 1.79, 0, 0.175, 0.089, 0.81, 0.13);
+        box(color, i * 0.174, 1.65, 0.39, 0.175, 0.194, 0.067);
+      }
+    }
+  });
+  mesh.material = vendorPaint;
+  if (van) return mesh;
+  const group = new THREE.Group();
+  group.add(mesh);
+  const bulb = add(
+    group,
+    0xffe19a,
+    0,
+    1.66,
+    0.11,
+    1.16,
+    0.055,
+    0.08,
+    box,
+    true,
+  );
+  bulb.castShadow = false;
+  return group;
 }

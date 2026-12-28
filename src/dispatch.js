@@ -1,3 +1,5 @@
+import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
+import { activePeople } from "./life.js";
 import { levy } from "./commerce.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { dispatchHearses, inter } from "./deaths.js";
@@ -10,6 +12,8 @@ import { refreshWaste, landfillLimit } from "./utilities.js";
 
 export const units = {
   security: "Police",
+  icecream: "Ice cream van",
+  patrol: "Night patrol",
   firehouse: "Fire engine",
   clinic: "Ambulance",
   waste: "Garbage truck",
@@ -134,6 +138,18 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if (t.kind === "icecream" || t.kind === "patrol")
+    return (
+      vehicleName(s, t) +
+      " · " +
+      (t.returning
+        ? "Returning"
+        : t.kind === "patrol"
+          ? "On rounds"
+          : t.wait
+            ? "Serving cones"
+            : "To the neighbourhood")
+    );
   if (t.kind === "freight")
     return (
       (t.order === "incoming"
@@ -310,6 +326,7 @@ export function schedule(s) {
     (e.service !== "security" || s.clock >= (e.opens || 0) + 3)
   )
     dispatch(s, true);
+  eveningTrips(s, () => routes(s), launch);
   if (s.clock < 6 || s.clock >= 21 || !collectionEnabled(s)) return;
   let updated = s.collectionDay !== s.day;
   if (updated) {
@@ -467,6 +484,23 @@ export function serviceStep(s, seconds, signals) {
   const freightTraffic = signals?.motorway?.length
     ? traffic.concat(signals.motorway)
     : traffic;
+  for (const t of s.trips) {
+    if (
+      (t.kind === "icecream" && !dessertNight(s)) ||
+      (t.kind === "patrol" && t.shift !== s.day)
+    ) {
+      t.done = true;
+      changed = true;
+      continue;
+    }
+    if (t.kind === "patrol" && !t.queued) {
+      t.check = (t.check || 0) - seconds;
+      if (t.check <= 0) {
+        patrolPass(s, t, activePeople(s));
+        t.check = 0.32;
+      }
+    }
+  }
   const steps = Math.ceil(seconds * 24),
     dt = seconds / steps;
   for (let i = 0; i < steps; i++)
@@ -504,7 +538,16 @@ export function serviceStep(s, seconds, signals) {
       }
       if (!p) {
         t.wait += dt;
-        if (t.wait >= (t.returning ? 0.5 : t.kind === "waste" ? 1.9 : 2.6)) {
+        if (
+          t.wait >=
+          (t.returning
+            ? 0.5
+            : t.kind === "waste"
+              ? 1.9
+              : t.kind === "icecream"
+                ? 5
+                : 2.6)
+        ) {
           arrive(s, t);
           changed = true;
         }
@@ -521,11 +564,13 @@ export function serviceStep(s, seconds, signals) {
         t.kind === "freight"
           ? (Math.abs(t.z - (signals?.h?.z ?? Infinity)) < 2.8 ? 7 : 4.8) *
               speedFactor(signals, t)
-          : t.kind === "waste" || t.kind === "hearse"
-            ? 4.2 * speedFactor(signals, t)
-            : 7 *
-              (lookup(s, t.base)?.funding ?? 1) *
-              Math.sqrt(lookup(s, t.base)?.level || 1),
+          : t.kind === "patrol" || t.kind === "icecream"
+            ? 3.5 * speedFactor(signals, t)
+            : t.kind === "waste" || t.kind === "hearse"
+              ? 4.2 * speedFactor(signals, t)
+              : 7 *
+                (lookup(s, t.base)?.funding ?? 1) *
+                Math.sqrt(lookup(s, t.base)?.level || 1),
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
@@ -536,6 +581,8 @@ export function serviceStep(s, seconds, signals) {
         (t.kind === "waste" ||
           t.kind === "hearse" ||
           t.kind === "freight" ||
+          t.kind === "icecream" ||
+          t.kind === "patrol" ||
           t.returning ||
           signals.lights.some((j) => j.ped))
       )

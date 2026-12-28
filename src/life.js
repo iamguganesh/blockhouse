@@ -1,3 +1,4 @@
+import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
 import { totals } from "./census.js";
@@ -331,7 +332,8 @@ function choices(s, p, home, u, open, crowd) {
     score: 0,
     why: "Time at home",
   };
-  if (p.age < 6) return [rest];
+  if (p.age < 6 || p.warnedNight === s.day || p.plan === "Ice cream date")
+    return [rest];
   if (s.festival?.status === "live") {
     const plan = festivalPlan(s, p, home, open, variety(s.day, p.id, "permit"));
     if (plan) return [plan, rest];
@@ -696,6 +698,11 @@ export function routines(s) {
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
   const active = new Set(residents);
+  if (s.community && (hour === 19 || hour === 20 || s.cart)) {
+    for (const { o, u } of homes(s))
+      for (const p of u.family || []) p.home = o.id;
+    arrangeDate(s, residents, pathTo);
+  }
   const showtime = s.objects.some((b) => venues[b.type] && showing(s, b));
   const trips = new Map(),
     open = s.objects.filter((o) => o.cond > 0),
@@ -717,6 +724,18 @@ export function routines(s) {
         }
         continue;
       }
+      if (p.plan === "Ice cream date") {
+        if (
+          s.cart?.pair?.includes(p.id) &&
+          s.cart.road === p.dest &&
+          s.cart.pair.every((id) =>
+            residents.some((q) => q.id === id && q.plan === p.plan),
+          )
+        )
+          continue;
+        p.until = p.chosen = 0;
+        delete p.partner;
+      }
       if (p.movingIn && p.path?.length) continue;
       if (p.movingIn) {
         delete p.movingIn;
@@ -733,6 +752,7 @@ export function routines(s) {
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
       const urgent =
+        p.plan === "Ice cream date" ||
         showtime ||
         venues[previous?.type] ||
         (p.plan === "Festival" && s.festival?.status !== "live") ||
@@ -838,8 +858,14 @@ export function resolveVisits(s) {
     stamp = s.day * 24 + hour,
     residents = activePeople(s),
     open = s.objects.filter((b) => b.cond > 0);
+  serveDate(s, residents);
   const groups = new Map();
   for (const p of residents) {
+    if (p.plan === "Ice cream date") {
+      if (!p.path?.length && p.activity !== "Eating ice cream")
+        p.activity = "Waiting for a date";
+      continue;
+    }
     if (p.ride || p.path?.length || !p.path) continue;
     const b =
       open.find((b) => b.id === p.dest) ||

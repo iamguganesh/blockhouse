@@ -214,7 +214,7 @@ import {
 import { person } from "./models.js";
 import * as THREE from "three";
 import { ITEMS, unlocks, price, label, height, box2, WOODS } from "./config.js";
-import { model, glowMats, car, treeSeason } from "./models.js";
+import { model, glowMats, car, treeSeason, iceVendor } from "./models.js";
 import {
   occupancy,
   applications,
@@ -792,7 +792,20 @@ const jet = new THREE.Line(
   new THREE.LineBasicMaterial({ color: 0xa6eaff }),
 );
 scene.add(jet);
+let cartModel;
 function renderDispatch(dt) {
+  if (state.cart && !cartModel) {
+    cartModel = iceVendor(false);
+    scene.add(cartModel);
+  }
+  if (cartModel) {
+    const cart = state.cart;
+    cartModel.visible = !!cart;
+    if (cart) {
+      cartModel.position.set(cart.x, height(cart.x, cart.z) + 0.21, cart.z);
+      cartModel.rotation.y = cart.a;
+    }
+  }
   const resolved = serviceStep(state, dt, through.net());
   const trips = state.trips || [];
   jet.visible = false;
@@ -843,7 +856,11 @@ function renderDispatch(dt) {
       const b = properties.get(t.to)?.o;
       if (b) {
         const a = Math.atan2(b.x - t.x, b.z - t.z) - t.angle;
-        crew.position.set(Math.sin(a) * 1.4, 0, Math.cos(a) * 1.4);
+        crew.position.set(
+          Math.sin(a) * 1.4,
+          t.kind === "icecream" ? 1 + 0.09 * Math.sin(t.wait * 4) : 0,
+          Math.cos(a) * 1.4,
+        );
         if (t.kind === "firehouse") {
           const end = new THREE.Vector3(b.x, height(b.x, b.z) + 1.8, b.z);
           const start = m.position.clone();
@@ -3312,6 +3329,20 @@ function garbageDesk() {
     [
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
+      ...(state.cart
+        ? [
+            [
+              "Find ice cream cart",
+              () => {
+                if (!state.cart) return fleetDesk();
+                close();
+                target.set(state.cart.x, 0, state.cart.z);
+                cam.zoom = 3.4;
+                zoom(1);
+              },
+            ],
+          ]
+        : []),
       ...bases.map((o) => [
         label(o) +
           " · " +
@@ -3359,7 +3390,13 @@ function fleetDesk() {
   );
   const count = waiting.reduce((n, o) => n + o.waste, 0);
   panel(
-    "<b>Service fleet</b><strong>" +
+    "<b>Service fleet</b>" +
+      (state.cart
+        ? "<small>Ice cream cart · " +
+          state.cart.flavour +
+          " · until 22:00</small>"
+        : "") +
+      "<strong>" +
       trips.length +
       " on duty</strong><small>" +
       count +
@@ -3371,6 +3408,20 @@ function fleetDesk() {
         : "<small>Collection 06:00–21:00 · Emergency calls all day</small>"),
     [
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
+      ...(state.cart
+        ? [
+            [
+              "Find ice cream cart",
+              () => {
+                if (!state.cart) return fleetDesk();
+                close();
+                target.set(state.cart.x, 0, state.cart.z);
+                cam.zoom = 3.4;
+                zoom(1);
+              },
+            ],
+          ]
+        : []),
       ...bases.map((o) => [
         label(o) +
           " · " +
@@ -5323,17 +5374,29 @@ function showSpeech() {
   const chat = state.chat,
     age = chat ? state.day * 24 + state.clock - chat.start : Infinity;
   speech.hidden = true;
-  if (age >= 2.35 || age < 0) return;
-  const p = byId.get(age < 1.16 ? chat.speaker : chat.listener);
-  const m = figures.get(p);
-  if (!m?.visible || p.activity !== "Talking") return;
+  const patrol = state.trips?.find(
+    (t) => t.message && state.clock >= t.spoke && state.clock - t.spoke < 0.68,
+  );
+  if (!patrol && (age >= (chat?.date ? 1.52 : 2.35) || age < 0)) return;
+  const first = age < (chat?.date ? 0.76 : 1.16);
+  const p = patrol ? null : byId.get(first ? chat.speaker : chat.listener);
+  const m = patrol ? serviceModels.get(patrol) : figures.get(p);
+  if (
+    !m?.visible ||
+    (!patrol && p.activity !== (chat.date ? "Eating ice cream" : "Talking"))
+  )
+    return;
   projected.copy(m.position);
-  projected.y += 1.5;
+  projected.y += chat?.date && !patrol ? 1.94 : 1.5;
   projected.project(cam);
   if (Math.abs(projected.x) > 0.96 || Math.abs(projected.y) > 0.8) return;
   speech.hidden = false;
-  const text =
-    p.name.split(" ")[0] + " · " + (age < 1.16 ? chat.question : chat.reply);
+  const text = patrol
+    ? "Police · " + patrol.message
+    : (chat.date ? "♥ " : "") +
+      p.name.split(" ")[0] +
+      " · " +
+      (first ? chat.question : chat.reply);
   if (speech.textContent !== text) speech.textContent = text;
   speech.style.left =
     Math.max(
@@ -5613,6 +5676,8 @@ function hour() {
   updateFestival();
   updateRoads();
   schedule(state);
+  if (h === 19 && state.cart && !receipts)
+    note("Ice cream cart · Find it in Services → Fleet");
   staffing(state, residents, true);
   assess(state);
   updateHarvest(state);

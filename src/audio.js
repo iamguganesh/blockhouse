@@ -32,6 +32,8 @@ export function trafficMix(groups, target, zoom, yaw) {
         car.kind !== "waste" &&
         car.kind !== "hearse" &&
         car.kind !== "freight" &&
+        car.kind !== "icecream" &&
+        car.kind !== "patrol" &&
         !car.returning
       )
         siren = Math.max(siren, near);
