@@ -183,3 +183,32 @@ test("lamp lenses survive reduced detail and signal caps follow the crossing pha
     assert.deepEqual(lit, [["Signal " + stage, 4]]);
   }
 });
+
+test("work clothes share geometry per role and preserve the resident rig", () => {
+  const profile = { name: "Maya Roy" };
+  const casual = person(5, 28, profile);
+  const tops = new Set([casual.userData.top.geometry]);
+  for (const role of ["factory", "farm", "store", "company"]) {
+    const worker = person(5, 28, profile, role);
+    assert.equal(worker.userData.uniform, role);
+    assert.equal(worker.children.length, casual.children.length);
+    assert.equal(
+      worker.userData.top.geometry,
+      person(5, 28, profile, role).userData.top.geometry,
+    );
+    tops.add(worker.userData.top.geometry);
+    gesture(
+      worker,
+      { id: 5, activity: "Working", plan: "Working" },
+      null,
+      1,
+      false,
+    );
+    check(worker, role);
+  }
+  assert.equal(tops.size, 5);
+  assert.notEqual(
+    casual.userData.head.geometry,
+    person(5, 28, { name: "Dev Roy" }).userData.head.geometry,
+  );
+});

@@ -5926,9 +5926,15 @@ renderer.setAnimationLoop((now) => {
     }
   for (const p of list) {
     let m = figures.get(p);
-    if (!m || m.userData.ageBand !== ageBand(p.age)) {
+    const uniform =
+      p.plan === "Working" && p.job ? properties.get(p.job)?.o.type : undefined;
+    if (
+      !m ||
+      m.userData.ageBand !== ageBand(p.age) ||
+      m.userData.uniform !== uniform
+    ) {
       if (m) actors.remove(m);
-      m = person(p.id, p.age);
+      m = person(p.id, p.age, p, uniform);
       actors.add(m);
       m.userData.p = p;
       figures.set(p, m);

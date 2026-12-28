@@ -1867,8 +1867,8 @@ export function model(o, exits = [], profile) {
   return g;
 }
 
-export function person(id, age) {
-  const g = resident(id, age);
+export function person(id, age, profile, uniform) {
+  const g = resident(id, age, profile, uniform);
   const food = sub(g, 0, 0, 0);
   add(food, TRIM, 0, 0, 0, 0.42, 0.04, 0.42, pole);
   add(food, 0xff8530, 0, 0.08, 0, 0.28, 0.16, 0.28, ball);

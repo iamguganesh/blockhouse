@@ -85,28 +85,98 @@ const ink = 0x24202a,
   cream = 0xfff2dc;
 export const ageBand = (age) =>
   age < 14 ? 0 : age < 18 ? 1 : age >= 60 ? 3 : 2;
-export function resident(id, age = 30) {
+// Art direction for the game's named cast. No identity or save data is changed.
+const longHair = new Set([
+  "Anu",
+  "Nila",
+  "Asha",
+  "Maya",
+  "Tara",
+  "Isha",
+  "Mira",
+  "Diya",
+]);
+const workShirts = {
+  factory: 0xff7624,
+  farm: 0x7ec84e,
+  store: 0xfff4ce,
+  company: 0x283966,
+};
+function uniformTop(p, role) {
+  const navy = 0x203353;
+  if (role === "factory") {
+    for (const z of [-0.136, 0.136]) {
+      for (const side of [-1, 1])
+        p("block", 0xe6ff57, side * 0.105, 0.07, z, 0.053, 0.28, 0.019);
+      p("block", cream, 0, -0.04, z, 0.38, 0.052, 0.022);
+    }
+    p("soft", navy, 0, -0.17, 0, 0.409, 0.08, 0.29);
+    p("block", 0xffbf26, 0, -0.17, 0.15, 0.09, 0.06, 0.018);
+  } else if (role === "company") {
+    p("block", cream, 0, 0.065, 0.134, 0.15, 0.287, 0.018);
+    for (const side of [-1, 1])
+      p(
+        "block",
+        0x506ba3,
+        side * 0.076,
+        0.066,
+        0.148,
+        0.054,
+        0.29,
+        0.024,
+        0,
+        0,
+        -side * 0.39,
+      );
+    p("block", 0xff4651, 0, 0.083, 0.156, 0.052, 0.228, 0.021);
+    p("block", cream, -0.125, 0.025, 0.144, 0.08, 0.033, 0.02);
+  } else {
+    const apron = role === "farm" ? 0x245799 : 0xc12147;
+    p("soft", apron, 0, -0.125, 0, 0.401, 0.236, 0.296);
+    p("block", apron, 0, 0.04, 0.138, 0.255, 0.144, 0.022);
+    for (const side of [-1, 1]) {
+      p("block", apron, side * 0.103, 0.146, 0.132, 0.049, 0.138, 0.019);
+      p("block", 0xffc638, side * 0.103, 0.092, 0.155, 0.031, 0.031, 0.012);
+    }
+    p("block", cream, 0, -0.088, 0.15, 0.185, 0.036, 0.017);
+    if (role === "store")
+      p("block", cream, -0.05, 0.04, 0.155, 0.099, 0.052, 0.016);
+  }
+}
+export function resident(id, age = 30, profile, uniform) {
   const g = new T.Group(),
     old = age >= 60,
     kid = age < 14;
   g.scale.setScalar(kid ? 0.73 : age < 18 ? 0.89 : 0.97 + (id % 6) * 0.015);
   // Independent cycles keep neighbours recognizable through save/load and ageing.
-  const outfit = (id + Math.floor(id / 9) * 2) % 7;
-  const style = (id + Math.floor(id / 12) * 5) % 12;
+  const feminine = profile?.gender
+    ? profile.gender === "female"
+    : profile?.name
+      ? longHair.has(profile.name.split(" ")[0])
+      : id % 2 === 1;
+  const outfit = uniform ? -1 : (id + Math.floor(id / 9) * 2) % 7;
+  const cut = (id + Math.floor(id / 12) * 5) % 6;
+  const style = feminine ? [1, 3, 6, 7, 9, 10][cut] : [0, 4, 5, 8, 11, 2][cut];
+  const hat = ["factory", "farm", "store"].includes(uniform) ? uniform : "";
+  g.userData.uniform = uniform;
   const build = kid ? 1 : [0.94, 1.04, 1, 1.11, 0.97][Math.floor(id / 2) % 5];
-  g.scale.x *= build;
+  g.scale.x *= build * (feminine ? 0.96 : 1.07);
   g.scale.z *= build;
   const skin = [0xb46c46, 0x834633, 0xefaf80, 0xd9895e, 0xf1c099][(id * 3) % 5];
-  const shirt = [
-    0xe45744, 0x2285af, 0xffb729, 0xa277c3, 0x198978, 0xf58095, 0x315990,
-    0x8ab344, 0xf78b38,
-  ][id % 9];
+  const shirt =
+    workShirts[uniform] ??
+    [
+      0xe45744, 0x2285af, 0xffb729, 0xa277c3, 0x198978, 0xf58095, 0x315990,
+      0x8ab344, 0xf78b38,
+    ][id % 9];
   const hair = old
     ? 0xc6bbad
     : [0x342329, 0x201d24, 0x6d3c29, 0xb46935, 0x452f28][
         Math.floor(id / 3) % 5
       ];
-  const pants = [0x263c51, 0x485175, 0x375e66, 0x744638][id % 4];
+  const pants = uniform
+    ? 0x213451
+    : [0x263c51, 0x485175, 0x375e66, 0x744638][id % 4];
   const joint = (parent, m, x, y, z) => {
     parent.add(m);
     m.position.set(x, y, z);
@@ -140,12 +210,17 @@ export function resident(id, age = 30) {
   }
   const top = joint(
     g,
-    miniature(["top", shirt, skin, outfit].join(), (p) => {
+    miniature(["top", shirt, skin, outfit, uniform, feminine].join(), (p) => {
       p("tube", skin, 0, 0.207, 0, 0.159, 0.18, 0.157);
       p("soft", shirt, 0, 0, 0, 0.389, 0.442, 0.263);
       p("soft", cream, 0, -0.165, 0, 0.392, 0.035, 0.268);
       p("tube", cream, 0, 0.207, 0, 0.237, 0.047, 0.227);
-      if (outfit === 6) {
+      if (feminine && !uniform && outfit !== 5) {
+        p("taper", shirt, 0, -0.206, 0, 0.515, 0.207, 0.384);
+        p("tube", cream, 0, -0.297, 0, 0.514, 0.031, 0.385);
+      }
+      if (uniform) uniformTop(p, uniform);
+      else if (outfit === 6) {
         // messenger bag
         p("block", ink, 0, 0.018, 0.14, 0.036, 0.42, 0.018, 0, 0, -0.64);
         p("soft", 0x8c492b, -0.12, -0.125, 0.152, 0.186, 0.14, 0.073);
@@ -231,8 +306,11 @@ export function resident(id, age = 30) {
         skin,
         hair,
         style,
+        hat,
         old,
         kid,
+        age >= 18,
+        uniform === "company",
         [2, 8, 10, 11].includes(style) ? shirt : 0,
       ].join(),
       (p) => {
@@ -270,7 +348,25 @@ export function resident(id, age = 30) {
           );
         p("oval", hair, 0, 0.093, -0.049, 0.46, 0.333, 0.426);
         p("oval", hair, 0, 0.027, -0.116, 0.413, 0.355, 0.241);
-        if (style === 8) {
+        if (feminine) {
+          for (const side of [-1, 1])
+            p("oval", hair, side * 0.195, -0.054, -0.046, 0.107, 0.37, 0.248);
+          p("oval", hair, 0, -0.111, -0.162, 0.429, 0.414, 0.202);
+          if (hat) p("oval", hair, 0, -0.077, -0.288, 0.18, 0.398, 0.18, 0.5);
+        }
+        if (hat === "factory") {
+          p("oval", 0xffc414, 0, 0.156, -0.018, 0.547, 0.4, 0.524);
+          p("tube", 0xffb000, 0, 0.123, 0.027, 0.594, 0.059, 0.632);
+          p("soft", 0xffdf46, 0, 0.286, 0, 0.113, 0.162, 0.418);
+        } else if (hat === "farm") {
+          p("tube", 0xffcd65, 0, 0.128, 0, 0.802, 0.046, 0.755);
+          p("taper", 0xffbd4d, 0, 0.242, 0, 0.55, 0.223, 0.533);
+          p("tube", 0x934332, 0, 0.19, 0, 0.535, 0.069, 0.52);
+        } else if (hat === "store") {
+          p("oval", 0xd72147, 0, 0.167, -0.027, 0.522, 0.295, 0.508);
+          p("oval", 0xe82349, 0, 0.106, 0.204, 0.469, 0.048, 0.315);
+          p("oval", cream, 0, 0.205, 0.218, 0.111, 0.098, 0.035);
+        } else if (style === 8 && !uniform) {
           p("oval", shirt, 0, 0.16, -0.028, 0.49, 0.337, 0.454);
           p("tube", shirt, 0, 0.143, -0.019, 0.496, 0.086, 0.463);
           p("oval", cream, 0, 0.342, -0.035, 0.112, 0.112, 0.112);
@@ -278,18 +374,31 @@ export function resident(id, age = 30) {
           for (const side of [-1, 1])
             p("oval", hair, side * 0.202, 0.148, -0.09, 0.225, 0.218, 0.213);
           p("oval", hair, 0, 0.129, 0.105, 0.396, 0.17, 0.174);
-        } else if (style === 10) {
-          p("tube", 0xf2c77e, 0, 0.132, -0.01, 0.641, 0.038, 0.62);
-          p("taper", 0xe5ab57, 0, 0.221, -0.01, 0.47, 0.17, 0.45);
-          p("tube", shirt, 0, 0.176, -0.01, 0.461, 0.058, 0.454);
-        } else if (style === 11) {
+        } else if (style === 10 && !uniform) {
+          p("oval", hair, 0, 0.229, -0.147, 0.267, 0.255, 0.246);
+          for (const side of [-1, 1])
+            p(
+              "oval",
+              shirt,
+              side * 0.084,
+              0.262,
+              0.01,
+              0.174,
+              0.126,
+              0.096,
+              0,
+              0,
+              side * 0.32,
+            );
+          p("oval", cream, 0, 0.253, 0.035, 0.08, 0.08, 0.077);
+        } else if (style === 11 && !uniform) {
           p("ring", ink, 0, 0.049, -0.032, 0.514, 0.509, 0.6);
           for (const side of [-1, 1]) {
             p("oval", ink, side * 0.218, 0.003, 0, 0.116, 0.191, 0.174);
             p("oval", shirt, side * 0.259, 0.003, 0, 0.074, 0.154, 0.132);
           }
           p("oval", hair, 0.038, 0.145, 0.094, 0.339, 0.17, 0.19, 0, 0, -0.33);
-        } else if (style === 2) {
+        } else if (style === 2 && !uniform) {
           p("oval", shirt, 0, 0.147, -0.016, 0.485, 0.267, 0.479);
           p("oval", shirt, 0, 0.114, 0.181, 0.414, 0.042, 0.275);
           p("oval", cream, 0, 0.21, 0.181, 0.082, 0.074, 0.046);
@@ -322,11 +431,11 @@ export function resident(id, age = 30) {
           );
           p("oval", hair, 0.135, 0.127, 0.093, 0.154, 0.193, 0.155, 0, 0, 0.65);
         }
-        if (style === 6)
+        if (!hat && style === 6)
           p("oval", hair, 0, 0.007, -0.239, 0.182, 0.353, 0.157, 0.38);
-        if (style === 1 || style === 6)
+        if (!hat && (style === 1 || style === 6))
           p("oval", hair, 0, 0.227, -0.153, 0.251, 0.236, 0.247);
-        if (style === 3 || style === 7)
+        if (!hat && (style === 3 || style === 7))
           for (const s of [-1, 1])
             p("oval", hair, s * 0.181, -0.054, -0.078, 0.112, 0.403, 0.23);
         if (!kid && (style === 4 || old))
@@ -345,8 +454,23 @@ export function resident(id, age = 30) {
             );
         if (!kid && (style === 4 || old))
           p("block", ink, 0, 0.002, 0.215, 0.04, 0.013, 0.012);
-        if (!kid && style === 5)
-          p("oval", hair, 0, -0.16, 0.068, 0.282, 0.137, 0.183);
+        if (age >= 18 && !feminine && [0, 4, 5].includes(style)) {
+          p("oval", hair, 0, -0.163, 0.091, 0.321, 0.155, 0.196);
+          for (const side of [-1, 1])
+            p(
+              "oval",
+              hair,
+              side * 0.056,
+              -0.069,
+              0.2,
+              0.128,
+              0.048,
+              0.036,
+              0,
+              side * 0.24,
+              -side * 0.21,
+            );
+        }
       },
     ),
     0,
