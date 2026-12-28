@@ -11,8 +11,8 @@ export const stages = [
     500,
     "Worthy Village",
     12000,
-    "Clinic, parks and waste collection",
-    ["clinic", "park", "bench", "landfill"],
+    "Farms, generator, clinic, parks and waste collection",
+    ["farm", "clinic", "park", "bench", "landfill"],
   ],
   [
     1500,

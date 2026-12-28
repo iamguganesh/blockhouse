@@ -44,7 +44,7 @@ export function crossing(road) {
 }
 export function roadLoads(objects, population, hour, day) {
   const sources = objects.filter(
-    (o) => o.units || ["store", "factory", "company"].includes(o.type),
+    (o) => o.units || ["store", "factory", "company", "farm"].includes(o.type),
   );
   const peak = (hour >= 7 && hour < 10) || (hour >= 16 && hour < 20);
   const busy = [];

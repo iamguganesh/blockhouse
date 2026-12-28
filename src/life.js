@@ -537,7 +537,9 @@ function choices(s, p, home, u, open, crowd) {
         t === "water"
           ? "Filling a water bottle"
           : t === "solar"
-            ? "Checking solar output"
+            ? b.generator
+              ? "Checking generator output"
+              : "Checking solar output"
             : "Dropping off recycling";
       if ((t === "water" && hour === 9) || (t === "recycling" && hour === 17))
         score += 8;

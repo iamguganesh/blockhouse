@@ -1,3 +1,4 @@
+import { indexPower, falloff, strength } from "./noise.js";
 import { countUnit, record } from "./census.js";
 import { routeUtilities } from "./grid.js";
 export const utilities = {
@@ -57,10 +58,22 @@ export function distribute(s) {
     h.school = s.objects.some(
       (b) => b.type === "school" && b.cond > 0 && distance(b, h) < 24,
     );
+
     h.environment = exposure(h, factories);
     h.supplies = {};
   }
   if (s.economy) routeUtilities(s);
+  const plantsOnline = indexPower(s);
+  for (const h of homes) {
+    const env = h.environment;
+    let power = 0;
+    for (const plant of plantsOnline)
+      power += falloff(plant, distance(plant, h)) * strength(plant);
+    if (!Math.round(power)) continue;
+    env.industrialNoise = env.noise;
+    env.powerNoise = Math.round(power);
+    env.noise = Math.min(38, env.noise + env.powerNoise);
+  }
   for (const [type, u] of Object.entries(utilities)) {
     if (s.economy && type !== "recycling") continue;
     const plants = s.objects.filter(

@@ -381,6 +381,7 @@ export function serviceMap(objects) {
             "store",
             "factory",
             "company",
+            "farm",
             "bank",
           ].includes(o.type),
       )

@@ -71,13 +71,15 @@ const baseJobs = (o) =>
     ? 0
     : o.type === "store"
       ? 2 * (o.level || 1)
-      : o.type === "factory"
-        ? o.industry
-          ? Math.min(32, Math.max(1, Math.round((o.lotW * o.lotD) / 3)))
-          : 16
-        : o.type === "company"
-          ? 24
-          : 0;
+      : o.type === "farm"
+        ? Math.max(1, Math.ceil(((o.lotW || 6) * (o.lotD || 5)) / 6))
+        : o.type === "factory"
+          ? o.industry
+            ? Math.min(32, Math.max(1, Math.round((o.lotW * o.lotD) / 3)))
+            : 16
+          : o.type === "company"
+            ? 24
+            : 0;
 export function hire(o, p, residents) {
   if (
     !p ||

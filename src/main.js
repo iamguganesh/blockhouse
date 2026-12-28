@@ -15,9 +15,8 @@ import { feedback } from "./feel/feedback.js";
 import { animateMaterial, skyMotion } from "./feel/atmosphere.js";
 import { diorama } from "./feel/diorama.js";
 import { citymap } from "./citymap.js";
-import { quayTown } from "./quay.js";
-import { quaySlot } from "./sim.js";
-import { readyAt } from "./grid.js";
+import { radius } from "./noise.js";
+import { readyAt, updateHarvest } from "./grid.js";
 import {
   startEconomy,
   emergencyLoan,
@@ -104,6 +103,7 @@ const icons = Object.fromEntries(
     url,
   ]),
 );
+icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
   activeIncident,
   assigned,
@@ -206,7 +206,7 @@ import {
 const $ = (id) => document.getElementById(id);
 function newTown() {
   const s = createCity();
-  if (quaySlot) quayTown(s);
+
   if (
     navigator.deviceMemory <= 4 ||
     navigator.hardwareConcurrency <= 4 ||
@@ -661,6 +661,7 @@ function sync() {
   updateFestival();
   staffing(state, residents);
   assess(state);
+  updateHarvest(state);
   pressure = zoneDemand(state);
   respond(state);
   const earned = cityUnlocks.filter(
@@ -1142,7 +1143,9 @@ wishRing.renderOrder = 4;
 scene.add(wishRing);
 function highlight(home, range = 12) {
   wishRing.material.color.set(
-    home.type === "factory" || home.type === "landfill" ? 0xff583d : 0xffd05b,
+    home.type === "solar" || home.type === "factory" || home.type === "landfill"
+      ? 0xff583d
+      : 0xffd05b,
   );
   if (range === 12) target.set(home.x, 0, home.z);
   const pts = Array.from({ length: 100 }, (_, i) => {
@@ -2085,8 +2088,7 @@ function utilityDesk() {
   const plants = [
     { type: "water" },
     { type: "solar" },
-    { type: "recycling" },
-    { type: "landfill" },
+
     ...unlocks.filter((o) => o.group === "Utilities"),
   ];
   panel(
@@ -2102,6 +2104,7 @@ function utilityDesk() {
         label(spec) + " " + cash(quote(state, spec)),
         () => placeService(spec.type, spec),
       ]),
+      ["Garbage collection", garbageDesk],
       ["Close", close],
     ],
   );
@@ -2114,13 +2117,18 @@ function utilityDesk() {
     b.className = "tile";
     b.innerHTML =
       '<img alt="" src="' +
-      icons[key] +
+      (spec.generator
+        ? new URL("./generator.svg", import.meta.url).href
+        : icons[key]) +
       '"><span>' +
       cash(quote(state, spec)) +
       "</span>";
-    if (spec.regional) {
+    if (spec.regional || spec.generator) {
       b.classList.add("plant");
-      b.insertAdjacentHTML("afterbegin", "<b>" + label(spec) + "</b><i>5×</i>");
+      b.insertAdjacentHTML(
+        "afterbegin",
+        "<b>" + label(spec) + "</b><i>" + (spec.generator ? 2 : 5) + "×</i>",
+      );
     }
     lockCard(b, spec);
   });
@@ -2132,14 +2140,15 @@ function impact(o) {
   const affected = state.objects.filter(
     (b) =>
       b.units &&
-      Math.hypot(b.x - o.x, b.z - o.z) < (o.type === "factory" ? 24 : 18),
+      Math.hypot(b.x - o.x, b.z - o.z) <
+        (o.type === "solar" ? radius(o) : o.type === "factory" ? 24 : 18),
   );
   return (
     affected.length +
     (affected.length === 1
       ? " residential building · "
       : " residential buildings · ") +
-    affected.reduce((n, b) => n + b.population, 0) +
+    affected.reduce((n, b) => n + (b.population || 0), 0) +
     " residents exposed"
   );
 }
@@ -2444,6 +2453,7 @@ function zoningQueue() {
     house: "Residential",
     apartment: "Apartments",
     factory: "Industrial",
+    farm: "Agriculture",
     company: "Office",
     store: "Commercial",
   };
@@ -2505,15 +2515,18 @@ function zonePanel() {
       : mode === "Marquee"
         ? marquee(cells, startCell, endCell ?? startCell)
         : selection(cells, startCell, endCell, mode);
-  const kind = build.office
-    ? "company"
-    : build.industrial
-      ? "factory"
-      : build.commercial
-        ? "store"
-        : build.roomsPerFloor
-          ? "apartment"
-          : "house";
+  const kind =
+    build.type === "farm"
+      ? "farm"
+      : build.office
+        ? "company"
+        : build.industrial
+          ? "factory"
+          : build.commercial
+            ? "store"
+            : build.roomsPerFloor
+              ? "apartment"
+              : "house";
   const plots = lots(
     chosen,
     !!build.roomsPerFloor,
@@ -3003,6 +3016,50 @@ function progressHint() {
         "</small>"
     : "";
 }
+function garbageDesk() {
+  close();
+  screen = garbageDesk;
+  const types = ["landfill", "recycling"];
+  const bases = state.objects.filter((o) => types.includes(o.type));
+  const trips = (state.trips || []).filter((t) => t.kind === "waste");
+  const waiting = state.objects.reduce((n, b) => n + (b.waste || 0), 0);
+  panel(
+    "<b>Garbage collection</b><small>" +
+      waiting +
+      " kg waiting · " +
+      trips.length +
+      " trucks on duty</small><small>Trucks leave automatically from either facility, 06:00–21:00. Connect homes by road.</small>",
+    [
+      ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
+      ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
+      ...bases.map((o) => [
+        label(o) + " · " + baseStatus(state, o),
+        () => focus(o),
+      ]),
+      ["Fleet", fleetDesk],
+      ["Close", close],
+    ],
+  );
+  const row = $("panel").lastElementChild;
+  row.className = "catalog";
+  types.forEach((type, i) => {
+    const b = row.children[i];
+    b.className = "tile plant";
+    b.title = ITEMS[type].name;
+    b.setAttribute("aria-label", b.title);
+    b.innerHTML =
+      "<b>" +
+      b.title +
+      '</b><img alt="" src="' +
+      icons[type] +
+      '"><span>' +
+      cash(quote(state, { type })) +
+      "</span>";
+    lockCard(b, type);
+  });
+  row.lastChild.setAttribute("aria-label", "Close");
+  row.lastChild.textContent = "×";
+}
 function fleetDesk() {
   close();
   screen = fleetDesk;
@@ -3031,6 +3088,7 @@ function fleetDesk() {
         label(o) + " · " + baseStatus(state, o),
         () => focus(o),
       ]),
+      ["Garbage collection", garbageDesk],
       ["Utilities", utilityDesk],
       ["Milestones", milestones],
       ["Close", close],
@@ -3090,6 +3148,7 @@ function jobPanel(o) {
   const update = () => {
     staffing(state, residents);
     censusTotals(state);
+    updateHarvest(state);
     routines(state);
     save(state);
     jobPanel(o);
@@ -3800,6 +3859,7 @@ function refresh() {
     if (
       build.type === "flat" ||
       build.commercial ||
+      build.type === "farm" ||
       build.industrial ||
       build.office
     )
@@ -3822,7 +3882,14 @@ function refresh() {
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "bank") highlight(build, 30);
     if (resourceFor(build) && build.type !== "recycling")
-      highlight(build, build.type === "landfill" ? 18 : 7);
+      highlight(
+        build,
+        build.type === "solar"
+          ? radius(build)
+          : build.type === "landfill"
+            ? 18
+            : 7,
+      );
     if (build.type === "university") highlight(build, 50);
     if (build.type === "school" || build.type === "clinic")
       highlight(build, build.type === "clinic" ? 22 : 24);
@@ -3837,20 +3904,22 @@ function refresh() {
     const guidance =
       build.type === "landfill"
         ? "Pollution 18 m · " + impact(build)
-        : resourceFor(build)
-          ? build.type === "recycling"
-            ? "Place beside a road"
-            : (build.regional ? "5× capacity" : resourceFor(build).name) +
-              " · Within 7 m of linked road"
-          : build.type === "bridge"
-            ? "Connect both ramps"
-            : build.type === "circle"
-              ? "Connect streets to the rim"
-              : home
-                ? nearby(home, build)
-                  ? "♥ Within reach"
-                  : "Outside request area"
-                : "Good spot";
+        : build.type === "solar"
+          ? "Road within 7 m · Noise " + radius(build) + " m · " + impact(build)
+          : resourceFor(build)
+            ? build.type === "recycling"
+              ? "Place beside a road"
+              : (build.regional ? "5× capacity" : resourceFor(build).name) +
+                " · Within 7 m of linked road"
+            : build.type === "bridge"
+              ? "Connect both ramps"
+              : build.type === "circle"
+                ? "Connect streets to the rim"
+                : home
+                  ? nearby(home, build)
+                    ? "♥ Within reach"
+                    : "Outside request area"
+                  : "Good spot";
     const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
@@ -3877,6 +3946,7 @@ function refresh() {
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
             o.capital = cost;
+            if (build.generator) o.generator = true;
             if (build.regional) o.regional = true;
             if (build.level) o.level = build.level;
             if (build.surface) o.surface = build.surface;
@@ -4077,6 +4147,18 @@ function refresh() {
       ]);
       if (o.investor) html += " · " + o.investor;
     }
+    if (o.type === "farm")
+      html +=
+        "<small>Harvest · " +
+        (o.harvest || 0) +
+        " kg/day · Best in autumn, lowest in winter · Supplies connected shops</small>";
+    if (o.type === "store" && state.peak >= 500)
+      html +=
+        "<small>Local produce · " +
+        Math.round((o.localShare || 0) * 100) +
+        "% of " +
+        (o.produceNeed || 0) +
+        " kg/day</small>";
     if (o.type === "factory") {
       highlight(o, 24);
       html += "<small>Noise 15 m · Pollution 24 m · " + impact(o) + "</small>";
@@ -4108,7 +4190,18 @@ function refresh() {
     }
     const resource = resourceFor(o);
     if (resource) {
-      if (o.type !== "recycling") highlight(o, o.type === "landfill" ? 18 : 7);
+      if (o.type !== "recycling")
+        highlight(
+          o,
+          o.type === "solar" ? radius(o) : o.type === "landfill" ? 18 : 7,
+        );
+      if (o.type === "solar")
+        html +=
+          "<small>" +
+          (o.attached && o.cond
+            ? "Noise " + radius(o) + " m · " + impact(o)
+            : "Offline · No noise") +
+          "</small>";
       html +=
         "<div>" +
         o.used +
@@ -4216,6 +4309,7 @@ const groups = [
       ["flat", { special: "Residential" }],
       ["store", { commercial: true, special: "Commercial" }],
       ["factory", { industrial: true, special: "Industrial" }],
+      ["farm", { special: "Agriculture" }],
       ["company", { office: true, special: "Office" }],
       ["flat", { roomsPerFloor: 5 }],
       ["flat", { rich: true }],
@@ -4296,7 +4390,10 @@ function bar() {
         options.push(["Pending zones", zoningQueue]);
       if (name === "Roads") options.push(["Tolls", tollTool]);
       if (name === "Services") {
-        options.unshift(["Utilities", utilityDesk]);
+        options.unshift(
+          ["Utilities", utilityDesk],
+          ["Garbage collection", garbageDesk],
+        );
         options.push(
           ["Transport", transportDesk],
           ["Education", educationDesk],
@@ -4333,25 +4430,26 @@ function bar() {
       if (name === "Roads") roadTiles();
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
-        buttons[0].className = "utility";
+        buttons[0].className = buttons[1].className = "serviceGroup";
         ["busstop", "school", "theatre", "signal", "landfill"].forEach(
           (type, i) => {
             if (i !== 3 && !(type === "landfill" && collectionEnabled(state)))
-              lockCard(buttons[catalog.length + 1 + i], type);
+              lockCard(buttons[catalog.length + 2 + i], type);
           },
         );
-        const tool = buttons[catalog.length + 4];
+        const tool = buttons[catalog.length + 5];
         tool.title = tool.textContent;
         tool.setAttribute("aria-label", tool.title);
         tool.className = "tile";
         tool.innerHTML =
           '<svg viewBox="0 0 64 64" width="48" height="48" aria-hidden="true"><path stroke="#99afba" stroke-width="6" d="M32 39v20m-10 0h20"/><rect x="18" y="1" width="28" height="49" rx="7" fill="#112331" stroke="#acc2ca" stroke-width="2"/><circle fill="#ff645c" cx="32" cy="11" r="6"/><circle fill="#ffbe44" cx="32" cy="25" r="6"/><circle fill="#44ec98" cx="32" cy="39" r="6"/></svg><span>₹750</span>';
+        tool.insertAdjacentHTML("afterbegin", "<b>Traffic lights</b>");
         lockCard(tool, "signal");
       }
       if (name === "Roads") lockCard(buttons[catalog.length], "toll");
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
-        const card = buttons[i + Number(name === "Services")];
+        const card = buttons[i + (name === "Services" ? 2 : 0)];
         const key = props?.roomsPerFloor ? "apartments" : type;
         card.title = card.textContent;
         card.setAttribute("aria-label", card.title);
@@ -4363,6 +4461,11 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
+        if (name === "Services")
+          card.insertAdjacentHTML(
+            "afterbegin",
+            "<b>" + label({ type, ...props }) + "</b>",
+          );
         if (type === "path")
           card.querySelector("span").textContent = "Pavement";
         if (name === "Zones" && props?.special && !props.unlock) {
@@ -4373,10 +4476,11 @@ function bar() {
               flat: "#38bb78",
               store: "#3095e9",
               factory: "#f4ac24",
+              farm: "#a3c637",
               company: "#b391ff",
             }[type];
         }
-        if (props?.rich || props?.unlock)
+        if (name !== "Services" && (props?.rich || props?.unlock))
           card.insertAdjacentHTML(
             "beforeend",
             "<i>" + (props.rich ? "★" : "↑") + "</i>",
@@ -4398,81 +4502,73 @@ $("speed").onclick = (e) => {
 };
 $("menu").onclick = () => {
   close();
-  panel(
-    quaySlot
-      ? "Willow Quay · Separate city save"
-      : "Your neighborhood saves automatically.",
+  panel("Your neighborhood saves automatically.", [
+    ["Reports", () => cityReports()],
+
+    ...undoOptions(),
+    ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
     [
-      ["Reports", () => cityReports()],
-      [quaySlot ? "Return to my town" : "Demo · Willow Quay ↗", switchCity],
-      ...undoOptions(),
-      [
-        "Save",
-        () => note(save(state) ? "Saved" : "This browser blocked saving"),
-      ],
-      [
-        "Load",
-        () => {
-          const s = load();
-          if (s) {
-            feel.dispose();
-            state = startEconomy(s);
-            settle(state);
-            close();
-            centerTown();
-            resize();
-            draw();
-            hud();
-          } else note("No saved game");
-        },
-      ],
-      [
-        "Sound · " + sound.label(),
-        () => {
-          sound.cycle();
-          $("menu").click();
-        },
-      ],
-      [
-        "Graphics · " + state.graphics,
-        () => {
-          resolutionScale = 1;
-          state.graphics = { high: "medium", medium: "low", low: "high" }[
-            state.graphics
-          ];
-          resize();
-          save(state);
-          $("menu").click();
-        },
-      ],
-      [
-        "Debug " + (debug ? "on" : "off"),
-        () => {
-          debug = !debug;
+      "Load",
+      () => {
+        const s = load();
+        if (s) {
+          feel.dispose();
+          state = startEconomy(s);
+          settle(state);
           close();
-        },
-      ],
-      [
-        "New game",
-        () =>
-          panel("Erase this neighborhood?", [
-            [
-              "Yes, erase",
-              () => {
-                feel.dispose();
-                state = newTown();
-                centerTown();
-                resize();
-                close();
-                changed();
-              },
-            ],
-            ["Keep it", close],
-          ]),
-      ],
-      ["Close", close],
+          centerTown();
+          resize();
+          draw();
+          hud();
+        } else note("No saved game");
+      },
     ],
-  );
+    [
+      "Sound · " + sound.label(),
+      () => {
+        sound.cycle();
+        $("menu").click();
+      },
+    ],
+    [
+      "Graphics · " + state.graphics,
+      () => {
+        resolutionScale = 1;
+        state.graphics = { high: "medium", medium: "low", low: "high" }[
+          state.graphics
+        ];
+        resize();
+        save(state);
+        $("menu").click();
+      },
+    ],
+    [
+      "Debug " + (debug ? "on" : "off"),
+      () => {
+        debug = !debug;
+        close();
+      },
+    ],
+    [
+      "New game",
+      () =>
+        panel("Erase this neighborhood?", [
+          [
+            "Yes, erase",
+            () => {
+              feel.dispose();
+              state = newTown();
+              centerTown();
+              resize();
+              close();
+              changed();
+            },
+          ],
+          ["Keep it", close],
+        ]),
+    ],
+    ["Close", close],
+  ]);
 };
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -4582,6 +4678,7 @@ function tap(x, y) {
     !build.original &&
     (build.type === "flat" ||
       build.commercial ||
+      build.type === "farm" ||
       build.industrial ||
       build.office)
   ) {
@@ -5138,6 +5235,7 @@ function hour() {
   schedule(state);
   staffing(state, residents, true);
   assess(state);
+  updateHarvest(state);
   pressure = zoneDemand(state);
   applications(state);
   routines(state);
@@ -5188,24 +5286,12 @@ addEventListener("pagehide", () => save(state));
 let lastShadow = -Infinity,
   last = performance.now();
 routines(state);
-const updateAtlas = citymap(
-  (x, z) => {
-    close();
-    target.set(x, 0, z);
-    cam.zoom = 0.78;
-    zoom(1);
-  },
-  () =>
-    panel(
-      quaySlot
-        ? "Your district saves separately."
-        : "Optional demo · Willow Quay · Take over a riverside city and balance its budget. Your own town stays saved.",
-      [
-        [quaySlot ? "Return to my town" : "Demo · Willow Quay", switchCity],
-        ["Cancel", close],
-      ],
-    ),
-);
+const updateAtlas = citymap((x, z) => {
+  close();
+  target.set(x, 0, z);
+  cam.zoom = 0.78;
+  zoom(1);
+});
 renderer.setAnimationLoop((now) => {
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);
@@ -5584,22 +5670,7 @@ renderer.setAnimationLoop((now) => {
   showSpeech();
 });
 resize();
-function switchCity() {
-  if (!save(state)) return note("Could not save · Check browser storage");
-  const u = new URL(location.href);
-  if (quaySlot) u.searchParams.delete("city");
-  else u.searchParams.set("city", "quay");
-  location.href = u.href;
-}
 function centerTown() {
-  if (state.quay) {
-    target.set(-8, 0, 15);
-    yaw = -0.44;
-    pitch = 0.66;
-    cam.zoom = innerWidth < 600 ? 0.54 : 0.61;
-    cam.updateProjectionMatrix();
-    return;
-  }
   const anchor =
     state.objects.find((o) => o.units) ||
     state.objects.find((o) => !o.fixed && !o.feeder);

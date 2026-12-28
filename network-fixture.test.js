@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCity, normalize } from "./src/sim.js";
-import { quayTown } from "./src/quay.js";
+import { networkFixture } from "./network-fixture.js";
 import { weekly, privateLot } from "./src/economy.js";
 import { people } from "./src/life.js";
 import { routes } from "./src/transit.js";
 import { bankDistance } from "./src/river.js";
 import { box2 } from "./src/config.js";
-test("Willow Quay survives a saved game round trip with working transit and utility networks", () => {
-  const city = normalize(JSON.parse(JSON.stringify(quayTown(createCity()))));
+test("Dense network survives a saved game round trip with working transit and utility networks", () => {
+  const city = normalize(
+    JSON.parse(JSON.stringify(networkFixture(createCity()))),
+  );
   assert.equal(people(city).length, 53);
   assert.equal(routes(city).length, 1);
   assert.ok(!routes(city)[0].error);
@@ -19,7 +21,7 @@ test("Willow Quay survives a saved game round trip with working transit and util
   assert.equal(createCity().objects.length, 1);
 });
 test("Waterfront lots are on land and clear of roads and each other", () => {
-  const city = quayTown(createCity());
+  const city = networkFixture(createCity());
   function bounds(o) {
     const { w, d } = box2(o),
       vertical = Math.abs(Math.sin(o.a)) > 0.5;

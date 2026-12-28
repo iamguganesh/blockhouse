@@ -31,10 +31,12 @@ export function zoneDemand(s) {
     vacant = 0,
     stores = 0,
     workers = 0,
-    industry = 0;
+    industry = 0,
+    farms = 0;
   for (const o of s.objects) {
     if (o.type === "store" && o.cond) stores++;
     if (o.type === "factory" && o.cond) industry++;
+    if (o.type === "farm" && o.cond && !o.abandoned) farms++;
     for (const u of o.units || []) {
       if (!leased(u)) vacant++;
       population += u.locals || 0;
@@ -63,6 +65,15 @@ export function zoneDemand(s) {
         population * 4 -
         s.objects.filter((o) => o.type === "company").length * 45,
     ),
+    farm:
+      s.peak >= 500
+        ? clamp(
+            Math.min(
+              workers * 20,
+              population * 0.08 + stores * 12 - farms * 25,
+            ),
+          )
+        : 0,
     factory: clamp(workers * 22 + stores * 10 - industry * 35),
   };
 }
@@ -71,6 +82,7 @@ export const zoneNames = {
   apartment: "Apartments",
   store: "Commercial",
   factory: "Industrial",
+  farm: "Agriculture",
   company: "Office",
 };
 export function inspectPlots(s, pressure = zoneDemand(s)) {
@@ -98,6 +110,12 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
       if (s.satisfaction < 40) return "Restore satisfaction to 40%";
       if (z.kind === "store")
         return "More customers needed · fill housing first";
+      if (z.kind === "farm")
+        return s.peak < 500
+          ? "Unlock agriculture at 500 residents"
+          : s.census?.seeking
+            ? "Low crop demand · grow housing or shops"
+            : "Attract more workers";
       if (z.kind === "factory" || z.kind === "company")
         return "More workers needed · attract residents";
       return "Housing demand is low · fill vacant homes first";
@@ -139,7 +157,7 @@ export function growZones(s, dt, pressure) {
   // Give other districts a turn after each finished lot.
   if (zone.plots.length && s.zones.length > 1 && zone.grid)
     s.zones.push(s.zones.shift());
-  if (["company", "factory"].includes(zone.kind) && !zone.investor) {
+  if (["company", "factory", "farm"].includes(zone.kind) && !zone.investor) {
     const o = {
       ...make(zone.kind, x, z, a),
       roadId,
@@ -216,6 +234,7 @@ const colors = {
   store: 0x47baff,
   company: 0xb391ff,
   factory: 0xffb637,
+  farm: 0xb6dc48,
 };
 const zoneMaterials = Object.fromEntries(
   Object.entries(colors).map(([k, c]) => {

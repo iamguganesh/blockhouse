@@ -1,3 +1,4 @@
+import { seasonIndex } from "./climate.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
 import { funding, department, privateLot } from "./economy.js";
@@ -123,7 +124,7 @@ export function routeUtilities(s) {
       o.capacity = o.cond
         ? Math.round(
             utilities[o.type].capacity *
-              (o.regional ? 5 : 1) *
+              (o.regional ? 5 : o.generator ? 2 : 1) *
               o.level *
               o.funding *
               boost,
@@ -136,6 +137,7 @@ export function routeUtilities(s) {
     if (o.type === "university") campuses.push(o);
     if (routes.includes(o.id)) stops.push(o);
   }
+  const markets = [];
   for (const o of s.objects.filter(privateLot)) {
     const grid = link(o);
     const demand = loadFor(
@@ -181,6 +183,7 @@ export function routeUtilities(s) {
       o.jobScale =
         s.peak >= 35000 ? 32 : s.peak >= 4000 ? 12 : s.peak >= 500 ? 4 : 1;
     o.jobs = slots(o);
+    if (o.type === "farm" || o.type === "store") markets.push([o, grid]);
     if (!o.jobs && o.staff) o.staff = 0;
     if (s.economy.policies.cleanAir && o.environment)
       o.environment.air = Math.round(o.environment.air / 2);
@@ -192,4 +195,38 @@ export function routeUtilities(s) {
         (o.environment?.air || 0) / 100,
     );
   }
+  produceNetworks.set(s, markets);
+  updateHarvest(s);
+}
+const produceNetworks = new WeakMap();
+// Refresh after hiring without recalculating the road graph.
+export function updateHarvest(s) {
+  const markets = produceNetworks.get(s);
+  if (!markets?.length) return;
+  for (const [, grid] of markets) if (grid) grid.harvest = grid.orders = 0;
+  for (const [o, grid] of markets) {
+    if (o.type === "farm") {
+      const workers = Math.min(o.jobs, (o.staff || 0) + (o.localStaff || 0));
+      o.harvest =
+        o.connected && o.cond && !o.abandoned
+          ? Math.round(
+              workers * [12, 15, 18, 6][seasonIndex(s.day || 1)] * o.level,
+            )
+          : 0;
+      if (grid) grid.harvest = (grid.harvest || 0) + o.harvest;
+    }
+    if (o.type === "store") {
+      o.produceNeed =
+        o.connected && o.cond && !o.abandoned
+          ? 12 * ((o.staff || 0) + (o.localStaff || 0))
+          : 0;
+      o.localShare = 0;
+      if (grid && o.produceNeed) {
+        grid.orders = (grid.orders || 0) + o.produceNeed;
+      }
+    }
+  }
+  for (const [shop, grid] of markets)
+    if (shop.produceNeed && grid)
+      shop.localShare = Math.min(1, grid.harvest / grid.orders);
 }

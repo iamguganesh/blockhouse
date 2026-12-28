@@ -956,6 +956,51 @@ export function model(o, exits = [], profile) {
       ),
     ),
   );
+  if (t === "farm") {
+    add(b, 0x926344, 0, -0.45, 0, w, 1, d);
+    const field = sub(b, 0, 0.08, 0);
+    field.scale.set(w / 6, Math.min(1, w / 4, d / 4), d / 5);
+    for (let i = 0; i < 8; i++) {
+      const x = -2.62 + i * 0.75;
+      const len = i < 4 ? 2.3 : 4.55;
+      add(
+        field,
+        i % 2 ? 0x779232 : 0x98b342,
+        x,
+        0.12,
+        2.29 - len / 2,
+        0.56,
+        0.25,
+        len,
+      );
+      add(
+        field,
+        (o.level || 1) > 1 ? 0xffce54 : 0xc2da58,
+        x,
+        0.28,
+        2.29 - len / 2,
+        0.21,
+        0.11,
+        len,
+      );
+    }
+    add(field, 0xbc5036, -1.62, 0.7, -1.28, 1.85, 1.4, 1.8);
+    add(field, TRIM, -1.62, 0.53, -0.36, 0.86, 1.06, 0.08);
+    for (const sign of [-1, 1])
+      add(
+        field,
+        0x404e56,
+        -1.62 + 0.53 * sign,
+        1.61,
+        -1.28,
+        1.26,
+        0.15,
+        2.08,
+      ).rotation.z = -sign * 0.52;
+    add(field, 0xd8ddcf, -0.35, 0.91, -1.53, 0.67, 1.82, 0.67, pole);
+    add(field, 0x586572, -0.35, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
+    return g;
+  }
   if (venues[t]) {
     b.add(stage(o));
     return g;
@@ -1271,7 +1316,20 @@ export function model(o, exits = [], profile) {
   }
   if (["water", "solar", "recycling"].includes(t)) {
     add(b, 0x849590, 0, -0.5, 0, w, 1, d);
-    if (o.regional) {
+    if (o.generator) {
+      add(b, 0x3d525e, 0, 0.22, 0, 4.8, 0.44, 3.7);
+      add(b, 0xeab646, 0, 1.35, 0, 4.45, 2.3, 3.18);
+      add(b, DARK, 0, 2.56, 0, 4.65, 0.2, 3.4);
+      for (const x of [-1.4, 0, 1.4]) {
+        add(b, DARK, x, 1.4, 1.61, 1.1, 1.63, 0.08);
+        for (let i = 0; i < 6; i++)
+          add(b, 0x657782, x, 0.8 + i * 0.24, 1.68, 1, 0.1, 0.1);
+      }
+      for (const x of [-1.25, 1.25]) {
+        add(b, 0x647988, x, 3.15, -0.65, 0.48, 1.2, 0.48, pole);
+        add(b, DARK, x, 3.78, -0.65, 0.62, 0.18, 0.62, pole);
+      }
+    } else if (o.regional) {
       // Shared pump/inverter hall and clerestory windows.
       const accent = t === "water" ? 0x008fa8 : 0xe99d32;
       add(b, 0xe6e3d9, 0, 1, -2, 7.5, 2, 1.6);
@@ -1679,9 +1737,12 @@ export function gesture(m, p, partner, time, moving) {
         ? "bottle"
         : p.activity === "Leaving flowers"
           ? "flowers"
-          : ["Working", "Checking savings", "Checking solar output"].includes(
-                p.activity,
-              )
+          : [
+                "Working",
+                "Checking savings",
+                "Checking solar output",
+                "Checking generator output",
+              ].includes(p.activity)
             ? "tablet"
             : p.activity.startsWith("Watering")
               ? "can"

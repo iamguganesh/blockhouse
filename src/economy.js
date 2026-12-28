@@ -2,7 +2,7 @@ import { leased, record, countUnit } from "./census.js";
 import { assess, unhappy } from "./wellbeing.js";
 import { price, height } from "./config.js";
 import { bankDistance, pierFee } from "./river.js";
-export const privateTypes = ["flat", "store", "factory", "company"];
+export const privateTypes = ["flat", "store", "factory", "company", "farm"];
 export const privateLot = (o) => privateTypes.includes(o.type);
 export const departments = {
   water: "Water",
@@ -116,7 +116,13 @@ export function taxes(o) {
     (o.roomsPerFloor ? 2.6 : 1) *
     (o.baseUnits ? o.units.length / o.baseUnits : 1);
   const value = (o.landValue || 1) * density * 1.35 ** ((o.level || 1) - 1);
-  const activity = { flat: 1, store: 1.2, factory: 1.35, company: 1.6 }[o.type];
+  const activity = {
+    flat: 1,
+    store: 1.2 + 0.3 * (o.localShare || 0),
+    farm: 1,
+    factory: 1.35,
+    company: 1.6,
+  }[o.type];
   return (
     used * value * (5.5 + 2.23 * activity) +
     (o.units && used

@@ -981,8 +981,7 @@ header button:hover,
   color: #edfaff;
   padding: 6px 9px;
 }
-#district section,
-#place {
+#district section {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -990,10 +989,6 @@ header button:hover,
 }
 #district button:hover {
   background: #ffffff17;
-}
-#place span {
-  color: #65ddca;
-  font-size: 18px;
 }
 #district small {
   display: none;
@@ -1343,4 +1338,30 @@ header button:hover,
   top: 32px;
   width: 24px;
 }
-#panel .utilityHeading { float: none; display: block; margin-top: 8px; }
+#panel .utilityHeading {
+  float: none;
+  display: block;
+  margin-top: 8px;
+}
+#panel .catalog .serviceGroup {
+  flex: 1 0 45%;
+  background: #176960;
+  font-size: 13px;
+  padding: 10px 4px;
+}
+#panel .catalog .tile:not(.plant) b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  font-size: 11px;
+  line-height: 13px;
+  color: inherit;
+  padding: 3px;
+}
+#panel .catalog .tile.locked b {
+  color: #f2f8ff;
+}
+#panel .catalog .tile:has(b):not(.plant) img {
+  height: 46px;
+}

@@ -1,12 +1,11 @@
-import { make, apartments, addFloor } from "./sim.js";
-import { settle, people } from "./life.js";
-import { newLine } from "./transit.js";
-import { staffing } from "./civic.js";
-import { capitalCost, privateLot } from "./economy.js";
+import { make, apartments, addFloor } from "./src/sim.js";
+import { settle, people } from "./src/life.js";
+import { newLine } from "./src/transit.js";
+import { staffing } from "./src/civic.js";
+import { capitalCost, privateLot } from "./src/economy.js";
 
-// A separate, playable save. All objects participate in the normal simulation.
-export function quayTown(s) {
-  s.quay = true;
+// Dense network fixture for regression tests only.
+export function networkFixture(s) {
   s.clock = 15;
   s.money = 36000;
   const put = (t, x, z, a = 0, options = {}) => {

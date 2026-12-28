@@ -59,6 +59,23 @@ export function report(s, pressure = zoneDemand(s)) {
     jobs += o.jobs || 0;
   }
   const rows = [];
+  let crops = 0,
+    orders = 0,
+    supplied = 0;
+  for (const o of s.objects) {
+    crops += o.harvest || 0;
+    orders += o.produceNeed || 0;
+    supplied += (o.produceNeed || 0) * (o.localShare || 0);
+  }
+  if (s.peak >= 500 || crops)
+    add(
+      "Produce · kg/day",
+      orders,
+      crops,
+      "Connect staffed farms to shops",
+      "farm",
+      Math.round(orders - supplied),
+    );
   function add(name, need, max, action, key, short = 0) {
     const ratio = max ? need / max : need ? Infinity : 0;
     const unlock = key && requirement({ type: key });
@@ -147,6 +164,7 @@ export function reportView(data, page) {
     house: "#129668",
     store: "#2687c3",
     factory: "#e9a320",
+    farm: "#91ae27",
     company: "#8962c9",
   };
   let body = "";

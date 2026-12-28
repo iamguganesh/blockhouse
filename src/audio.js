@@ -1,3 +1,4 @@
+import { powerMix } from "./noise.js";
 import { impacts } from "./feel/sound.js";
 import { speedFactor } from "./streets.js";
 // Keep a fixed number of audio voices even on a busy highway.
@@ -48,6 +49,7 @@ export function gameAudio() {
     ctx,
     master,
     noise,
+    hum,
     engine,
     tires,
     rain,
@@ -103,6 +105,7 @@ export function gameAudio() {
       ambience.connect(master);
       panner = ctx.createStereoPanner?.();
       panner?.connect(ambience);
+      hum = voice("triangle", 100, ambience, true);
       engine = voice("triangle", 90, panner || ambience, true);
       tires = voice("noise", 720, ambience, true);
       rain = voice("noise", 3100, ambience, true);
@@ -181,6 +184,9 @@ export function gameAudio() {
         zoom,
         yaw,
       );
+      const power = powerMix(state, target, zoom);
+      fade(hum.gain, power.gain, 0.35);
+      fade(hum.src.frequency, power.hz, 0.2);
       fade(engine.gain, mix.closest * 0.11);
       if (mix.rpm) fade(engine.src.frequency, mix.rpm, 0.18);
       if (panner) fade(panner.pan, mix.pan, 0.2);

@@ -1,3 +1,4 @@
+import { active, radius } from "./noise.js";
 import { box2 } from "./config.js";
 import { riverZ } from "./river.js";
 import { tiles } from "./land.js";
@@ -9,10 +10,10 @@ const colors = {
   factory: "#ffc667",
   company: "#c7a2ff",
 };
-export function citymap(jump, switchCity) {
+export function citymap(jump) {
   const block = document.createElement("aside");
   block.id = "district";
-  block.innerHTML = `<button id="place"><b></b> <span>⇄</span></button>
+  block.innerHTML = `
  <canvas width="480" height="312" aria-label="Navigate city"></canvas>
  <section><button id="layer">Districts</button><button id="expand" aria-label="Expand map">⛶</button></section>
  <small></small>`;
@@ -37,8 +38,8 @@ export function citymap(jump, switchCity) {
     scale = 1,
     x0 = 0,
     z0 = 0;
-  const modes = ["Districts", "Traffic", "Utilities", "Walking"];
-  block.querySelector("#place").onclick = switchCity;
+  const modes = ["Districts", "Traffic", "Utilities", "Walking", "Noise"];
+
   block.querySelector("#layer").onclick = (e) => {
     layer = (layer + 1) % modes.length;
     e.currentTarget.textContent = modes[layer];
@@ -62,10 +63,6 @@ export function citymap(jump, switchCity) {
     if (now - last < 400) return;
     last = now;
     const expanded = block.classList.contains("expanded");
-    block.querySelector("b").textContent = s.quay ? "Willow Quay" : "My town";
-    block.querySelector("#place").title = s.quay
-      ? "Return to your town"
-      : "Play Willow Quay in a separate save";
     const net = Math.round(weekly(s).net);
     const mood = demand.querySelector("b");
     mood.textContent = "☺ " + s.satisfaction + "%";
@@ -108,6 +105,17 @@ export function citymap(jump, switchCity) {
     ctx.lineWidth = 12;
     ctx.strokeStyle = "#2988aa";
     ctx.stroke();
+    if (layer === 4)
+      for (const o of s.objects) {
+        if (!active(o) && !(o.type === "factory" && o.cond && !o.abandoned))
+          continue;
+        const r = o.type === "factory" ? 15 : radius(o);
+        const wash = ctx.createRadialGradient(o.x, o.z, 0, o.x, o.z, r);
+        wash.addColorStop(0, "#ff5024ea");
+        wash.addColorStop(1, "#ffb53125");
+        ctx.fillStyle = wash;
+        ctx.fillRect(o.x - r, o.z - r, 2 * r, 2 * r);
+      }
     for (const o of s.objects) {
       if (
         o.type !== "road" &&
@@ -120,19 +128,25 @@ export function citymap(jump, switchCity) {
       ctx.translate(o.x, o.z);
       ctx.rotate(-o.a);
       ctx.fillStyle =
-        o.type === "road"
-          ? layer === 1
-            ? o.load > 100
-              ? "#ff6251"
-              : o.load > 60
-                ? "#ffbe5f"
-                : "#59d891"
-            : "#d1dbde"
-          : layer === 2
-            ? o.missing?.length || o.attached === false
-              ? "#ff725d"
-              : "#54dfd2"
-            : colors[o.type] || "#a2bab5";
+        o.type === "farm" && layer === 0
+          ? "#b6dc48"
+          : o.type === "road"
+            ? layer === 1
+              ? o.load > 100
+                ? "#ff6251"
+                : o.load > 60
+                  ? "#ffbe5f"
+                  : "#59d891"
+              : "#d1dbde"
+            : layer === 4 && o.units
+              ? o.environment?.noise
+                ? "#ff5640"
+                : "#61e7ba"
+              : layer === 2
+                ? o.missing?.length || o.attached === false
+                  ? "#ff725d"
+                  : "#54dfd2"
+                : colors[o.type] || "#a2bab5";
       ctx.fillRect(-w / 2, -d / 2, w, d);
       ctx.restore();
     }
@@ -178,10 +192,11 @@ export function citymap(jump, switchCity) {
       h = cam.top / cam.zoom / Math.sin(pitch);
     ctx.strokeRect(-w, -h, 2 * w, 2 * h);
     block.querySelector("small").textContent = [
-      "Green homes · Blue retail · Gold industry · Violet offices",
+      "Green homes · Blue retail · Gold industry · Lime farms · Violet offices",
       "Green flowing · Amber busy · Red overloaded",
       "Coral needs service · Aqua supplied",
       "Teal sidewalks · Gold pavement · White walkers",
+      "Power & industry · Red homes affected · Green quiet",
     ][layer];
   };
 }
