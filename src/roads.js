@@ -173,26 +173,35 @@ export function ramp(x, z, side, inbound, tip) {
   const dx = tip.x - x;
   // Ease into the street heading before reaching the pavement.
   const slope = (dx - sign * 0.54) / 5.6;
-  const high = inbound ? 4.65 : 2.25;
+  const high = inbound ? 4.75 : 2.35;
+  // Both branches meet at the same height before joining the street.
+  const shoulder = (depth, offset) =>
+    dx - slope * (5.6 - depth) + sign * offset;
   const controls =
     side === 1
       ? [
           [sign * 13, 1.94, 0],
           [sign * 9, 2.55, 0],
-          [sign * 4 + slope * 2.4, 2.75, 0],
-          [dx - slope * 2 + sign * 1.35, 3.24, 0],
-          [dx - slope * 1.6 + sign * 0.62, 3.87, 0],
-          [dx - slope * 0.95 + sign * 0.23, 4.65, 0],
+          [sign * 4 + slope * 2.4, 3.2, 0],
+          [dx - slope * 2 + sign * 1.35, 3.54, 0.69],
+          [dx - slope * 1.6 + sign * 0.62, 3.87, 0.94],
+          [dx - slope * 0.95 + sign * 0.11, 4.65, 0.44],
           [dx, 5.6, 0],
         ]
       : [
           [-sign * 13, -1.94, 0],
-          [-sign * 10, -3.1, 0.32],
-          [-sign * 6, -5.3, high * 0.65],
+          // Split at grade. Start climbing only once the entire deck
+          // has cleared the outer lane, including the truck roof envelope.
+          [-sign * 10, -3.48, 0],
+          [-sign * 9, -4.12, high * 0.11],
+          [-sign * 6, -5.6, high * 0.59],
           [-sign * 2, -5.8, high],
           [sign * 0.58, -3.3, high],
-          [dx + sign * 0.3, 0, 2.45],
-          [dx - slope * 2.2 + sign * 0.15, 2.6, 1.55],
+          [sign * 0.82, -0.35, 2.84],
+          [shoulder(1.55, 0.22), 1.55, 2.52],
+          [shoulder(2.55, 0.14), 2.55, 2.39],
+          [shoulder(3.87, 0.3), 3.87, 0.94],
+          [shoulder(4.65, 0.11), 4.65, 0.44],
           [dx, 5.6, 0],
         ];
   const result = [];
@@ -262,6 +271,46 @@ export function curved(points, bend = 1.45) {
   path.push(points.at(-1));
   return path;
 }
+// Input runs from the highway to town, even for the return trip.
+function carriageway(line, highway, inbound, drive) {
+  const first = line.findIndex((p) => Math.abs(p.z - highway.z) > 0.02);
+  if (first < 1) return null;
+  const junction = line[first - 1];
+  line = line.slice(first - 1);
+  // Keep the ramp geometry identical to visitor traffic, including diagonals.
+  const edge = {
+    x: highway.x + (inbound ? -1 : 1) * (highway.len / 2 - 1),
+    z: highway.z + 1.94,
+  };
+  if (!inbound) line.reverse();
+  const travel = parallelLane(line);
+  const tip = travel[inbound ? 0 : travel.length - 1],
+    next = travel[inbound ? 1 : travel.length - 2];
+  if (next.z <= highway.z + 5.8) {
+    if (drive) return null;
+    travel.splice(inbound ? 0 : travel.length, 0, edge);
+    return curved(travel, 0.86);
+  }
+  tip.x += ((next.x - tip.x) * (highway.z + 5.6 - tip.z)) / (next.z - tip.z);
+  tip.z = highway.z + 5.6;
+  const link = ramp(junction.x, highway.z, 1, inbound, tip);
+  const local = curved([...travel, ...(drive || [])], 0.86);
+  return inbound
+    ? [edge, ...link, ...local.slice(1)]
+    : [...local.slice(0, -1), ...link, edge];
+}
+
+// Interpolate the same sampled deck for vehicles that move waypoint by waypoint.
+export function rampPose(next, prev, goal, remaining, roads) {
+  next.onRamp = goal.lift != null && prev?.lift != null;
+  next.grade = next.onRamp
+    ? (goal.lift - prev.lift) / (dist(prev, goal) || 1)
+    : 0;
+  next.lift = next.onRamp
+    ? goal.lift - next.grade * remaining
+    : elevation(roads, next, next.angle);
+}
+
 export function driveway(objects, lot, index, graph = network(objects)) {
   const { capacity, points } = facility(lot),
     bay = points[index];
@@ -274,6 +323,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
       (bankDistance(p.x, p.z) > 0.6 &&
         (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r + 0.6) ||
           objects.some((o) => o.type === "road" && contains(o, p)))));
+  const highway = objects.find((o) => o.highway);
   let best = null;
   for (const sign of [-1, 1]) {
     const approach = local(lot, offset, sign * 2.9);
@@ -300,7 +350,9 @@ export function driveway(objects, lot, index, graph = network(objects)) {
           outbound = lane(line, -0.52);
         // Keep the last part straight so neighboring bays remain clear.
         const drive = gap > 0.85 ? [approach, bay] : [bay];
-        const arrival = curved([...inbound, ...drive]);
+        const arrival =
+          (highway && carriageway(line, highway, true, drive)) ||
+          curved([...inbound, ...drive]);
         const exit = outbound.reverse();
         const join = exit[0],
           next = exit[1];
@@ -313,12 +365,14 @@ export function driveway(objects, lot, index, graph = network(objects)) {
         ]);
         const departure = [
           ...reverse.map((p) => ({ ...p, reverse: true })),
-          ...curved(exit),
+          ...((highway && carriageway(line, highway, false, [])) ||
+            curved(exit)),
         ];
         if (
           ![arrival, departure].every((path) =>
             path.every((p, i) => {
               if (!i) return true;
+              if (p.lift != null && path[i - 1].lift != null) return true;
               const prev = path[i - 1],
                 steps = Math.ceil(dist(prev, p) / 0.4);
               for (let j = 1; j <= steps; j++) {
@@ -363,6 +417,11 @@ export function accessRoute(graph, home, outbound = false) {
       if (line.length < 2) continue;
       best = { score, line };
     }
+  }
+  const highway = best && [...graph.keys()].find((r) => r.highway);
+  if (highway) {
+    const route = carriageway(best.line, highway, !outbound, []);
+    if (route) return route;
   }
   return best && curved(lane(outbound ? best.line.reverse() : best.line, 0.52));
 }
@@ -505,31 +564,7 @@ export function serviceMap(objects) {
         : null;
     if (highway && line.length > 1) {
       if (!inbound) line.reverse();
-      const first = line.findIndex((p) => Math.abs(p.z - highway.z) > 0.02);
-      if (first < 1) return null;
-      const junction = line[first - 1];
-      line.splice(0, first - 1);
-      // Keep the ramp geometry identical to visitor traffic, including diagonals.
-      const edge = {
-        x: highway.x + (inbound ? -1 : 1) * (highway.len / 2 - 1),
-        z: highway.z + 1.94,
-      };
-      if (!inbound) line.reverse();
-      const travel = parallelLane(line);
-      const tip = travel[inbound ? 0 : travel.length - 1],
-        next = travel[inbound ? 1 : travel.length - 2];
-      if (next.z <= highway.z + 5.8) {
-        travel.splice(inbound ? 0 : travel.length, 0, edge);
-        return curved(travel, 0.86);
-      }
-      tip.x +=
-        ((next.x - tip.x) * (highway.z + 5.6 - tip.z)) / (next.z - tip.z);
-      tip.z = highway.z + 5.6;
-      const link = ramp(junction.x, highway.z, 1, inbound, tip);
-      const local = curved(travel, 0.86);
-      return inbound
-        ? [edge, ...link, ...local.slice(1)]
-        : [...local.slice(0, -1), ...link, edge];
+      return carriageway(line, highway, inbound);
     }
     if (line.length === 1) return [{ ...line[0], angle: 0 }];
     // Through cars use the inner lanes. Buses and service vehicles keep to

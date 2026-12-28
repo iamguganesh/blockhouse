@@ -7,7 +7,7 @@ import { serveBurials } from "./capacity.js";
 import { collectionEnabled } from "./progression.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
-import { serviceMap, dist, elevation } from "./roads.js";
+import { serviceMap, dist, rampPose } from "./roads.js";
 import { refreshWaste, landfillLimit } from "./utilities.js";
 
 export const units = {
@@ -596,14 +596,12 @@ export function serviceStep(s, seconds, signals) {
         z: t.z + (p.z - t.z) * factor,
       };
       next.angle = t.angle + Math.max(-dt * 5, Math.min(dt * 5, delta));
+      rampPose(next, t.path[t.index - 1], p, d * (1 - factor), s.objects);
       if (obstructed(t, next, vehicles)) {
         t.velocity = 0;
         continue;
       }
-      t.angle = next.angle;
-      t.x = next.x;
-      t.z = next.z;
-      t.lift = elevation(s.objects, t, t.angle);
+      Object.assign(t, next);
       if (factor >= 1 || d < 0.01) t.index++;
     }
   if (changed) s.trips = s.trips.filter((t) => !t.done);

@@ -179,9 +179,10 @@ export function highwayTraffic(scene) {
             color,
           ).rotation.z = pitch;
         };
-        const high = p.lift > 0.35;
+        // Keep the shared fork free of rails and supports across the lanes.
+        const high = p.lift > 0.35 && z - net.h.z < 2.8;
         deck(0, 0.115, 1.23, 0.23, 0x414e5a);
-        if (Math.abs(z - net.h.z) > 2.62 || high)
+        if ((Math.abs(z - net.h.z) > 2.62 && z - net.h.z < 3.3) || high)
           for (const side of [-1, 1]) {
             deck(0.575 * side, 0.25, 0.058, 0.032, 0xffefbd);
             if (high) deck(0.63 * side, 0.36, 0.075, 0.21, 0xb8c4c6);
@@ -189,10 +190,17 @@ export function highwayTraffic(scene) {
         if (
           high &&
           k % 6 === 0 &&
-          Math.abs(z - net.h.z) > 3.15 &&
-          Math.abs(z - net.h.z) < 4.6
+          z < net.h.z - 5 &&
+          !net.ramps.some(
+            (other) =>
+              other !== path &&
+              other.some(
+                (point) => Math.hypot(point.x - x, point.z - z) < 1.15,
+              ),
+          )
         ) {
-          block(x, p.lift / 2, z, 0.4, p.lift, 0.46, a, 0x8a989d);
+          const support = (y0 + y1) / 2 - height(x, z);
+          block(x, support / 2, z, 0.4, support, 0.46, a, 0x8a989d);
         }
       }
     }
@@ -366,7 +374,7 @@ export function highwayTraffic(scene) {
         { x, z, angle, truck } = car;
       const y =
         height(x, z) +
-        (Math.abs(z - r.z) < 2.8 ? 0.25 : 0.15) +
+        (Math.abs(z - r.z) < 2.8 || car.onRamp ? 0.25 : 0.15) +
         (car.lift || 0);
       bounds.center.set(x, y + 0.5, z);
       if (camera && !view.intersectsSphere(bounds)) continue;

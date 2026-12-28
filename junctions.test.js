@@ -150,3 +150,59 @@ test("short and diagonal highway connections keep clearing under peak visitor de
     assert.equal(returned.size, 2);
   }
 });
+
+import { driveway, accessRoute, network, rampPose } from "./src/roads.js";
+test("interchange decks leave both outer truck lanes clear and split at grade", () => {
+  for (const skew of [-0.6, 0, 0.35]) {
+    const s = fresh();
+    s.objects.push(
+      make(
+        "road",
+        Math.sin(skew) * 12,
+        -51 + Math.cos(skew) * 12,
+        Math.PI / 2 + skew,
+        24,
+      ),
+    );
+    const net = layout(s.objects);
+    assert.equal(net.ramps.length, 4);
+    for (const path of net.ramps) {
+      const overpass = path.some((p) => p.lift > 2);
+      for (const p of path) {
+        const z = p.z - net.h.z;
+        // A truck reaches 1.7 above terrain. Include space for the deck edges.
+        if (overpass && Math.abs(z) < 3.08)
+          assert.ok(
+            p.lift >= 1.93 || (z < -1.9 && p.lift === 0),
+            JSON.stringify(p),
+          );
+        if (Math.abs(z) < 3.08 && p.lift < 1.93) assert.equal(p.lift, 0);
+      }
+    }
+  }
+});
+test("parking and moving vans follow the signed slip lanes in both directions", () => {
+  const s = fresh(),
+    lot = make("parking", 5, -30, Math.PI / 2);
+  s.objects.push(make("road", 0, -36, Math.PI / 2, 30), lot);
+  const net = layout(s.objects),
+    route = driveway(s.objects, lot, 0);
+  for (const outbound of [false, true]) {
+    const ramp = net.ramps[outbound ? 1 : 0];
+    for (const routePath of [
+      outbound ? route.departure : route.arrival,
+      accessRoute(network(s.objects), lot, outbound),
+    ]) {
+      const link = routePath.filter((p) => p.lift != null);
+      assert.equal(link.length, ramp.length);
+      for (let i = 1; i < link.length; i++) {
+        const a = link[i - 1],
+          b = link[i],
+          mid = {};
+        assert.ok(dist(b, ramp[i]) < 0.001);
+        rampPose(mid, a, b, dist(a, b) / 2, []);
+        assert.ok(Math.abs(mid.lift - (a.lift + b.lift) / 2) < 0.0001);
+      }
+    }
+  }
+});

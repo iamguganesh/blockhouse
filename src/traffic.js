@@ -3,7 +3,7 @@ import { wet } from "./climate.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { facility } from "./life.js";
-import { dist, driveway, network, elevation } from "./roads.js";
+import { dist, driveway, network, rampPose } from "./roads.js";
 export { driveway };
 // Separating axes for two oriented footprints, including a small safety margin.
 export function overlaps(a, b) {
@@ -104,7 +104,7 @@ function advance(c, dt, visible, bridges, signals) {
     angle: heading,
     scale: c.scale,
   };
-  next.lift = elevation(bridges, next, heading);
+  rampPose(next, path[c.index - 1], goal, d * (1 - k), bridges);
   if (
     obstructed(c, next, visible) ||
     visible.some((o) => o !== c && !o.external && overlaps(next, o))
@@ -159,7 +159,10 @@ export function drive(state, seconds, signals) {
     if (!commute) {
       Object.assign(c, c.road.arrival[0]);
       visible.push(c);
-      c.angle = -Math.PI / 2;
+      c.angle = Math.atan2(
+        c.road.arrival[1].x - c.x,
+        c.road.arrival[1].z - c.z,
+      );
     }
     c.status = commute ? "Leaving" : "Arriving";
     c.index = 1;

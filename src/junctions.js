@@ -169,6 +169,8 @@ export function layout(objects) {
           side,
           points,
           len,
+          entryLength: distance(enter),
+          exitLength: distance(leave),
           exit: leave.at(-1).x,
           turn: end.h ? null : distance(enter) + distance(local) / 2,
         });
@@ -424,6 +426,8 @@ export function step(net, cars, seconds, others = [], state) {
         ? 7 * dt
         : move(c, dt, slow ? 1.25 : 4.2 * speedFactor(net, c), gap);
       const candidate = atDistance(r.points, c.s);
+      candidate.lift =
+        candidate.rise || elevation(net.bridges, candidate, candidate.angle);
       if (!c.merging && obstructed(c, candidate, local)) {
         c.s = before;
         c.v = 0;
@@ -431,14 +435,15 @@ export function step(net, cars, seconds, others = [], state) {
       }
       if (state) collectToll(state, c, before);
       Object.assign(c, candidate);
-      c.lift = c.rise || elevation(net.bridges, c, c.angle);
+      c.onRamp = c.s < r.entryLength || r.len - c.s < r.exitLength;
       if (c.s >= r.len) {
         c.route = null;
         c.entry = null;
         c.angle = (c.side * Math.PI) / 2;
         c.v = 7;
         c.merging = false;
-        c.lift = 0;
+        c.lift = c.slope = 0;
+        c.onRamp = false;
       }
     }
   }

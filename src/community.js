@@ -93,7 +93,7 @@ export function shuttle(s, dt, signals) {
     let remaining = dt;
     while (remaining > 0 && bus.time < 8) {
       const pose = vanPose(bus);
-      pose.lift = elevation(s.objects, pose, pose.angle);
+      pose.lift = pose.rise || elevation(s.objects, pose, pose.angle);
       if (bus.time >= 3 && bus.time < 4) {
         const inc = Math.min(4 - bus.time, remaining);
         bus.time += inc;
@@ -121,7 +121,10 @@ export function shuttle(s, dt, signals) {
     }
     if (bus.time < 8) {
       const pose = vanPose(bus);
-      signals.van = { ...pose, lift: elevation(s.objects, pose, pose.angle) };
+      signals.van = {
+        ...pose,
+        lift: pose.rise || elevation(s.objects, pose, pose.angle),
+      };
     } else signals.van = null;
   } else bus.time += dt;
   if (bus.time >= 3 && !bus.dropped) {

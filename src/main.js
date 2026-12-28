@@ -827,14 +827,20 @@ function renderDispatch(dt) {
       serviceModels.set(t, m);
     }
     m.visible = !t.queued;
-    m.position.set(t.x, height(t.x, t.z) + 0.16 + (t.lift || 0), t.z);
+    m.position.set(
+      t.x,
+      height(t.x, t.z) + (t.onRamp ? 0.25 : 0.16) + (t.lift || 0),
+      t.z,
+    );
     const dx = Math.sin(t.angle) * 0.45,
       dz = Math.cos(t.angle) * 0.45;
     m.rotation.order = "YXZ";
     const slope = (x, z) =>
       height(x, z) + elevation(state.objects, { x, z }, t.angle);
     m.rotation.x = Math.atan2(
-      slope(t.x - dx, t.z - dz) - slope(t.x + dx, t.z + dz),
+      slope(t.x - dx, t.z - dz) -
+        slope(t.x + dx, t.z + dz) -
+        (t.grade || 0) * 0.9,
       0.9,
     );
     m.rotation.y = t.angle;
@@ -1028,8 +1034,10 @@ function traffic(dt) {
     );
     const ground =
       height(c.x, c.z) +
-      elevation(state.objects, c, c.angle) +
-      (state.objects.some((r) => r.highway && contains(r, c)) ? 0.24 : 0.12);
+      (c.lift ?? elevation(state.objects, c, c.angle)) +
+      (c.onRamp || state.objects.some((r) => r.highway && contains(r, c))
+        ? 0.24
+        : 0.12);
     m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
     m.scale.setScalar(c.scale);
     m.rotation.y = c.angle;
@@ -1041,7 +1049,8 @@ function traffic(dt) {
         height(c.x - dx, c.z - dz) +
           elevation(state.objects, { x: c.x - dx, z: c.z - dz }, c.angle) -
           height(c.x + dx, c.z + dz) -
-          elevation(state.objects, { x: c.x + dx, z: c.z + dz }, c.angle),
+          elevation(state.objects, { x: c.x + dx, z: c.z + dz }, c.angle) -
+          (c.grade || 0) * 1.2,
         1.2,
       );
     for (const lamp of m.userData.tail)
@@ -5904,13 +5913,14 @@ renderer.setAnimationLoop((now) => {
   }
   van.visible = !!state.shuttle?.path;
   if (van.visible) {
-    const { x, z, angle } = vanPose(state.shuttle);
+    const { x, z, angle, rise, slope } = vanPose(state.shuttle);
     van.position.set(
       x,
-      height(x, z) + 0.16 + elevation(state.objects, { x, z }, angle),
+      height(x, z) +
+        (rise ? 0.25 + rise : 0.16 + elevation(state.objects, { x, z }, angle)),
       z,
     );
-    van.rotation.y = angle;
+    van.rotation.set(-slope, angle, 0, "YXZ");
     van.scale.setScalar(0.79);
   }
   neighbourhood.update(state, target, now, dt * speed, through.net().lights);
