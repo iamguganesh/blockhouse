@@ -2090,7 +2090,7 @@ function utilityDesk() {
     ...unlocks.filter((o) => o.group === "Utilities"),
   ];
   panel(
-    "<b>Utilities</b><strong>Served / demand</strong><small>Place plants within 7 m of a linked street.</small>" +
+    "<b>Utilities</b><strong class=utilityHeading>Served / demand</strong><small>Place plants within 7 m of a linked street.</small>" +
       serviceRows() +
       (collectionEnabled(state)
         ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"

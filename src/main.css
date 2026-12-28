@@ -1343,3 +1343,4 @@ header button:hover,
   top: 32px;
   width: 24px;
 }
+#panel .utilityHeading { float: none; display: block; margin-top: 8px; }
