@@ -1,3 +1,4 @@
+import { impacts } from "./feel/sound.js";
 import { speedFactor } from "./streets.js";
 // Keep a fixed number of audio voices even on a busy highway.
 export function trafficMix(groups, target, zoom, yaw) {
@@ -43,7 +44,16 @@ export function gameAudio() {
     const saved = levels.indexOf(localStorage.getItem("blockhouse-sound"));
     if (saved >= 0) level = saved;
   } catch {}
-  let ctx, master, noise, engine, tires, rain, siren, panner, ambience;
+  let placement,
+    ctx,
+    master,
+    noise,
+    engine,
+    tires,
+    rain,
+    siren,
+    panner,
+    ambience;
   let next = 0,
     horn = 0,
     bird = 0,
@@ -88,6 +98,7 @@ export function gameAudio() {
       const samples = noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++)
         samples[i] = 2 * Math.random() - 1;
+      placement = impacts(ctx, master, noise);
       ambience = ctx.createGain();
       ambience.connect(master);
       panner = ctx.createStereoPanner?.();
@@ -110,22 +121,15 @@ export function gameAudio() {
     src.start(t);
     src.stop(t + duration + 0.01);
   }
-  function play(action) {
+  function play(action, variationOverride) {
     if (!level || !ctx || document.hidden) return;
+    if (["thud", "road", "build", "tap"].includes(action))
+      return placement(action, variationOverride);
     switch (action) {
-      case "road":
-        hit("noise", 370, 0, 0.6, 0.7);
-        hit("triangle", 145, 42, 0.27, 0.38);
-        hit("noise", 1400, 0, 0.15, 0.4, 0.15);
-        break;
       case "trees":
         hit("noise", 2400, 0, 0.27, 0.85);
         hit("triangle", 480, 130, 0.14, 0.09, 0.1);
         hit("noise", 800, 0, 0.3, 0.23, 0.28);
-        break;
-      case "build":
-        hit("noise", 930, 0, 0.26, 0.14);
-        hit("triangle", 230, 65, 0.23, 0.22);
         break;
       case "alert":
         hit("sine", 480, 780, 0.09, 0.24);

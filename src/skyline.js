@@ -1,3 +1,4 @@
+import { roofMotion } from "./feel/atmosphere.js";
 import { miniature } from "./miniatures.js";
 
 // Bake the facade, crown, terrace and plaza once per style and height.
@@ -63,6 +64,7 @@ export function skyline(o, group, window) {
     },
   );
   group.add(tower);
+  roofMotion(group, top, office && variant !== 1);
   for (let i = 0; i < floors; i++)
     for (const side of [-1, 1]) {
       const w = size(i),

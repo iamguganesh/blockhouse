@@ -1,3 +1,4 @@
+import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
 import { home } from "./homes.js";
 import { passenger } from "./fleet.js";
@@ -88,6 +89,7 @@ function add(g, c, x, y, z, w, h, d, geo = box, glow) {
         }))
       : mat(c, glow);
   const m = new THREE.Mesh(geo, material);
+  if (glow && c === GLASS) animateMaterial(material, "windows");
   if (glow && !lights.includes(m.material)) lights.push(m.material);
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
@@ -195,6 +197,7 @@ export function tree(g, x, z, pine) {
     const key = m.material.id + ":" + !!pine;
     if (!leaves.has(key)) {
       const material = m.material.clone();
+      animateMaterial(material, "wind");
       const entry = { material, pine, color: m.material.color.clone() };
       leaves.set(key, entry);
       tint(entry);

@@ -1,3 +1,7 @@
+import { placementGhost } from "./feel/ghost.js";
+import { feedback } from "./feel/feedback.js";
+import { animateMaterial, skyMotion } from "./feel/atmosphere.js";
+import { diorama } from "./feel/diorama.js";
 import { citymap } from "./citymap.js";
 import { quayTown } from "./quay.js";
 import { quaySlot } from "./sim.js";
@@ -208,6 +212,90 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(),
   cam = new THREE.OrthographicCamera(),
   target = new THREE.Vector3();
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const feel = feedback({ scene, terrain: height, play: sound.play, reduced });
+const lens = diorama();
+const preview = placementGhost(
+  scene,
+  (spec) =>
+    batch(model({ ...spec, id: "ghost", cond: 100, level: spec.level || 1 })),
+  height,
+);
+let hover = null;
+function canPreview() {
+  return (
+    build &&
+    ITEMS[build.type] &&
+    !build.original &&
+    !build.cells &&
+    !build.signalTool &&
+    !build.tollTool &&
+    !build.lineTool &&
+    !ITEMS[build.type].line &&
+    ![
+      "tree",
+      "lamp",
+      "busstop",
+      "busstand",
+      "gate",
+      "circle",
+      "bridge",
+      "flat",
+      "store",
+      "factory",
+      "company",
+    ].includes(build.type)
+  );
+}
+function previewMotion() {
+  const atMark = build && mark.visible;
+  const candidate =
+    canPreview() &&
+    (atMark ? build : hover?.owner === build ? hover.spec : null);
+  const shape = preview.show(
+    candidate,
+    atMark ? mark.material.color : hover?.color,
+  );
+  return (
+    shape ||
+    (atMark
+      ? {
+          object: mark,
+          x: mark.position.x,
+          z: mark.position.z,
+          a: mark.rotation.y,
+        }
+      : streetGhost)
+  );
+}
+function footprint(o) {
+  return { x: o.x, z: o.z, y: height(o.x, o.z), a: o.a || 0, ...box2(o) };
+}
+function animatePlacement(o, privateBuild = false) {
+  const foot = footprint(o);
+  feel.placed(
+    [foot],
+    privateBuild ? "build" : o.type === "road" ? "road" : "build",
+  );
+  if (
+    [
+      "road",
+      "path",
+      "tree",
+      "lamp",
+      "bench",
+      "fence",
+      "parking",
+      "circle",
+      "bridge",
+      "park",
+      "busstop",
+    ].includes(o.type)
+  )
+    return;
+  const root = world.children[state.objects.indexOf(o)];
+  if (root) feel.attach(o.id, root, foot, privateBuild ? 1.65 : 1.15);
+}
 const hemi = new THREE.HemisphereLight(0xe1f4ff, 0x726349, 1.6),
   sun = new THREE.DirectionalLight(0xffedd3, 2);
 sun.position.set(-12, 24, 14);
@@ -354,6 +442,7 @@ function scatter(geo, color, spots, lift, sx, sy) {
   });
   m.computeBoundingSphere();
   foliage.push({ m, spots, source: m.instanceMatrix.array.slice() });
+  if (!reduced && lift > 1 && sy > 1) animateMaterial(m.material, "wind");
   m.userData.groundCover = sy < 1;
   m.castShadow = sy > 1;
   m.receiveShadow = true;
@@ -929,6 +1018,10 @@ function draw() {
     }
     world.add(root);
   }
+  if (feel.active)
+    feel.rebind(
+      new Map(state.objects.map((o, i) => [o.id, world.children[i]])),
+    );
   sync();
   resetLines();
 }
@@ -1520,6 +1613,8 @@ function panel(html, actions = []) {
   p.append(row);
 }
 function close() {
+  hover = null;
+  preview.show(null);
   document.body.classList.remove("zoning");
   trackingLine = viewLine = null;
   transport.show();
@@ -2154,7 +2249,9 @@ const ghostMat = new THREE.MeshBasicMaterial({
   opacity: 0.62,
   depthTest: false,
 });
+let streetGhost;
 function clearPlan() {
+  streetGhost = null;
   for (const m of planLayer.children) if (m.userData.own) m.geometry.dispose();
   planLayer.clear();
 }
@@ -2423,6 +2520,7 @@ function previewStreet(points, segments, ok) {
     m.rotation.y = r.a;
     m.renderOrder = 4;
     planLayer.add(m);
+    streetGhost = { object: m, x: r.x, z: r.z, a: r.a, width: r.len };
   }
   if (!build.free && segments.length) {
     const end = points.at(-1),
@@ -2515,7 +2613,7 @@ function placeRoad(points, finish = false) {
   if (!segments.every(fits)) return note(roadNotice(segments));
   const cost = segments.reduce((sum, r) => sum + capitalCost(r), 0);
   if (!spend(cost)) return;
-  sound.play("road");
+  feel.placed(segments.map(footprint), "road");
   if (treeNotice(segments)) sound.play("trees");
   removeTrees(segments);
   for (const r of segments)
@@ -3517,7 +3615,6 @@ function refresh() {
               return;
             }
             if (!spend(cost)) return;
-            sound.play("build");
             const o = make(build.type, build.x, build.z, build.a, build.len);
             o.capital = cost;
             if (build.level) o.level = build.level;
@@ -3535,7 +3632,9 @@ function refresh() {
             if (it.line) build.from = build.end;
             delete build.x;
             mark.visible = false;
+            hover = null;
             changed();
+            animatePlacement(o);
           },
           !ok,
         ],
@@ -4041,6 +4140,7 @@ $("menu").onclick = () => {
         () => {
           const s = load();
           if (s) {
+            feel.dispose();
             state = startEconomy(s);
             settle(state);
             close();
@@ -4083,6 +4183,7 @@ $("menu").onclick = () => {
             [
               "Yes, erase",
               () => {
+                feel.dispose();
                 state = newTown();
                 centerTown();
                 resize();
@@ -4285,6 +4386,9 @@ function landAt(x, y) {
   return pickTerrain(build?.cells ? 0.21 : 0);
 }
 const el = renderer.domElement;
+el.addEventListener("pointerleave", () => {
+  hover = null;
+});
 el.onpointerdown = (e) => {
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
@@ -4317,6 +4421,18 @@ el.onpointerdown = (e) => {
 el.onpointermove = (e) => {
   const old = pts.get(e.pointerId);
   if (!old) {
+    if (
+      e.pointerType === "mouse" &&
+      !pts.size &&
+      canPreview() &&
+      build.x === undefined
+    ) {
+      const p = landAt(e.clientX, e.clientY);
+      if (p) {
+        const spec = { ...build, x: p.x, z: p.z };
+        hover = { owner: build, spec, color: fits(spec) ? 0x6dfaff : 0xff6958 };
+      } else hover = null;
+    }
     if (
       build?.type === "road" &&
       !build.original &&
@@ -4875,7 +4991,7 @@ renderer.setAnimationLoop((now) => {
   smoke(state.clock * 2.5);
   emergencyMarker(state.clock * 2.5);
   const completed = growZones(state, dt * speed, pressure);
-  const zone = state.zones?.[0]?.paused ? null : state.zones?.[0];
+  const zone = reduced || state.zones?.[0]?.paused ? null : state.zones?.[0];
   crane.visible = frame.visible = !!zone;
   if (zone) {
     const [x, z, angle, lotW, lotD] = zone.plots[0];
@@ -4907,6 +5023,7 @@ renderer.setAnimationLoop((now) => {
   if (completed) {
     settle(state);
     draw();
+    animatePlacement(completed, true);
     hud();
     save(state);
     note(
@@ -5122,7 +5239,7 @@ renderer.setAnimationLoop((now) => {
   scene.fog.far = haze ? 302 : 379;
   hemi.intensity = 0.71 + light * (cloudy ? 0.64 : 0.88);
   hemi.color.setHex(snow ? 0xf7fbff : 0xd5e6ff).lerp(gold, warm * 0.32);
-  sun.color.setHex(0xfff1d9).lerp(gold, warm * 0.89);
+  sun.color.setHex(0xffefda).lerp(gold, warm * 0.95);
   sun.intensity = 0.22 + light * (cloudy ? 0.64 : 1.95);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 0.9;
   cam.position.set(
@@ -5133,7 +5250,7 @@ renderer.setAnimationLoop((now) => {
   cam.lookAt(target);
   sun.position.set(
     target.x - 23 * Math.cos(angle),
-    6 + 21 * Math.max(0, Math.sin(angle)),
+    5 + 20 * Math.max(0, Math.sin(angle)),
     target.z + 11,
   );
   sun.target.position.copy(target);
@@ -5151,7 +5268,23 @@ renderer.setAnimationLoop((now) => {
   );
   trimFoliage();
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
-  renderer.render(scene, cam);
+  skyMotion(reduced ? 0 : now * 0.001, light);
+  const ghost = previewMotion();
+  feel.render(
+    dt,
+    cam,
+    (renderer.domElement.height * cam.zoom) / (cam.top - cam.bottom),
+    ghost,
+    () => {
+      lens.render(
+        renderer,
+        scene,
+        cam,
+        250,
+        state.graphics === "high" && !reduced,
+      );
+    },
+  );
   showSpeech();
 });
 resize();
