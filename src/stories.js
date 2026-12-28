@@ -1,3 +1,4 @@
+import { record } from "./census.js";
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function remember(p, day, text) {
   const log = (p.story ??= []);
@@ -52,6 +53,23 @@ export function enroll(s) {
           p.campus = site.id;
         } else delete p.campus;
       }
+  s.schoolShort = 0;
+  for (const home of s.objects)
+    if (home.units) {
+      let waiting = Math.round(
+        home.units.reduce((n, u) => n + (u.locals || 0), 0) * 0.16,
+      );
+      if (!waiting) continue;
+      for (const school of campuses)
+        if (school.type === "school" && distance(home, school) < 24) {
+          const n = Math.min(waiting, seats(school) - school.students);
+          school.students += n;
+          waiting -= n;
+          if (!waiting) break;
+        }
+      s.schoolShort += waiting;
+      if (waiting) home.school = false;
+    }
 }
 export function attend(s, p, b) {
   if (p.campus !== b.id || p.classDay === s.day || !seats(b)) return;
@@ -159,6 +177,7 @@ export function lifeDay(s, random = Math.random) {
     };
     remember(child, s.day, "Born to " + p.name + " and " + spouse.name);
     u.family.push(child);
+    if (s.economy) record(s, "births");
     for (const a of [p, spouse]) {
       remember(a, s.day, "Welcomed " + name);
       a.lastBirth = s.day;

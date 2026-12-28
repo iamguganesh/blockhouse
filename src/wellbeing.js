@@ -1,8 +1,10 @@
+import { countUnit, leased, totals } from "./census.js";
 // Sample once per household block, never per render frame. A resident in a
 // crowded building has the same vote as one in a detached house.
 const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
 export const unhappy = 40;
 export function assess(s) {
+  totals(s);
   const services = s.objects.filter(
     (o) => o.cond && ["security", "firehouse", "park"].includes(o.type),
   );
@@ -17,7 +19,7 @@ export function assess(s) {
   for (const o of s.objects) {
     if (!o.abandoned && o.connected && o.cond) {
       jobs += o.jobs || 0;
-      employed += o.staff || 0;
+      employed += (o.staff || 0) + (o.localStaff || 0);
     }
     if (!o.units) continue;
     const near = (kind, r) =>
@@ -56,8 +58,8 @@ export function assess(s) {
     let pop = 0,
       mood = 0;
     for (const u of o.units)
-      if (u.occupied) {
-        pop += u.family?.length || 1;
+      if (leased(u)) {
+        pop += countUnit(u);
         for (const p of u.family || []) mood += p.mood || 0;
       }
     o.satisfaction = clamp(local + (pop ? (mood / pop) * 0.3 : 0));

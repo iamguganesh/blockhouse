@@ -13,19 +13,19 @@ test("starter zoning stays open while density and services require population", 
   for (const type of ["flat", "road", "water", "solar"])
     assert.equal(requirement({ type }), 0);
   assert.equal(requirement({ type: "store", commercial: true }), 0);
-  assert.equal(requirement({ type: "store" }), 5);
-  assert.equal(requirement({ type: "flat", roomsPerFloor: 5 }), 35);
+  assert.equal(requirement({ type: "store" }), 0);
+  assert.equal(requirement({ type: "flat", roomsPerFloor: 5 }), 4000);
   assert.equal(
     requirement({ type: "flat", roomsPerFloor: 5, rich: true }),
-    100,
+    12000,
   );
   assert.equal(
     requirement({ type: "flat", roomsPerFloor: 5, unlock: 5000 }),
     5000,
   );
   assert.ok(requirement({ type: "rail" }) > requirement({ type: "metro" }));
-  assert.match(nextStage(stages, 2).special, /Landfill.*parking/);
-  assert.equal(nextStage(stages, 250), null);
+  assert.match(nextStage(stages, 2).special, /Worthy Village.*waste/);
+  assert.equal(nextStage(stages, 100000), null);
 });
 test("no waste before first truck unlock, collection persists after population drops", () => {
   const s = fresh(),
@@ -34,14 +34,14 @@ test("no waste before first truck unlock, collection persists after population d
   s.objects.push(home);
   settle(s);
   s.clock = 7;
-  s.peak = 4;
+  s.peak = 499;
   schedule(s);
   assert.ok(!home.waste);
-  s.peak = 5;
+  s.peak = 500;
   schedule(s);
   assert.ok(home.waste > 0);
   const copy = normalize(JSON.parse(JSON.stringify(s)));
-  assert.equal(copy.peak, 5);
+  assert.equal(copy.peak, 500);
 });
 test("fleet reports route failures, identifies the depot vehicle and tracks return cargo", () => {
   for (const type of ["landfill", "recycling"]) {

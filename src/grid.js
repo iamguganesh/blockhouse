@@ -41,36 +41,48 @@ function loadFor(s, n, dense) {
 function served(grid, load) {
   return !!grid && keys.every((k) => remaining(grid, k) >= load[k]);
 }
-export function ready(s, id, kind) {
-  return served(
-    grids.get(s)?.get(id),
-    loadFor(
-      s,
-      kind === "house" || kind === "apartment" ? 1 : 2,
-      kind === "apartment",
-    ),
+// Both construction and the city reports ask the same connected network.
+export function serviceIssue(s, kind, id, position) {
+  const grid = id != null ? grids.get(s)?.get(id) : links.get(s)?.(position);
+  if (!grid) return "Connect the street to the highway";
+  const load = loadFor(
+    s,
+    ["house", "apartment"].includes(kind) ? 1 : 2,
+    kind === "apartment",
   );
+  for (const key of keys) {
+    if (!grid[key].length)
+      return key === "water"
+        ? "Connect a water tower to this road network"
+        : "Connect a solar array to this road network";
+    if (remaining(grid, key) < load[key])
+      return key === "water"
+        ? "Increase water capacity on this network"
+        : "Increase power capacity on this network";
+  }
+  return "";
+}
+export function ready(s, id, kind) {
+  return !serviceIssue(s, kind, id);
 }
 export function readyAt(s, o, kind) {
-  return served(
-    links.get(s)?.(o),
-    loadFor(
-      s,
-      ["house", "apartment"].includes(kind) ? 1 : 2,
-      kind === "apartment",
-    ),
-  );
+  return !serviceIssue(s, kind, null, o);
 }
 export function routeUtilities(s) {
   const roads = circuits(s),
     byId = new Map();
   grids.set(s, byId);
   for (const [r, g] of roads) if (r.id) byId.set(r.id, g);
+  const streetById = new Map([...roads.keys()].map((r) => [r.id, r]));
   function link(o) {
+    const street = streetById.get(o.roadId);
+    if (street)
+      return dist(project(street, o), o) <= 7 + (o.lotD || 0) / 2
+        ? roads.get(street)
+        : undefined;
     let best = 7 + (o.lotD || 0) / 2,
       grid;
     for (const [r, g] of roads) {
-      if (byId.has(o.roadId) && o.roadId !== r.id) continue;
       const d = dist(project(r, o), o);
       if (d <= best) {
         best = d;
@@ -80,6 +92,22 @@ export function routeUtilities(s) {
     return grid;
   }
   links.set(s, link);
+  // Regional connections feed the same local plants. Additional buildings
+  // and extensions still compete for finite network capacity.
+  const boost =
+    s.peak >= 75000
+      ? 128
+      : s.peak >= 50000
+        ? 96
+        : s.peak >= 12000
+          ? 48
+          : s.peak >= 4000
+            ? 24
+            : s.peak >= 500
+              ? 12
+              : s.peak >= 25
+                ? 6
+                : 1;
   const parks = [],
     campuses = [],
     stops = [];
@@ -93,7 +121,7 @@ export function routeUtilities(s) {
       o.used = 0;
       o.attached = !!grid;
       o.capacity = o.cond
-        ? Math.round(utilities[o.type].capacity * o.level * o.funding)
+        ? Math.round(utilities[o.type].capacity * o.level * o.funding * boost)
         : 0;
       if (o.capacity && grid) grid[o.type].push(o);
     }
@@ -106,9 +134,12 @@ export function routeUtilities(s) {
     const grid = link(o);
     const demand = loadFor(
       s,
-      o.units ? Math.max(1, o.population) : Math.max(2, o.staff || 0),
+      o.units
+        ? Math.max(1, o.population)
+        : Math.max(2, (o.staff || 0) + (o.localStaff || 0)),
       o.roomsPerFloor,
     );
+    o.serviceDemand = demand;
     o.connected = served(grid, demand);
     o.missing = [];
     if (!grid) o.missing.push("Road to highway");
@@ -133,9 +164,16 @@ export function routeUtilities(s) {
     }
     if (o.roomsPerFloor) {
       if (!stops.some((b) => dist(b, o) <= 30)) o.missing.push("Transit line");
-      if (!campuses.some((b) => dist(b, o) <= 50)) o.missing.push("University");
+      if (
+        (s.peak >= 12000 || !s.peak) &&
+        !campuses.some((b) => dist(b, o) <= 50)
+      )
+        o.missing.push("University");
     }
     if (!o.connected) for (const u of o.units || []) delete u.expected;
+    if (!o.units)
+      o.jobScale =
+        s.peak >= 35000 ? 32 : s.peak >= 4000 ? 12 : s.peak >= 500 ? 4 : 1;
     o.jobs = slots(o);
     if (!o.jobs && o.staff) o.staff = 0;
     if (s.economy.policies.cleanAir && o.environment)

@@ -10,20 +10,20 @@ import {
   dist,
 } from "./src/roads.js";
 import { route } from "./src/life.js";
-test("9 starting plots and 45 purchasable plots on an expanded motorway", () => {
+test("9 starting plots and 68 purchasable plots on an expanded motorway", () => {
   const s = fresh();
-  assert.equal(tiles.length, 54);
+  assert.equal(tiles.length, 77);
   assert.equal(s.tiles.length, 9);
   assert.equal(borders(s).length, 864);
   for (const t of tiles) assert.equal(owns(s, t.x, t.z), !t.need);
-  assert.equal(s.objects[0].len, 360);
-  assert.equal(tileAt(162, 0), null);
+  assert.equal(s.objects[0].len, 432);
+  assert.equal(tileAt(198, 0), null);
 });
 test("multi-plot purchases are atomic and gated by population and cash", () => {
   const s = fresh();
   const initial = s.money;
   assert.equal(buy(s, [2]), false);
-  s.peak = 25;
+  s.peak = 100;
   assert.equal(buy(s, [2, 1]), false);
   assert.equal(s.money, initial);
   assert.equal(buy(s, [2, 2, 6]), true);
@@ -45,7 +45,7 @@ test("existing expanded saves keep land and the same highway identity", () => {
   h.len = 180;
   normalize(s);
   normalize(s);
-  assert.equal(h.len, 360);
+  assert.equal(h.len, 432);
   assert.equal(owns(s, 62, 0), true);
   assert.equal(owns(s, 0, -63), true);
   assert.equal(owns(s, 120, 0), false);

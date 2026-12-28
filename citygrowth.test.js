@@ -23,14 +23,14 @@ import {
 test("population jumps pay every new tier once even across a reload and a decline", () => {
   const s = createCity(),
     before = s.money;
-  assert.equal(stages.length, 6);
-  assert.equal(advance(s, 53).bonus, 16000);
-  assert.equal(s.money, before + 16000);
+  assert.equal(stages.length, 11);
+  assert.equal(advance(s, 4500).bonus, 74000);
+  assert.equal(s.money, before + 74000);
   const copy = normalize(JSON.parse(JSON.stringify(s)));
   advance(copy, 0);
-  assert.equal(advance(copy, 53).bonus, 0);
+  assert.equal(advance(copy, 4500).bonus, 0);
   assert.equal(tierAt(copy.peak).name, "Boom Town");
-  assert.equal(advance(copy, 100).bonus, 15000);
+  assert.equal(advance(copy, 7500).bonus, 55000);
   for (const type of [
     "clinic",
     "firehouse",

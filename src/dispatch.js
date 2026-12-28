@@ -148,7 +148,8 @@ function available(b) {
     b.type === "landfill" ? landfillLimit(b) - (b.stored || 0) : Infinity;
   return Math.min(
     room,
-    (b.type === "landfill" ? 100 : 80) * b.level - (b.processed || 0),
+    (b.type === "landfill" ? 100 : 80) * b.level * (b.collectionScale || 1) -
+      (b.processed || 0),
   );
 }
 export function baseStatus(s, base) {
@@ -166,7 +167,11 @@ export function baseStatus(s, base) {
 }
 function stop(s, base, from, t) {
   const load = t ? weight(t) : 0;
-  if (load >= available(base) || load >= 100) return false;
+  if (
+    load >= available(base) ||
+    load >= Math.round(100 * Math.sqrt(base.collectionScale || 1))
+  )
+    return false;
   const candidates = s.objects
     .filter(
       (o) =>
@@ -247,7 +252,13 @@ function arrive(s, t) {
   if (t.kind === "waste") {
     const amount = Math.max(
       0,
-      Math.min(target.waste || 0, Math.min(100, available(base)) - weight(t)),
+      Math.min(
+        target.waste || 0,
+        Math.min(
+          Math.round(100 * Math.sqrt(base.collectionScale || 1)),
+          available(base),
+        ) - weight(t),
+      ),
     );
     target.waste -= amount;
     target.picked = (target.picked || 0) + amount;

@@ -16,14 +16,14 @@ import { route } from "./src/life.js";
 
 test("seasons rotate and six-hour forecasts survive reload", () => {
   assert.deepEqual(
-    [1, 8, 15, 22, 29].map((d) => sky(d, 12).season),
+    [1, 31, 61, 91, 121].map((d) => sky(d, 12).season),
     ["Spring", "Summer", "Autumn", "Winter", "Spring"],
   );
-  assert.ok(sky(8, 6).light > sky(22, 6).light);
-  assert.equal(sky(8, 23).phase, "Night");
-  assert.equal(forecast(22, 6), "Snow");
-  assert.ok(wet(forecast(22, 8)));
-  for (let d = 1; d <= 28; d++)
+  assert.ok(sky(31, 6).light > sky(91, 6).light);
+  assert.equal(sky(31, 23).phase, "Night");
+  assert.equal(forecast(91, 6), "Snow");
+  assert.ok(wet(forecast(91, 8)));
+  for (let d = 1; d <= 120; d++)
     for (let h = 0; h < 24; h += 6)
       assert.equal(forecast(d, h), forecast(d, h + 5.999));
 });
@@ -44,7 +44,7 @@ test("regional ferries require a live street, pay once per call and settle once"
   );
   assert.ok(roadToPier(linked(s)));
   assert.equal(openPier(s, true), false);
-  s.peak = 15;
+  s.peak = 1500;
   assert.equal(openPier(s, false), false);
   assert.ok(openPier(s, true));
   s.clock = 6;

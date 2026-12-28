@@ -1,3 +1,13 @@
+import { report, reportView } from "./reports.js";
+import { precipitation } from "./precipitation.js";
+import { neighbourhoodWalkers } from "./neighbours.js";
+import {
+  beds,
+  leased,
+  record,
+  totals as censusTotals,
+  changes,
+} from "./census.js";
 import { assess } from "./wellbeing.js";
 import { curbSnap } from "./footways.js";
 import { placementGhost } from "./feel/ghost.js";
@@ -22,7 +32,14 @@ import {
   departments,
   policies,
 } from "./economy.js";
-import { sky, forecast, seasonIndex, wet, symbols } from "./climate.js";
+import {
+  sky,
+  forecast,
+  seasonIndex,
+  seasonDays,
+  daySeconds,
+  symbols,
+} from "./climate.js";
 import {
   quay,
   riverZ,
@@ -147,6 +164,7 @@ import {
   refundFor,
   showCells,
   growZones,
+  inspectPlots,
   zoneMarks,
   drawZones,
 } from "./zone.js";
@@ -538,8 +556,8 @@ scene.add(shade);
 const tufts = (n, keep) => {
   const a = [];
   while (a.length < n) {
-    const x = rnd() * 324 - 162,
-      z = rnd() * 216 - 54;
+    const x = rnd() * 396 - 198,
+      z = rnd() * 252 - 54;
     if (keep(x, z)) a.push([x, z, 0.6 + rnd() * 0.8]);
   }
   return a;
@@ -613,11 +631,11 @@ function updateRoads() {
   const net = through.net();
   net.busy = roadLoads(
     state.objects,
-    residents.length,
+    state.census.population,
     Math.floor(state.clock),
     state.day,
   );
-  net.interval = Math.max(1.6, 4 - residents.length / 100);
+  net.interval = Math.max(1.6, 4 - state.census.population / 100);
 }
 let pressure,
   pierLinked = false;
@@ -635,10 +653,11 @@ function sync() {
         !o.bridge,
     );
   residents = people(state);
+  censusTotals(state);
   updateRoads();
   active = activePeople(state);
   const peak = state.peak || 0;
-  const reward = advance(state, residents.length);
+  const reward = advance(state, state.census.population);
   updateFestival();
   staffing(state, residents);
   assess(state);
@@ -768,7 +787,7 @@ function renderDispatch(dt) {
     m.rotation.y = t.angle;
     const { lamps, lift, crew } = m.userData;
     lamps.forEach(
-      (lamp, i) => (lamp.visible = Math.floor(state.clock * 8 + i) % 2 === 0),
+      (lamp, i) => (lamp.visible = Math.floor(motionTime * 3.2 + i) % 2 === 0),
     );
     const working = t.wait > 0 && !t.returning;
     lift.visible = working && t.kind === "waste";
@@ -1017,6 +1036,7 @@ function smoke(time) {
   if (n) puffs.instanceMatrix.needsUpdate = true;
 }
 function draw() {
+  neighbourhood.clear();
   factories = state.objects.filter((o) => o.type === "factory");
   lastView = null;
   cleared = clearance(state.objects);
@@ -1040,6 +1060,7 @@ function draw() {
       castShow(root, o);
       root.userData.venue = o;
     }
+    root.userData.property = !!o.units;
     world.add(root);
   }
   if (feel.active)
@@ -1049,21 +1070,50 @@ function draw() {
   sync();
   resetLines();
 }
+let resolutionScale = 1,
+  frameSamples = 0,
+  frameSeconds = 0;
+function adaptResolution(seconds) {
+  if (seconds <= 0 || seconds > 0.4) return;
+  frameSeconds += seconds;
+  frameSamples++;
+  if (frameSamples < 90) return;
+  const avg = frameSeconds / frameSamples;
+  frameSamples = frameSeconds = 0;
+  const targetFps =
+    state.graphics === "low" ? 30 : state.graphics === "medium" ? 40 : 55;
+  const next =
+    avg > 1.38 / targetFps
+      ? Math.max(0.7, resolutionScale - 0.12)
+      : avg < 1.08 / targetFps
+        ? Math.min(1, resolutionScale + 0.04)
+        : resolutionScale;
+  if (next !== resolutionScale) {
+    resolutionScale = next;
+    resize();
+  }
+}
 function resize() {
   sun.castShadow = state.graphics !== "low";
   renderer.shadowMap.enabled = sun.castShadow;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   lg.setIndex(state.graphics === "low" ? lowIndex : fullIndex);
-  rainGeo.setDrawRange(0, state.graphics === "low" ? 260 : 600);
 
   renderer.setPixelRatio(
-    Math.min(
-      devicePixelRatio,
-      state.graphics === "high"
-        ? 2
-        : state.graphics === "medium"
-          ? 1.4
-          : Math.min(1, Math.sqrt(300000 / (innerWidth * innerHeight))),
-    ),
+    resolutionScale *
+      Math.min(
+        devicePixelRatio,
+        Math.sqrt(
+          (state.graphics === "high" ? 2200000 : 1000000) /
+            (innerWidth * innerHeight),
+        ),
+        state.graphics === "high"
+          ? 2
+          : state.graphics === "medium"
+            ? 1.4
+            : Math.min(1, Math.sqrt(300000 / (innerWidth * innerHeight))),
+      ),
   );
   renderer.setSize(innerWidth, innerHeight);
   const h = innerWidth < 600 ? 18 : 16,
@@ -1542,17 +1592,18 @@ function hud() {
       : offers(state).length
         ? "Town •"
         : "Town";
+  const trend = changes(state);
   const current = tierAt(state.peak),
     next =
       stages.find((t) => t.unlock > state.peak) ??
       cityUnlocks.find((t) => t.unlock > state.peak),
     pop = $("population");
   const percent = next
-    ? Math.min(100, (100 * residents.length) / next.unlock)
+    ? Math.min(100, (100 * state.census.population) / next.unlock)
     : 100;
   pop.innerHTML =
     "Pop. " +
-    residents.length.toLocaleString() +
+    state.census.population.toLocaleString() +
     (next ? " / " + next.unlock.toLocaleString() : "") +
     '<progress aria-label="Next milestone" max="100" value="' +
     percent +
@@ -1560,6 +1611,9 @@ function hud() {
   pop.title =
     current.name +
     (next ? " → " + (next.name || next.special) + " · " + next.unlock : "");
+  $("trend").textContent =
+    (trend.net > 0 ? "+" : "") + trend.net.toLocaleString() + "/wk";
+  $("trend").style.color = trend.net < 0 ? "#ffaf95" : "#85edc7";
   $("money").classList.toggle("insolvent", state.money < 0);
   $("money").title =
     state.money < 0 ? "Bankruptcy risk · Open finances" : "Finances";
@@ -1721,6 +1775,42 @@ function focus(o) {
   target.set(o.x, 0, o.z);
   refresh();
 }
+function cityReports(page = 0) {
+  close();
+  panel('<section id="reports"></section>', [
+    ["Population", populationReport],
+    ["Finances", finances],
+    ["Pending zones", zoningQueue, !state.zones?.some((z) => z.grid)],
+    ["Close", close],
+  ]);
+  const box = $("reports"),
+    cursor = new Map();
+  let data;
+  const render = () => {
+    data = report(state, pressure);
+    box.innerHTML = reportView(data, page);
+  };
+  box.onclick = (e) => {
+    const { page: section, find } = e.target.dataset;
+    if (section != null) {
+      page = Number(section);
+      render();
+      $("panel").scrollTop = 0;
+      return;
+    }
+    if (find == null) return;
+    const group = data.groups[find];
+    const key = group.kind + group.reason;
+    const i = (cursor.get(key) || 0) % group.plots.length;
+    cursor.set(key, i + 1);
+    const [x, z, a = 0, lotW = 5, lotD = 5] = group.plots[i];
+    target.set(x, 0, z);
+    showMark({ type: "flat", x, z, a, lotW, lotD }, 0xffad36);
+    e.target.textContent = i + 1 + " / " + group.plots.length;
+  };
+  render();
+  screen = render;
+}
 function overview(tab = "Homes") {
   close();
   const assets = state.objects.filter(
@@ -1748,6 +1838,7 @@ function overview(tab = "Homes") {
         ]);
   const f = weekly(state);
   panel("<b>Town</b><strong>" + cash(Math.round(f.net)) + " / week</strong>", [
+    ["Reports", () => cityReports()],
     ...["Homes", "Places", "People"].map((t) => [
       t,
       () => overview(t),
@@ -1840,7 +1931,7 @@ function rentForm(o, u, apply, roomOnly = false) {
       [
         "Set rent",
         () => {
-          if (roomOnly && u.occupied && Number($("rent").value) > u.rent)
+          if (roomOnly && leased(u) && Number($("rent").value) > u.rent)
             return announcement(o, u);
           apply(Number($("rent").value));
         },
@@ -1849,7 +1940,7 @@ function rentForm(o, u, apply, roomOnly = false) {
     ],
   );
   const control = $("rent");
-  if (roomOnly && u.occupied) {
+  if (roomOnly && leased(u)) {
     control.max = u.rent;
     control.insertAdjacentHTML(
       "afterend",
@@ -1886,7 +1977,10 @@ function roomTitle(o, i) {
   const n = o.roomsPerFloor || 1;
   return n === 1
     ? "Floor " + (i + 1)
-    : "Floor " + (Math.floor(i / n) + 1) + " · Room " + ((i % n) + 1);
+    : "Floor " +
+        (Math.floor(i / n) + 1) +
+        (o.level > 1 || o.floors >= 10 ? " · Wing " : " · Room ") +
+        ((i % n) + 1);
 }
 function rentReaction(o, u) {
   if (!o.rentNotice) return "";
@@ -1950,9 +2044,7 @@ function announcement(o, u) {
     const amount = Number(control.value);
     $("increase").textContent = "+₹" + amount;
     $("delta").textContent = "₹" + amount;
-    const affected = o.units.filter(
-      (unit) => unit.occupied && unit.rent < 5000,
-    );
+    const affected = o.units.filter((unit) => leased(unit) && unit.rent < 5000);
     const risk =
       affected.reduce(
         (sum, unit) => sum + leaveChance(state, o, unit, amount, live),
@@ -2076,7 +2168,7 @@ function homePanel(o) {
         ">" +
         roomTitle(o, i) +
         " · " +
-        (unit.occupied
+        (leased(unit)
           ? "Leased"
           : unit.expected
             ? "Arriving"
@@ -2088,14 +2180,16 @@ function homePanel(o) {
     .join("");
   const status = u.unlisted
     ? "Set rent"
-    : u.occupied
-      ? '<meter max="100" value="' +
-        d.score +
-        '"></meter> ' +
-        d.score +
-        "% happy"
-      : gauge(d.chance);
-  const html = `<b>${label(o)}</b><strong>${propertyStatus(o)}</strong><small>Private rent ₹${income}/mo</small>
+    : u.locals
+      ? u.locals + " residents · " + o.satisfaction + "% happy"
+      : u.occupied
+        ? '<meter max="100" value="' +
+          d.score +
+          '"></meter> ' +
+          d.score +
+          "% happy"
+        : gauge(d.chance);
+  const html = `<b>${label(o)}</b><strong>${propertyStatus(o)}</strong><small>${o.population} / ${beds(o)} residents · Private rent ₹${income}/mo</small>
  <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} ${o.floors === 1 ? "floor" : "floors"}</div>
  ${total > 1 ? `<select id="room" aria-label="Choose rental">${options}</select>` : ""}
  <div>₹${u.rent}/mo · ${connected ? status : "Connect to highway"}</div>
@@ -2178,7 +2272,7 @@ function propertyMenu(o) {
             () =>
               rentForm(o, o.units[floor], (rent) => {
                 o.units
-                  .filter((u) => !u.occupied)
+                  .filter((u) => !leased(u))
                   .forEach((u) => setRent(u, rent));
                 save(state);
                 refresh();
@@ -2213,6 +2307,8 @@ function propertyMenu(o) {
           [
             "Confirm",
             () => {
+              if (o.units && o.population)
+                record(state, "departures", o.population);
               state.objects.splice(state.objects.indexOf(o), 1);
               close();
               changed();
@@ -2330,7 +2426,8 @@ function clearSelection() {
 }
 function zoningQueue() {
   close();
-  const waiting = (state.zones || []).filter((z) => z.grid);
+  const waiting = (state.zones || []).filter((z) => z.grid && z.plots.length);
+  const inspect = inspectPlots(state, pressure);
   const names = {
     house: "Residential",
     apartment: "Apartments",
@@ -2341,13 +2438,15 @@ function zoningQueue() {
   panel(
     "<b>Pending zones</b><small>Requires demand and a street linked to the highway, water and power.</small>",
     [
+      ["Zone report", () => cityReports(2)],
       ...waiting.map((z) => [
         names[z.kind] +
           " · " +
           z.plots.length +
           " lots · " +
           pressure[z.kind] +
-          "% demand",
+          "% demand · " +
+          (inspect(z, z.plots[0]) || "Eligible"),
         () => {
           if (!z.plots.length) return zoningQueue();
           const [x, y, a, lotW, lotD] = z.plots[0];
@@ -2978,12 +3077,13 @@ function jobPanel(o) {
   const pool = residents.filter((p) => !p.job && !p.movingIn && p.age >= 18);
   const update = () => {
     staffing(state, residents);
+    censusTotals(state);
     routines(state);
     save(state);
     jobPanel(o);
   };
   panel(
-    `<b data-submenu>${label(o)}</b><strong>${workers.length}/${slots(o)} jobs</strong>
+    `<b data-submenu>${label(o)}</b><strong>${workers.length + (o.localStaff || 0)}/${slots(o)} jobs · ${o.localStaff || 0} local hires</strong>
  <small>08–${o.type === "store" ? "13" : "16"} · ${cash((o.type === "store" ? 5 : 12) * workers.length)}/day · ${o.manual ? "Manual hiring" : "One hire per hour"}</small>
  ${workers.length < slots(o) && pool.length ? '<select id="candidate" aria-label="Hire resident">' + pool.map((p) => '<option value="' + p.id + '">' + p.name + " #" + p.id + "</option>").join("") + "</select>" : ""}`,
     [
@@ -3113,6 +3213,53 @@ function goToGoal(g) {
   bar();
   refresh();
 }
+function populationReport() {
+  close();
+  const c = censusTotals(state),
+    v = changes(state);
+  const row = (name, n) =>
+    '<div class="ledger">' + name + "<b>" + n.toLocaleString() + "</b></div>";
+  const next = stages.find((t) => t.unlock > state.peak);
+  panel(
+    "<b>" +
+      tierAt(state.peak).name +
+      "</b><strong>" +
+      c.population.toLocaleString() +
+      " residents · " +
+      state.satisfaction +
+      "% satisfied</strong>" +
+      (next
+        ? "<small>Next · " +
+          next.name +
+          " at " +
+          next.unlock.toLocaleString() +
+          " · +" +
+          cash(next.bonus) +
+          "</small>"
+        : "") +
+      row(
+        "Net change · 7 days",
+        (v.net > 0 ? "+" : "") + v.net.toLocaleString(),
+      ) +
+      row("Moved in", v.arrivals) +
+      row("Moved out", v.departures) +
+      row("Births", v.births) +
+      row("Deaths", v.deaths) +
+      row("Housing spaces available", Math.max(0, c.capacity - c.population)) +
+      row("Employed", c.employed) +
+      row("Unemployment", c.unemployment + "%") +
+      row("School places short", state.schoolShort || 0) +
+      row("Clinic coverage short", state.healthShort || 0) +
+      "<small>Housing pressure · +" +
+      (state.housingPremium || 0) +
+      "% market rent</small>",
+    [
+      ["Milestones", milestones],
+      ["City goals", goalPanel],
+      ["Close", close],
+    ],
+  );
+}
 function goalPanel() {
   close();
   selectedGoal = null;
@@ -3216,7 +3363,7 @@ function milestones() {
   close();
   panel(
     "<b>Population · " +
-      residents.length +
+      state.census.population +
       " · Peak " +
       state.peak +
       "</b><strong>" +
@@ -3910,7 +4057,10 @@ function refresh() {
       if (trips.length) html += " · " + trips.join(", ");
     }
     if (slots(o)) {
-      actions.push(["Jobs · " + o.staff + "/" + slots(o), () => jobPanel(o)]);
+      actions.push([
+        "Jobs · " + ((o.staff || 0) + (o.localStaff || 0)) + "/" + slots(o),
+        () => jobPanel(o),
+      ]);
       if (o.investor) html += " · " + o.investor;
     }
     if (o.type === "factory") {
@@ -4239,6 +4389,7 @@ $("menu").onclick = () => {
       ? "Willow Quay · Separate city save"
       : "Your neighborhood saves automatically.",
     [
+      ["Reports", () => cityReports()],
       [quaySlot ? "Return to my town" : "Play Willow Quay ↗", switchCity],
       ...undoOptions(),
       [
@@ -4271,6 +4422,7 @@ $("menu").onclick = () => {
       [
         "Graphics · " + state.graphics,
         () => {
+          resolutionScale = 1;
           state.graphics = { high: "medium", medium: "low", low: "high" }[
             state.graphics
           ];
@@ -4581,8 +4733,8 @@ el.onpointermove = (e) => {
       Math.sin(now[1] - before[1]),
       Math.cos(now[1] - before[1]),
     );
-    target.x = THREE.MathUtils.clamp(target.x, -162, 162);
-    target.z = THREE.MathUtils.clamp(target.z, -54, 162);
+    target.x = THREE.MathUtils.clamp(target.x, -198, 198);
+    target.z = THREE.MathUtils.clamp(target.z, -54, 198);
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
@@ -4609,8 +4761,8 @@ el.onpointermove = (e) => {
     c = Math.cos(yaw),
     n = Math.sin(yaw),
     f = (dy * k) / Math.sin(pitch);
-  target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -162, 162);
-  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 162);
+  target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -198, 198);
+  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 198);
 };
 function updateZoneDrag(e) {
   if (
@@ -4666,31 +4818,11 @@ scene.background = new THREE.Color();
 const gold = new THREE.Color(0xff9559),
   overcast = new THREE.Color(0x9bb0bb);
 scene.fog = new THREE.Fog(0xb9d8d6, 350, 480);
-const rainGeo = new THREE.BufferGeometry();
-const drops = Float32Array.from(
-  { length: 1800 },
-  () => Math.random() * 42 - 21,
-);
-rainGeo.setAttribute("position", new THREE.BufferAttribute(drops, 3));
-const streaks = new THREE.BufferGeometry();
-const streakPoints = new Float32Array(drops.length * 2);
-streaks.setAttribute("position", new THREE.BufferAttribute(streakPoints, 3));
-const shower = new THREE.LineSegments(
-  streaks,
-  new THREE.LineBasicMaterial({
-    color: 0xbcdfff,
-    transparent: true,
-    opacity: 0.56,
-    depthWrite: false,
-  }),
-);
-shower.frustumCulled = false;
-scene.add(shower);
-const rain = new THREE.Points(
-  rainGeo,
-  new THREE.PointsMaterial({ color: 0xbde6ff, size: 0.065 }),
-);
-scene.add(rain);
+const weatherPass = precipitation(scene);
+let motionTime = 0,
+  cloudCover = 0,
+  mist = 0,
+  zoneElapsed = 0;
 const through = highwayTraffic(scene);
 const van = new THREE.Group();
 car(van, 0, 0, 0xe49736, 0);
@@ -4725,6 +4857,7 @@ function showSpeech() {
 const actors = new THREE.Group(),
   figures = new Map();
 scene.add(actors);
+const neighbourhood = neighbourhoodWalkers(scene);
 const baseColors = lg.attributes.color.array.slice();
 let landKey;
 const boundary = new THREE.LineSegments(
@@ -4799,7 +4932,7 @@ function outline() {
   );
   boundary.computeLineDistances();
 }
-$("population").onclick = goalPanel;
+$("population").onclick = populationReport;
 $("manage").onclick = () => overview();
 
 function weatherDesk() {
@@ -4830,8 +4963,10 @@ function weatherDesk() {
       "°C · " +
       state.weather +
       "</strong><small>Day " +
-      (((state.day - 1) % 7) + 1) +
-      " of 7 · Sunrise " +
+      (((state.day - 1) % seasonDays) + 1) +
+      " of " +
+      seasonDays +
+      " · Sunrise " +
       fmt(sunrise) +
       " · Sunset " +
       fmt(sunset) +
@@ -4969,7 +5104,7 @@ function daily() {
 function hour() {
   const h = Math.floor(state.clock);
   if (h % 6 === 0) state.weather = forecast(state.day, h);
-  const fares = ferryTrip(state, residents.length, pierLinked);
+  const fares = ferryTrip(state, state.census.population, pierLinked);
   if (fares) {
     note(ports[state.pier.city] + " ferry · +" + cash(fares));
     save(state);
@@ -5036,7 +5171,8 @@ addEventListener("keydown", (e) => {
   }
 });
 addEventListener("pagehide", () => save(state));
-let last = performance.now();
+let lastShadow = -Infinity,
+  last = performance.now();
 routines(state);
 const updateAtlas = citymap(
   (x, z) => {
@@ -5062,7 +5198,12 @@ renderer.setAnimationLoop((now) => {
     last = now;
     return;
   }
-  if (state.graphics === "low" && now - last < 32) return;
+  if (
+    now - last <
+    (state.graphics === "low" ? 32 : state.graphics === "medium" ? 21 : 15)
+  )
+    return;
+  adaptResolution((now - last) / 1000);
   const dt = Math.min(0.2, (now - last) / 1000);
   last = now;
   const h = Math.floor(state.clock);
@@ -5071,42 +5212,26 @@ renderer.setAnimationLoop((now) => {
     state.objects.some((o) => !o.fixed) ||
     Object.values(state.economy.policies).some(Boolean)
   )
-    state.clock += dt * speed * 0.4;
+    state.clock += (dt * speed * 24) / daySeconds;
   if (h !== Math.floor(state.clock)) state.economy.lastDeposit = accrue(state);
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
   const snow = state.weather === "Snow";
-  rain.visible = snow;
-  shower.visible = state.weather === "Rain";
-  rain.material.size = 2.6;
-  rain.material.color.setHex(snow ? 0xffffff : 0xbde6ff);
-  if (wet(state.weather)) {
-    shower.position.set(target.x, 0, target.z);
-    streaks.setDrawRange(0, rainGeo.drawRange.count * 2);
-    rain.position.set(target.x, 0, target.z);
-    for (let i = 1; i < rainGeo.drawRange.count * 3; i += 3) {
-      drops[i] -= dt * speed * (snow ? 1.65 : 12);
-      drops[i - 1] +=
-        dt * speed * (snow ? Math.sin(clock * 5 + i) * 0.65 : 0.65);
-      if (drops[i - 1] > 21) drops[i - 1] -= 42;
-      if (drops[i - 1] < -21) drops[i - 1] += 42;
-      if (drops[i] < -2) drops[i] = 18;
-      if (!snow) {
-        const j = (i - 1) * 2;
-        streakPoints[j] = drops[i - 1];
-        streakPoints[j + 1] = drops[i];
-        streakPoints[j + 2] = drops[i + 1];
-        streakPoints[j + 3] = drops[i - 1] - 0.14;
-        streakPoints[j + 4] = drops[i] + 0.56;
-        streakPoints[j + 5] = drops[i + 1] - 0.09;
-      }
+  motionTime += dt * speed;
+  weatherPass(speed ? dt : 0, state.weather, state.graphics === "low");
+  smoke(motionTime);
+  emergencyMarker(motionTime);
+  // Batch simulation work independently of display refresh. A blocked queue
+  // rechecks twice a second, and a construction site advances at 10 Hz.
+  let completed = false;
+  if (speed && state.zones?.length) {
+    zoneElapsed += dt;
+    if (zoneElapsed >= (state.zones[0].paused ? 0.5 : 0.1)) {
+      completed = growZones(state, zoneElapsed * speed, pressure);
+      zoneElapsed = 0;
     }
-    (snow ? rainGeo : streaks).attributes.position.needsUpdate = true;
-  }
-  smoke(state.clock * 2.5);
-  emergencyMarker(state.clock * 2.5);
-  const completed = growZones(state, dt * speed, pressure);
+  } else zoneElapsed = 0;
   const zone = reduced || state.zones?.[0]?.paused ? null : state.zones?.[0];
   crane.visible = frame.visible = !!zone;
   if (zone) {
@@ -5138,7 +5263,22 @@ renderer.setAnimationLoop((now) => {
   }
   if (completed) {
     settle(state);
-    draw();
+    // Zoning appends a single property without modifying the street mesh.
+    if (
+      world.children.length + 1 === state.objects.length &&
+      state.objects.at(-1) === completed
+    ) {
+      const root = batch(model(completed));
+      root.userData.property = !!completed.units;
+      world.add(root);
+      if (completed.type === "factory") factories.push(completed);
+      lastView = null;
+      cleared = clearance(state.objects);
+      shadowBases(state.objects);
+      drawZones(state);
+      sync();
+      resetLines();
+    } else draw();
     animatePlacement(completed, true);
     hud();
     save(state);
@@ -5147,6 +5287,7 @@ renderer.setAnimationLoop((now) => {
         (!completed.units ? " ready · Hiring" : " ready · Listed"),
     );
     if (build?.cells) refresh();
+    else if ($("reports")) screen?.();
   }
   const message = shuttle(state, dt * speed);
   if (message) {
@@ -5224,6 +5365,7 @@ renderer.setAnimationLoop((now) => {
     van.rotation.y = angle + Math.PI * Math.min(1, Math.max(0, time - 3));
     van.scale.setScalar(0.79);
   }
+  neighbourhood.update(state, target, now, dt * speed, through.net().lights);
   const list =
     follow && !active.includes(follow) ? [...active, follow] : active;
   const activeSet = new Set(list);
@@ -5272,7 +5414,12 @@ renderer.setAnimationLoop((now) => {
     const property = properties.get(p.dest),
       b = property?.o;
     const seated = p.seat;
-    m.visible = !p.ride?.on && !["Home", "Sheltering"].includes(p.activity);
+    m.visible =
+      !p.ride?.on &&
+      !["Home", "Sheltering"].includes(p.activity) &&
+      (p === follow ||
+        Math.hypot(x - target.x, z - target.z) <
+          (Math.hypot(cam.right, cam.top) * 1.65) / cam.zoom + 6);
     m.position.set(x, height(x, z) + 0.15, z);
     if (!p.path?.length && b && !b.len && contains(b, m.position))
       m.position.y = property.base + (seated ? 0.12 : 0.1);
@@ -5287,7 +5434,7 @@ renderer.setAnimationLoop((now) => {
       (state.graphics === "low" && cam.zoom < 1) ||
       Math.hypot(x - target.x, z - target.z) > 25;
     p.raining = state.weather === "Rain";
-    gesture(m, p, byId.get(p.partner), clock * 2.5, moving);
+    if (m.visible) gesture(m, p, byId.get(p.partner), motionTime, moving);
     if (p === follow) {
       target.x = x;
       target.z = z;
@@ -5312,7 +5459,12 @@ renderer.setAnimationLoop((now) => {
       refresh();
     else if (screen) screen();
   }
+  const extent = (Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
   for (const g of world.children) {
+    g.visible =
+      !g.userData.property ||
+      Math.hypot(g.position.x - target.x, g.position.z - target.z) < extent;
+    if (!g.visible) continue;
     const far =
       Math.hypot(g.position.x - target.x, g.position.z - target.z) > 25 ||
       cam.zoom < 0.65 ||
@@ -5331,15 +5483,21 @@ renderer.setAnimationLoop((now) => {
         cam.zoom > 0.6 &&
           Math.hypot(g.position.x - target.x, g.position.z - target.z) < 35 &&
           showing(state, g.userData.venue),
-        clock * 2.5,
+        motionTime,
       );
   }
   $("debug").textContent = debug
-    ? `Day ${state.day} · ${residents.length} residents · ${renderer.info.render.calls} draws · D skips day`
+    ? `Day ${state.day} · ${state.census.population} residents · ${renderer.info.render.calls} draws · D skips day`
     : "";
   const { light, warm, angle } = sky(state.day, clock, state.weather);
   const haze = state.weather === "Fog";
-  const cloudy = state.weather !== "Clear";
+  cloudCover = THREE.MathUtils.damp(
+    cloudCover,
+    state.weather === "Clear" ? 0 : 1,
+    0.68,
+    dt,
+  );
+  mist = THREE.MathUtils.damp(mist, haze ? 1 : 0, 0.5, dt);
   pools.update(light);
   waterway.update(
     state,
@@ -5348,15 +5506,16 @@ renderer.setAnimationLoop((now) => {
     pierLinked,
   );
   scene.background
-    .lerpColors(night, cloudy ? overcast : day, light)
+    .lerpColors(night, day, light)
+    .lerp(overcast, cloudCover * light * 0.78)
     .lerp(gold, warm * 0.44);
   scene.fog.color.copy(scene.background);
-  scene.fog.near = haze ? 222 : 258;
-  scene.fog.far = haze ? 302 : 379;
-  hemi.intensity = 0.71 + light * (cloudy ? 0.64 : 0.88);
+  scene.fog.near = 258 - 36 * mist;
+  scene.fog.far = 379 - 77 * mist;
+  hemi.intensity = 0.71 + light * (0.88 - 0.24 * cloudCover);
   hemi.color.setHex(snow ? 0xf7fbff : 0xd5e6ff).lerp(gold, warm * 0.32);
   sun.color.setHex(0xffefda).lerp(gold, warm * 0.95);
-  sun.intensity = 0.22 + light * (cloudy ? 0.64 : 1.95);
+  sun.intensity = 0.22 + light * (1.95 - 1.31 * cloudCover);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 0.9;
   cam.position.set(
     target.x + 250 * Math.sin(yaw) * Math.cos(pitch),
@@ -5370,6 +5529,13 @@ renderer.setAnimationLoop((now) => {
     target.z + 11,
   );
   sun.target.position.copy(target);
+  if (
+    sun.castShadow &&
+    now - lastShadow > (state.graphics === "medium" ? 180 : 65)
+  ) {
+    renderer.shadowMap.needsUpdate = true;
+    lastShadow = now;
+  }
   renderDispatch(dt * speed);
   traffic(dt * speed);
   sound.update(

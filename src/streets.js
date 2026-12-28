@@ -50,13 +50,14 @@ export function roadLoads(objects, population, hour, day) {
   const busy = [];
   for (const road of objects) {
     if (road.type !== "road" || road.highway) continue;
-    let load = Math.min(44, population / 24);
+    let load = Math.min(40, population / 24);
     for (const b of sources)
       if (contains(road, b, 13))
         load += b.units
           ? b.units.reduce(
               (sum, u) =>
                 sum +
+                Math.sqrt(u.locals || 0) * 0.4 +
                 (u.family || []).reduce(
                   (n, p) => n + (day && p.lastRideDay >= day - 1 ? 0.4 : 1),
                   0,

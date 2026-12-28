@@ -1,3 +1,4 @@
+import { countUnit, record } from "./census.js";
 import { routeUtilities } from "./grid.js";
 export const utilities = {
   water: { name: "Water", unit: "L/day", use: 120, capacity: 7200, range: 24 },
@@ -32,11 +33,27 @@ export function distribute(s) {
   const factories = s.objects.filter(
     (o) => o.type === "factory" || o.type === "landfill",
   );
+  const clinics = s.objects.filter((o) => o.type === "clinic" && o.cond > 0);
+  for (const b of clinics) {
+    b.patients = 0;
+    b.patientLimit = Math.floor(500 * b.level * (b.funding || 1));
+  }
+  s.healthShort = 0;
   for (const h of homes) {
-    h.population = h.units.reduce((n, u) => n + (u.family?.length || 0), 0);
-    h.clinic = s.objects.some(
-      (b) => b.type === "clinic" && b.cond > 0 && distance(b, h) < 22,
-    );
+    h.population = h.units.reduce((n, u) => n + countUnit(u), 0);
+    let waiting = h.population;
+    h.clinic = false;
+    for (const b of clinics)
+      if (distance(b, h) < (b.level >= 3 ? 42 : 22)) {
+        const n = Math.min(waiting, b.patientLimit - b.patients);
+        b.patients += n;
+        waiting -= n;
+        if (!waiting) {
+          h.clinic = true;
+          break;
+        }
+      }
+    s.healthShort += waiting;
     h.school = s.objects.some(
       (b) => b.type === "school" && b.cond > 0 && distance(b, h) < 24,
     );
@@ -50,15 +67,18 @@ export function distribute(s) {
       (o) => o.type === type || (type === "recycling" && o.type === "landfill"),
     );
     for (const plant of plants) {
+      if (type === "recycling")
+        plant.collectionScale =
+          s.peak >= 35000 ? 50 : s.peak >= 4000 ? 15 : s.peak >= 500 ? 5 : 1;
       plant.used = 0;
       plant.capacity =
         plant.cond > 0
           ? plant.type === "landfill"
             ? Math.min(
-                100 * plant.level,
+                100 * plant.level * plant.collectionScale,
                 landfillLimit(plant) - (plant.stored || 0),
               )
-            : u.capacity * plant.level
+            : u.capacity * plant.level * (plant.collectionScale || 1)
           : 0;
     }
     if (type === "recycling") {
@@ -115,7 +135,8 @@ export function totals(s, type) {
   }
   return result;
 }
-export const landfillLimit = (o) => 6000 * (o.level || 1);
+export const landfillLimit = (o) =>
+  6000 * (o.level || 1) * (o.collectionScale || 1);
 export const resourceFor = (o) =>
   o.type === "landfill" ? utilities.recycling : utilities[o.type];
 export const publicBuildings = [
@@ -158,6 +179,7 @@ export function neighbourhoodDay(s, random) {
         .sort((a, b) => distance(o, a) - distance(o, b))[0];
       if (cemetery)
         (cemetery.memorials ??= []).push({ name: elder.name, day: s.day });
+      if (s.economy) record(s, "deaths");
       u.family = u.family.filter((p) => p !== elder);
       for (const p of u.family) {
         p.mood -= cemetery ? 2 : 8;

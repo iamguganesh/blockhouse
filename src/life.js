@@ -1,3 +1,4 @@
+import { totals } from "./census.js";
 import { walkingCost, waitForCrossing } from "./footways.js";
 import { junctionGraph } from "./junctions.js";
 const walkCache = new WeakMap();
@@ -102,7 +103,13 @@ export const blocked = (objects) =>
   );
 export const homes = (s) =>
   s.objects.flatMap((o) => (o.units || []).map((u, i) => ({ o, u, i })));
-export const people = (s) => homes(s).flatMap(({ u }) => u.family || []);
+export function people(s) {
+  const residents = [];
+  for (const o of s.objects)
+    if (o.units)
+      for (const u of o.units) if (u.family) residents.push(...u.family);
+  return residents;
+}
 export function settle(s) {
   for (const o of s.objects) {
     o.level ??= 1;
@@ -118,29 +125,33 @@ export function settle(s) {
     if (!u.family) {
       const id = ++s.serial,
         surname = ["Rao", "Das", "Ali", "Roy", "Sen", "Iyer"][id % 6];
-      u.family = Array.from({ length: 1 + (id % 2) }, (_, i) => ({
-        id: id * 2 + i,
-        name:
-          [
-            "Anu",
-            "Dev",
-            "Nila",
-            "Asha",
-            "Ravi",
-            "Maya",
-            "Arun",
-            "Tara",
-            "Kiran",
-          ][(id * 2 + i) % 9] +
-          " " +
-          surname,
-        trait: ["Social", "Quiet", "Active"][(id + i) % 3],
-        ...facility(o).entrance,
-        relations: {},
-        mood: 0,
-        activity: "Home",
-      }));
+      u.family = Array.from(
+        { length: u.newFamilySize || 1 + (id % 2) },
+        (_, i) => ({
+          id: i < 2 ? id * 2 + i : ++s.serial * 2,
+          name:
+            [
+              "Anu",
+              "Dev",
+              "Nila",
+              "Asha",
+              "Ravi",
+              "Maya",
+              "Arun",
+              "Tara",
+              "Kiran",
+            ][(id * 2 + i) % 9] +
+            " " +
+            surname,
+          trait: ["Social", "Quiet", "Active"][(id + i) % 3],
+          ...facility(o).entrance,
+          relations: {},
+          mood: 0,
+          activity: "Home",
+        }),
+      );
     }
+    delete u.newFamilySize;
     for (const [index, p] of u.family.entries()) {
       p.age ??=
         index && p.id % 4 === 3 ? 10 + (p.id % 6) : 23 + ((p.id * 7) % 41);
@@ -161,26 +172,48 @@ export function settle(s) {
     lot?.cars.push(u.family[0].id);
   }
   distribute(s);
+  if (s.economy) totals(s);
   enroll(s);
   accounts(s);
 }
+// A long walking route tests thousands of candidate positions. Restrict
+// exact rotated footprint checks to the buildings near each position.
+function obstacleTest(objects, pad) {
+  const barriers = objects.filter((o) => !o.len);
+  if (barriers.length < 24)
+    return (p) => barriers.some((o) => contains(o, p, pad));
+  const bins = new Map();
+  const cell = (x) => Math.floor(x / 8);
+  for (const o of barriers) {
+    const { w, d } = box2(o),
+      r = Math.hypot(w / 2 + pad, d / 2 + pad);
+    for (let x = cell(o.x - r); x <= cell(o.x + r); x++)
+      for (let z = cell(o.z - r); z <= cell(o.z + r); z++) {
+        const key = x * 1024 + z;
+        if (!bins.has(key)) bins.set(key, []);
+        bins.get(key).push(o);
+      }
+  }
+  return (p) =>
+    bins.get(cell(p.x) * 1024 + cell(p.z))?.some((o) => contains(o, p, pad));
+}
 // A* with integer half-metre coordinates and a binary min heap.
-export function route(objects, start, end, pad = 0.12) {
+export function route(objects, start, end, pad = 0.12, budget = Infinity) {
   const lanes = objects.filter(
     (o) =>
       o.cond !== 0 && (o.type === "road" || (pad < 0.5 && o.type === "path")),
   );
   const walkCost = pad < 0.5 ? walkNetwork(objects, lanes) : null;
-  const barriers = objects.filter((o) => !o.len);
+  const blockedAt = obstacleTest(objects, pad);
 
   const ok = (p) =>
-    Math.abs(p.x) < 163 &&
+    Math.abs(p.x) < 199 &&
     p.z >= -80 &&
-    p.z < 163 &&
+    p.z < 199 &&
     (bankDistance(p.x, p.z) >= 0 || lanes.some((o) => contains(o, p))) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
       lanes.some((o) => contains(o, p))) &&
-    !barriers.some((o) => contains(o, p, pad));
+    !blockedAt(p);
   if (!ok(end)) return null;
 
   const heap = [],
@@ -219,7 +252,7 @@ export function route(objects, start, end, pad = 0.12) {
     [0, 0.5],
     [0, -0.5],
   ];
-  while (heap.length) {
+  while (heap.length && budget-- > 0) {
     const p = pop();
     if (best.get(p.key) !== p.g) continue;
     if (distance(p, end) < 0.55) {

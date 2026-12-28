@@ -1369,7 +1369,27 @@ export function model(o, exits = [], profile) {
     for (let i = 0; i <= n; i++)
       add(b, 0xffffff, -2.3 + (i * 4.6) / n, 0.09, 0, 0.04, 0.02, 2.6);
   }
-  if (t === "park") {
+  if (t === "park" && o.unlock === 100000) {
+    add(b, 0x4b878c, 0, 0.25, 0, 6, 0.5, 6, pole);
+    for (let i = 0; i < 9; i++) {
+      const width = 3.3 - i * 0.26;
+      add(b, 0x267487, 0, 1.6 + i * 2.25, 0, width, 2.25, width).rotation.y =
+        i * 0.14;
+      add(
+        b,
+        0xffcf72,
+        0,
+        2.72 + i * 2.25,
+        0,
+        width + 0.16,
+        0.15,
+        width + 0.16,
+        box,
+        true,
+      ).rotation.y = i * 0.14;
+    }
+    add(b, 0xffdb88, 0, 22.6, 0, 0.65, 4, 0.65, cone, true);
+  } else if (t === "park") {
     add(b, 0x8fbf6a, 0, 0.05, 0, w, 0.1, d);
     add(b, 0xd8c3a0, 0, 0.11, 0, 1, 0.03, d);
     tree(b, -2.6, -2.6);

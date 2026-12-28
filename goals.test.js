@@ -46,7 +46,7 @@ test("streaks count distinct consecutive days, reset on shortage, and require re
 });
 test("progress uses actual use and employment and respects peak unlocks", () => {
   const s = fresh();
-  s.peak = 5;
+  s.peak = 500;
   s.objects.push({ ...make("park", 0, 0), visits: 5 });
   s.lines = [{ trips: 10 }];
   s.statements = [{ net: 1 }, { net: -1 }, { net: 500 }];
@@ -54,7 +54,7 @@ test("progress uses actual use and employment and respects peak unlocks", () => 
   progress(s, residents, false);
   assert.ok(s.awards.park && s.awards.jobs);
   assert.ok(!s.awards.rides);
-  s.peak = 30;
+  s.peak = 4000;
   progress(s, residents, false);
   assert.ok(s.awards.rides);
   assert.ok(!s.awards.profit);

@@ -17,8 +17,8 @@ export function atlas(state, focus, commit) {
   ).join("");
   const river =
     '<polyline fill="none" stroke="#298ba9" stroke-width="12" points="' +
-    Array.from({ length: 163 }, (_, i) => {
-      const x = 2 * i - 162;
+    Array.from({ length: 199 }, (_, i) => {
+      const x = 2 * i - 198;
       return x + "," + riverZ(x);
     }).join(" ") +
     '"/>';
@@ -55,8 +55,8 @@ export function atlas(state, focus, commit) {
     )
     .join("");
   dialog.innerHTML = `<header><div><small>REGION MAP</small><h2>Land</h2></div><strong>${money(state.money)}</strong><button aria-label="Close">×</button></header>
- <div class="map"><svg aria-hidden="true" viewBox="-162 -54 324 216">${trees + river + roads + buildings + pier}</svg></div>
- <div class="legend"><span>Owned · ${state.tiles.length}/54</span><span>For sale</span><span>Locked</span></div>
+ <div class="map"><svg aria-hidden="true" viewBox="-198 -54 396 252">${trees + river + roads + buildings + pier}</svg></div>
+ <div class="legend"><span>Owned · ${state.tiles.length}/${tiles.length}</span><span>For sale</span><span>Locked</span></div>
  <section></section><footer><button>View plot</button><button>Buy</button></footer>`;
   const [close, view, purchase] = dialog.querySelectorAll(
     "header button,footer button",
@@ -77,7 +77,9 @@ export function atlas(state, focus, commit) {
       b.textContent = owned(t)
         ? ""
         : peak < t.need
-          ? t.need.toLocaleString("en-IN")
+          ? t.need >= 1000
+            ? t.need / 1000 + "k"
+            : t.need.toString()
           : selected.has(t.id)
             ? "✓"
             : "+";
@@ -114,6 +116,8 @@ export function atlas(state, focus, commit) {
   }
   for (const t of tiles) {
     const b = document.createElement("button");
+    b.style.gridColumn = String(t.x / 36 + 6);
+    b.style.gridRow = String(t.z / 36 + 2);
     map.append(b);
     b.onclick = () => {
       current = t;

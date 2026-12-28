@@ -24,7 +24,7 @@ export const goals = [
     "park",
     "Meet in the park",
     "park",
-    5,
+    500,
     5,
     1200,
     "Get five visits to parks. Place one within walking distance of occupied homes.",
@@ -64,7 +64,7 @@ export const goals = [
     "rides",
     "Leave the car",
     "road",
-    20,
+    4000,
     10,
     3200,
     "Carry ten passengers to their stops. Connect homes to workplaces and schools.",
@@ -84,7 +84,7 @@ export const goals = [
     "school",
     "Graduation day",
     "school",
-    25,
+    1500,
     3,
     4200,
     "Celebrate three graduations. Build schools near families and keep them in good condition.",
@@ -155,8 +155,10 @@ export function progress(s, residents, connected) {
     festival: s.successfulFestivals || 0,
   };
   for (const o of s.objects) {
-    if (o.units) for (const u of o.units) if (u.occupied) values.lease++;
+    if (o.units)
+      for (const u of o.units) if (u.occupied || u.locals) values.lease++;
     if (o.type === "park") values.park += o.visits || 0;
+    values.jobs += o.localStaff || 0;
     values.school += o.graduates || 0;
   }
   for (const p of residents) if (p.job) values.jobs++;

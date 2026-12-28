@@ -1,3 +1,4 @@
+import { record } from "./census.js";
 import { unhappy } from "./wellbeing.js";
 import { wet } from "./climate.js";
 import { local, contains, homes, settle, facility, route } from "./life.js";
@@ -69,7 +70,11 @@ export function shuttle(s, dt) {
       if (path) {
         delete u.expected;
         u.occupied = true;
+        if (s.economy)
+          u.newFamilySize =
+            2 + Math.floor(Math.random() * (o.floors > 1 ? 3 : 4));
         settle(s);
+        if (s.economy) record(s, "arrivals", u.family.length);
         u.family.forEach((p, i) =>
           Object.assign(p, start, {
             x: start.x + i * 0.55,

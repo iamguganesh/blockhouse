@@ -64,7 +64,7 @@ test("one job per resident, automatic recruitment, manual shift and revenue", ()
 test("investors pay once per contract and build after saved construction progress", () => {
   const s = fresh();
   assert.equal(offers(s).length, 0);
-  s.peak = 50;
+  s.peak = 500;
   assert.equal(offers(s).length, 1);
   const before = s.money;
   assert.ok(accept(s, "factory", 0, 0, 0));
@@ -76,7 +76,7 @@ test("investors pay once per contract and build after saved construction progres
   const building = growZones(restored, 4);
   assert.equal(building.type, "factory");
   assert.equal(slots(building), 16);
-  restored.peak = 200;
+  restored.peak = 1500;
   assert.ok(accept(restored, "company", 10, 0, 0));
   assert.equal(slots(growZones(restored, 10)), 24);
 });
@@ -166,7 +166,7 @@ test("flyover connects ramps without a junction at the street underneath", () =>
   assert.ok(!live.has(under));
   assert.equal(elevation(roads, { x: 0, z: 0 }, Math.PI / 2), 3);
   assert.equal(elevation(roads, { x: 0, z: 0 }, 0), 0);
-  assert.equal(unlocks.find((o) => o.type === "bridge").unlock, 4500);
+  assert.equal(unlocks.find((o) => o.type === "bridge").unlock, 35000);
 });
 test("roundabout routes vehicles around its island and models render", () => {
   const roads = [

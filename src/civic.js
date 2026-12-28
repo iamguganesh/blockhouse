@@ -37,8 +37,8 @@ export const protections = [
   },
 ];
 const investors = [
-  { type: "factory", unlock: 50, name: "Mira Steel", payment: 32000 },
-  { type: "company", unlock: 200, name: "Northstar Labs", payment: 68000 },
+  { type: "factory", unlock: 500, name: "Mira Steel", payment: 32000 },
+  { type: "company", unlock: 1500, name: "Northstar Labs", payment: 68000 },
 ];
 export const milestones = [
   ...investors.map((i) => ({
@@ -65,7 +65,8 @@ export function accept(s, type, x, z, a) {
   });
   return true;
 }
-export const slots = (o) =>
+export const slots = (o) => baseJobs(o) * (o.jobScale || 1);
+const baseJobs = (o) =>
   o.abandoned || o.connected === false
     ? 0
     : o.type === "store"
@@ -202,16 +203,27 @@ export function civicDay(s, random = Math.random) {
       : e.risk +
           (e.safe ? " · Protected by " + e.response : " · Lost ₹" + e.loss);
   }
-  if (s.day < s.safeUntil || !s.community || !(s.peak >= 10) || random() > 0.19)
+  if (
+    s.day < s.safeUntil ||
+    !s.community ||
+    !(s.peak >= (s.economy ? 500 : 10)) ||
+    random() > 0.19
+  )
     return "";
   const pool = protections.filter(
     (r) =>
-      s.peak >= r.threshold && (r.risk !== "Flood" || s.weather === "Rain"),
+      s.peak >=
+        (s.economy
+          ? { security: 1500, firehouse: 1500, pump: 7500, shelter: 50000 }[
+              r.type
+            ]
+          : r.threshold) &&
+      (r.risk !== "Flood" || s.weather === "Rain"),
   );
   const patients = s.objects.filter((o) =>
     o.units?.some((u) => u.family?.some((p) => p.health < 65)),
   );
-  if (s.peak >= 20 && (patients.length || random() > 0.8)) {
+  if (s.peak >= (s.economy ? 500 : 20) && (patients.length || random() > 0.8)) {
     const homes = patients.length
       ? patients
       : s.objects.filter((o) => o.population);
@@ -225,9 +237,11 @@ export function civicDay(s, random = Math.random) {
       return "";
     }
   }
+  if (!pool.length) return "";
   const rule = pool[Math.floor(random() * pool.length)];
   const targets = s.objects.filter(
-    (o) => o.cond > 0 && (o.units?.some((u) => u.occupied) || slots(o)),
+    (o) =>
+      o.cond > 0 && (o.units?.some((u) => u.occupied || u.locals) || slots(o)),
   );
   if (!targets.length) return "";
   const waterside =

@@ -1,3 +1,4 @@
+import { leased, record, countUnit } from "./census.js";
 import { assess, unhappy } from "./wellbeing.js";
 import { price, height } from "./config.js";
 import { bankDistance, pierFee } from "./river.js";
@@ -102,8 +103,11 @@ export function tilesOf(o) {
 }
 export function utilization(o) {
   if (o.abandoned || o.cond === 0 || !o.connected) return 0;
-  if (o.units) return o.units.filter((u) => u.occupied).length / o.units.length;
-  return Math.min(1, (o.staff || 0) / Math.max(1, o.jobs || 1));
+  if (o.units) return o.units.filter(leased).length / o.units.length;
+  return Math.min(
+    1,
+    ((o.staff || 0) + (o.localStaff || 0)) / Math.max(1, o.jobs || 1),
+  );
 }
 export function taxes(o) {
   const used = utilization(o) * tilesOf(o);
@@ -113,7 +117,12 @@ export function taxes(o) {
     (o.baseUnits ? o.units.length / o.baseUnits : 1);
   const value = (o.landValue || 1) * density * 1.35 ** ((o.level || 1) - 1);
   const activity = { flat: 1, store: 1.2, factory: 1.35, company: 1.6 }[o.type];
-  return used * value * (5.5 + 2.23 * activity);
+  return (
+    used * value * (5.5 + 2.23 * activity) +
+    (o.units && used
+      ? o.units.reduce((tax, u) => tax + (u.locals || 0) * 0.8, 0)
+      : 0)
+  );
 }
 export function emergencyLoan(s) {
   if (s.money >= 0 || s.economy.loanHours > 0) return false;
@@ -233,6 +242,8 @@ export function develop(s, expandHome) {
       o.abandoned = true;
       changed = true;
       for (const u of o.units || []) {
+        if (countUnit(u)) record(s, "departures", countUnit(u));
+        delete u.locals;
         u.occupied = false;
         delete u.expected;
       }
@@ -251,6 +262,20 @@ export function develop(s, expandHome) {
       score >= 60 && (o.satisfaction ?? score) >= 60 && utilization(o) >= 0.6
         ? (o.growth || 0) + 1
         : 0;
+    if (
+      o.growth >= 7 &&
+      expandHome &&
+      o.roomsPerFloor &&
+      o.level >= 3 &&
+      o.floors < 10 &&
+      s.peak >= 35000 &&
+      s.jobAccess &&
+      score >= 65
+    ) {
+      expandHome(o, o.units[0].rent);
+      o.growth = 0;
+      changed = true;
+    }
     if (o.growth >= 7 && (o.level || 1) < 3) {
       o.level = (o.level || 1) + 1;
       o.growth = 0;
@@ -260,7 +285,7 @@ export function develop(s, expandHome) {
         o.units &&
         s.jobAccess &&
         score >= 65 &&
-        o.floors < 12
+        o.floors < (o.roomsPerFloor ? 10 : 3)
       ) {
         o.baseUnits ??= o.units.length;
         expandHome(o, o.units[0].rent);

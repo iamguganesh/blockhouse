@@ -118,10 +118,24 @@ export const box2 = (o) => ({
 });
 
 export const unlocks = [
+  {
+    unlock: 7500,
+    type: "clinic",
+    level: 3,
+    special: "General hospital",
+    group: "Services",
+  },
+  {
+    unlock: 100000,
+    type: "park",
+    level: 5,
+    special: "Centenary spire",
+    group: "Outdoors",
+  },
   { unlock: 1000, type: "store", special: "Market hall", level: 3 },
   { unlock: 2000, type: "park", special: "Festival gardens", level: 3 },
-  { unlock: 3000, type: "circle", group: "Roads", special: "Roundabout" },
+  { unlock: 20000, type: "circle", group: "Roads", special: "Roundabout" },
   { unlock: 4000, type: "parking", special: "Compact parking", level: 3 },
-  { unlock: 4500, type: "bridge", group: "Roads", special: "Flyover" },
-  { unlock: 5000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
+  { unlock: 35000, type: "bridge", group: "Roads", special: "Flyover" },
+  { unlock: 75000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
 ];

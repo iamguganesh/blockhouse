@@ -1,5 +1,6 @@
+import { leased } from "./census.js";
 import { growthFactor } from "./wellbeing.js";
-import { ready, readyAt } from "./grid.js";
+import { serviceIssue } from "./grid.js";
 import * as THREE from "three";
 import { make, apartments, addFloor } from "./sim.js";
 import { height, ITEMS } from "./config.js";
@@ -35,18 +36,20 @@ export function zoneDemand(s) {
     if (o.type === "store" && o.cond) stores++;
     if (o.type === "factory" && o.cond) industry++;
     for (const u of o.units || []) {
-      if (!u.occupied) vacant++;
+      if (!leased(u)) vacant++;
+      population += u.locals || 0;
       for (const p of u.family || []) {
         population++;
         if (p.age >= 18 && !p.job) workers++;
       }
     }
   }
+  if (s.census) workers = s.census.seeking;
   const clamp = (v) =>
     Math.max(0, Math.min(100, Math.round(Math.min(100, v) * growthFactor(s))));
   const house = clamp(
     85 -
-      18 * vacant +
+      (18 * vacant) / Math.max(1, population / 30) +
       Math.min(30, population * 2) +
       (s.jobAccess ? 20 : 0) +
       (s.satisfaction == null ? 15 : 0),
@@ -63,27 +66,63 @@ export function zoneDemand(s) {
     factory: clamp(workers * 22 + stores * 10 - industry * 35),
   };
 }
+export const zoneNames = {
+  house: "Residential",
+  apartment: "Apartments",
+  store: "Commercial",
+  factory: "Industrial",
+  company: "Office",
+};
+export function inspectPlots(s, pressure = zoneDemand(s)) {
+  const roads = new Map(
+    s.objects.filter((o) => o.type === "road").map((r) => [r.id, r]),
+  );
+  const issues = new Map();
+  return (z, p) => {
+    const [x, y, , , lotD, id] = p;
+    if (z.grid && id != null) {
+      const r = roads.get(id);
+      if (!r) return "Street removed · release and rezone this lot";
+      if (r.cond === 0) return "Repair the frontage road";
+    }
+    if (s.economy) {
+      const key = z.kind + "/" + id;
+      let issue = id != null ? issues.get(key) : null;
+      if (issue == null) {
+        issue = serviceIssue(s, z.kind, id, { x, z: y, lotD });
+        if (id != null) issues.set(key, issue);
+      }
+      if (issue) return issue;
+    }
+    if (z.grid && !pressure[z.kind]) {
+      if (s.satisfaction < 40) return "Restore satisfaction to 40%";
+      if (z.kind === "store")
+        return "More customers needed · fill housing first";
+      if (z.kind === "factory" || z.kind === "company")
+        return "More workers needed · attract residents";
+      return "Housing demand is low · fill vacant homes first";
+    }
+    return "";
+  };
+}
 export function growZones(s, dt, pressure) {
   if (!s.zones?.length || dt <= 0) return false;
   pressure ??= zoneDemand(s);
-  // Paid legacy plots and signed investor contracts keep their original timing.
   let rate = 0;
+  const issue = inspectPlots(s, pressure);
   const index = s.zones.findIndex((z) => {
-    rate = z.grid ? pressure[z.kind] / 100 : 1;
-    if (!rate) return false;
-    if (!z.grid && s.economy) {
-      const [x, y] = z.plots[0];
-      return readyAt(s, { x, z: y }, z.kind);
-    }
-    if (z.grid) {
-      const i = z.plots.findIndex(
-        (p) =>
-          (!s.economy || ready(s, p[5], z.kind)) &&
-          s.objects.some((o) => o.id === p[5] && o.cond !== 0),
-      );
-      if (i < 0) return false;
-      if (i) [z.plots[0], z.plots[i]] = [z.plots[i], z.plots[0]];
-    }
+    if (!z.plots.length) return false;
+    const i = z.grid
+      ? z.plots.findIndex((p) => !issue(z, p))
+      : issue(z, z.plots[0])
+        ? -1
+        : 0;
+    if (i < 0) return false;
+    if (i) [z.plots[0], z.plots[i]] = [z.plots[i], z.plots[0]];
+    rate = z.grid
+      ? Math.max(0.15, pressure[z.kind] / 100) *
+        Math.min(6, 1 + (s.census?.population || 0) / 500)
+      : 1;
     return true;
   });
   if (index < 0) {
@@ -97,6 +136,9 @@ export function growZones(s, dt, pressure) {
   if (zone.time < (zone.investor ? 10 : BUILD_SECONDS)) return false;
   zone.time = 0;
   const [x, z, a = 0, lotW, lotD, roadId] = zone.plots.shift();
+  // Give other districts a turn after each finished lot.
+  if (zone.plots.length && s.zones.length > 1 && zone.grid)
+    s.zones.push(s.zones.shift());
   if (["company", "factory"].includes(zone.kind) && !zone.investor) {
     const o = {
       ...make(zone.kind, x, z, a),
@@ -185,16 +227,25 @@ const zoneMaterials = Object.fromEntries(
 export function drawZones(s, preview = []) {
   for (const m of zoneMarks.children) if (m.isInstancedMesh) m.dispose();
   zoneMarks.clear();
-  for (const zone of [...(s.zones || []), { plots: preview }])
+  const grouped = new Map();
+  const dummy = new THREE.Object3D();
+  for (const zone of [...(s.zones || []), { plots: preview }]) {
+    const mat = zoneMaterials[zone.kind] || soil;
+    if (!grouped.has(mat)) grouped.set(mat, []);
+    const matrices = grouped.get(mat);
     for (const [x, z, a = 0, w = 5, d = 5] of zone.plots) {
-      const m = new THREE.Mesh(slab, zoneMaterials[zone.kind] || soil);
-      m.scale.set(w / 5, 1, d / 5);
-      m.rotation.y = a;
-      m.position.set(x, height(x, z) + 0.25, z);
-      if (zone.investor) {
-        m.scale.set(ITEMS[zone.kind].w / 5, 1, ITEMS[zone.kind].d / 5);
-        m.rotation.y = zone.a;
-      }
+      const dims = zone.investor ? ITEMS[zone.kind] : { w, d };
+      dummy.scale.set(dims.w / 5, 1, dims.d / 5);
+      dummy.rotation.y = zone.investor ? zone.a : a;
+      dummy.position.set(x, height(x, z) + 0.25, z);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+    }
+  }
+  for (const [material, list] of grouped)
+    if (list.length) {
+      const m = new THREE.InstancedMesh(slab, material, list.length);
+      list.forEach((matrix, i) => m.setMatrixAt(i, matrix));
       m.renderOrder = 3;
       zoneMarks.add(m);
     }

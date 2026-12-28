@@ -1,3 +1,4 @@
+import { leased, record, migrate, namedLimit, countUnit } from "./census.js";
 import { assess, growthFactor, unhappy } from "./wellbeing.js";
 import { develop, economyTick, startEconomy } from "./economy.js";
 import { forecast } from "./climate.js";
@@ -127,7 +128,7 @@ export function addFloor(o, rent = 900) {
   return true;
 }
 export function occupancy(o) {
-  const leased = o.units.filter((u) => u.occupied);
+  const leased = o.units.filter((u) => u.occupied || u.locals);
   return {
     filled: leased.length,
     total: o.units.length,
@@ -162,8 +163,8 @@ export function leaveChance(s, o, u, amount, live) {
   const { fair, score } = demand(s, o, u, live);
   const budget =
     fair *
-    (u.family[0].budgetFactor ?? 1) *
-    (u.family.some((p) => p.job) ? 1.12 : 1);
+    (u.family?.[0]?.budgetFactor ?? 1) *
+    (u.family?.some((p) => p.job) ? 1.12 : 1);
   return Math.max(
     0.02,
     Math.min(
@@ -181,10 +182,16 @@ function renew(s, o, random, live) {
   for (const [index, u] of o.units.entries()) {
     const rent = raisedRent(u, amount);
     if (rent === u.rent || u.unlisted) continue;
-    if (u.occupied) {
+    if (leased(u)) {
       const left = random() < leaveChance(s, o, u, amount, live);
-      decisions.push({ index, name: u.family[0].name, left });
+      decisions.push({
+        index,
+        name: u.family?.[0]?.name ?? "Local household",
+        left,
+      });
       if (left) {
+        if (s.economy) record(s, "departures", countUnit(u));
+        delete u.locals;
         u.occupied = false;
         u.listAfter = s.day + 1;
       }
@@ -343,7 +350,9 @@ export function demand(s, flat, u, live = linked(s)) {
     if (s.economy.taxRate > 100) why.push("High taxes");
   }
   score = Math.max(1, score);
-  const fair = Math.round(450 + u.quality * 200 + score * 5);
+  const fair = Math.round(
+    (450 + u.quality * 200 + score * 5) * (1 + (s.housingPremium || 0) / 100),
+  );
   const ratio = u.rent / fair;
   const chance = Math.min(
     0.92,
@@ -378,23 +387,31 @@ export function applications(s, random = Math.random) {
   const stamp = s.day * 24 + Math.floor(s.clock);
   if (!s.community || stamp % 2 || s.round === stamp) return;
   s.round = stamp;
-  if (s.economy && s.satisfaction < unhappy) return;
+  let reservations = 0;
+  if (s.economy) {
+    if (s.satisfaction < unhappy || s.census?.named >= namedLimit) return;
+    for (const o of s.objects)
+      for (const u of o.units || []) if (u.expected) reservations++;
+    if (reservations >= 4) return;
+  }
   const graph = network(s.objects),
     live = linked(s, graph);
   for (const f of s.objects.filter((o) => o.units)) {
     if (s.economy && (!f.connected || f.abandoned)) continue;
-    if (!f.units.some((u) => !u.occupied && !u.unlisted && !u.expected))
+    if (!f.units.some((u) => !leased(u) && !u.unlisted && !u.expected))
       continue;
     if (f.zoned && !accessRoute(graph, f)) continue;
     for (const u of f.units) {
       if (
         !u.unlisted &&
         s.day >= (u.listAfter || 0) &&
-        !u.occupied &&
+        !leased(u) &&
         !u.expected &&
         random() < demand(s, f, u, live).chance
-      )
+      ) {
         u.expected = true;
+        if (s.economy && ++reservations >= 4) return;
+      }
     }
   }
 }
@@ -452,10 +469,12 @@ export function tick(s, random = Math.random) {
             : f.environment?.air
               ? "due to pollution"
               : "due to low satisfaction");
+        if (s.economy) record(s, "departures", countUnit(u));
         u.occupied = false;
       }
     }
   }
+  if (s.economy) migrate(s, random);
   neighbourhoodDay(s, random);
   if (s.community) lifeDay(s, random);
   s.notice = civicDay(s, random) || s.notice;

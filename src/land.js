@@ -1,17 +1,22 @@
 // The highway follows the northern edge of the first row.
 export const size = 36;
-export const tiles = Array.from({ length: 54 }, (_, id) => {
-  const col = id % 9,
-    row = Math.floor(id / 9),
+export const tiles = Array.from({ length: 77 }, (_, id) => {
+  // Preserve IDs 0–53 from pre-expansion saves.
+  const col = id < 54 ? id % 9 : id < 66 ? ((id - 54) % 2 ? 9 : -1) : id - 67,
+    row =
+      id < 54 ? Math.floor(id / 9) : id < 66 ? Math.floor((id - 54) / 2) : 6,
     x = (col - 4) * size,
     z = (row - 1) * size;
   const tier = Math.max(0, Math.abs(col - 4) - 1) + Math.max(0, row - 2);
-  const need = [0, 25, 100, 250, 500, 1000, 2000][tier];
+  const need =
+    id >= 54
+      ? [4000, 7500, 12000, 20000, 35000][Math.max(0, tier - 4)]
+      : [0, 100, 500, 1500, 4000, 7500, 12000][tier];
   return {
     id,
     x,
     z,
-    name: String.fromCharCode(65 + col) + (row + 1),
+    name: String.fromCharCode(col === -1 ? 75 : 65 + col) + (row + 1),
     need,
     price: tier ? 3000 + 1000 * tier + (row === 0 ? 1000 : 0) : 0,
   };
@@ -32,12 +37,14 @@ export function initLand(s) {
       .map((t) => t.id);
     if (old) s.legacyRadius = old;
   }
-  for (const o of s.objects) if (o.highway && o.north) o.len = 360;
+  for (const o of s.objects) if (o.highway && o.north) o.len = 432;
 }
 export function tileAt(x, z) {
   const col = Math.floor((x + 162) / size),
     row = Math.floor((z + 54) / size);
-  if (col < 0 || col >= 9 || row < 0 || row >= 6) return null;
+  if (col < -1 || col > 9 || row < 0 || row > 6) return null;
+  if (row === 6) return tiles[67 + col];
+  if (col === -1 || col === 9) return tiles[54 + 2 * row + Number(col === 9)];
   return tiles[row * 9 + col];
 }
 export function owns(s, x, z) {
