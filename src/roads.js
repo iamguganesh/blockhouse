@@ -171,14 +171,18 @@ export function lane(points, offset) {
 export function ramp(x, z, side, inbound, tip) {
   const sign = inbound ? -1 : 1;
   const dx = tip.x - x;
+  // Ease into the street heading before reaching the pavement.
+  const slope = (dx - sign * 0.54) / 5.6;
   const high = inbound ? 4.65 : 2.25;
   const controls =
     side === 1
       ? [
           [sign * 13, 1.94, 0],
           [sign * 9, 2.55, 0],
-          [sign * 4, 3.05, 0],
-          [dx + sign * 0.22, 3.72, 0],
+          [sign * 4 + slope * 2.4, 2.75, 0],
+          [dx - slope * 2 + sign * 1.35, 3.24, 0],
+          [dx - slope * 1.6 + sign * 0.62, 3.87, 0],
+          [dx - slope * 0.95 + sign * 0.23, 4.65, 0],
           [dx, 5.6, 0],
         ]
       : [
@@ -187,8 +191,8 @@ export function ramp(x, z, side, inbound, tip) {
           [-sign * 6, -5.3, high * 0.65],
           [-sign * 2, -5.8, high],
           [sign * 0.58, -3.3, high],
-          [sign * 0.58, 0, 2.45],
-          [dx, 2.6, 1.55],
+          [dx + sign * 0.3, 0, 2.45],
+          [dx - slope * 2.2 + sign * 0.15, 2.6, 1.55],
           [dx, 5.6, 0],
         ];
   const result = [];

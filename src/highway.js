@@ -66,6 +66,7 @@ export function highwayTraffic(scene) {
   let cars = [],
     key = "",
     net;
+  const lens = new THREE.SphereGeometry(0.5, 10, 6);
   const signals = new THREE.Group();
   scene.add(signals);
   const intersections = new THREE.Mesh(
@@ -235,20 +236,34 @@ export function highwayTraffic(scene) {
             lit,
           );
         const curb = wide ? -2.47 : -1.39;
-        part(setback, curb, 1.23, 0.105, 2.2, 0.105, 0x29323a);
+        part(setback, curb, 1.23, 0.145, 2.2, 0.145, 0x29323a);
+        part(setback, curb, 0.42, 0.27, 0.44, 0.27, 0x29323a);
+        part(setback, curb, 1.58, 0.17, 0.15, 0.17, 0xffba3a);
         part(setback, curb, 2.22, 0.36, 1.05, 0.39, 0x15212c);
         Object.keys(colors).forEach((name, i) => {
           const bulb = part(
             setback,
             curb,
             1.91 + i * 0.31,
-            0.53,
+            0.49,
             0.28,
-            0.54,
+            0.48,
             colors[name],
             true,
           );
-          bulb.userData = { name, main, j };
+          // A top lens shares the active bulb's instance batch, so the
+          // current phase stays legible from a steep camera angle.
+          const cap = part(
+            setback,
+            curb,
+            2.79,
+            0.36,
+            0.135,
+            0.36,
+            colors[name],
+            true,
+          );
+          cap.userData = bulb.userData = { name, main, j };
         });
         part(
           setback,
@@ -293,12 +308,21 @@ export function highwayTraffic(scene) {
     signals.clear();
     for (const group of batches.values()) {
       const first = group[0],
-        mesh = new THREE.InstancedMesh(box, first.material, group.length);
+        mesh = new THREE.InstancedMesh(
+          first.userData.name ? lens : box,
+          first.material,
+          group.length,
+        );
       group.forEach((part, i) => {
         part.updateMatrix();
         mesh.setMatrixAt(i, part.matrix);
       });
-      if (first.userData.name) lamps.push({ ...first.userData, mesh });
+      if (first.userData.name) {
+        mesh.name = "Signal " + first.userData.name;
+        mesh.visible =
+          phase(first.userData.j, first.userData.main) === first.userData.name;
+        lamps.push({ ...first.userData, mesh });
+      }
       mesh.castShadow = !first.userData.name;
       mesh.receiveShadow = true;
       signals.add(mesh);

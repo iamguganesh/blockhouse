@@ -100,6 +100,7 @@ export function indexPlants({ m, spots, source }) {
 export function modelKey(o, profile, exits) {
   return JSON.stringify([
     o.type,
+    o.type === "lamp" && o.cond === 0,
     o.x,
     o.z,
     o.a,

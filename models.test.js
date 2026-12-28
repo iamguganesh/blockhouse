@@ -128,3 +128,58 @@ test("new wardrobe and headwear reuse geometry and retain independent poses", ()
     }
   }
 });
+
+import { Box3, Scene } from "three";
+import { highwayTraffic } from "./src/highway.js";
+import { fresh } from "./src/sim.js";
+test("one-cell houses fit their gardens and keep compact roofs across four depths", () => {
+  const yards = new Set();
+  for (const lotD of [1, 3, 5, 7])
+    for (let style = 0; style < 7; style++) {
+      const o = Object.assign(make("flat", style * 2, 0), {
+        lotW: 1,
+        lotD,
+        style,
+      });
+      const root = model(o);
+      check(root, "narrow home");
+      root.traverse((m) => {
+        if (m.name.endsWith("garden")) yards.add(m.name);
+      });
+      const bounds = new Box3().setFromObject(root, true);
+      assert.ok(bounds.min.x >= o.x - 0.501 && bounds.max.x <= o.x + 0.501);
+      assert.ok(
+        bounds.min.z >= -lotD / 2 - 0.001 && bounds.max.z <= lotD / 2 + 0.001,
+      );
+      const shell = new Box3().setFromObject(
+        root.getObjectByName("Cottage"),
+        true,
+      );
+      assert.ok(shell.max.z - shell.min.z < 2);
+      addFloor(o);
+      assert.ok(
+        new Box3().setFromObject(model(o), true).max.y > bounds.max.y + 0.5,
+      );
+    }
+  assert.equal(yards.size, 2);
+});
+test("lamp lenses survive reduced detail and signal caps follow the crossing phase", () => {
+  const lamp = model(make("lamp", 0, 0)).getObjectByName("Streetlight lens");
+  assert.ok(lamp.userData.essential);
+  const scene = new Scene(),
+    update = highwayTraffic(scene),
+    s = fresh();
+  s.objects.push(Object.assign(make("road", 0, -20, 0, 30), { signal: 0 }));
+  const net = update.rebuild(s.objects);
+  const light = net.lights[0];
+  for (const stage of ["green", "amber", "red"]) {
+    light.stage = stage;
+    update(s, 0);
+    const lit = [];
+    scene.traverse((m) => {
+      if (m.name.startsWith("Signal ") && m.visible)
+        lit.push([m.name, m.count]);
+    });
+    assert.deepEqual(lit, [["Signal " + stage, 4]]);
+  }
+});

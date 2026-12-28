@@ -4674,7 +4674,7 @@ const groups = [
     ],
   ],
   ["Services", "◆", [["bank"], ["security"], ["lamp"]]],
-  ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ["fence"]]],
+  ["Outdoors", "♣", [["park"], ["tree"], ["bench"]]],
 ];
 function bar() {
   $("bar").replaceChildren();
@@ -5938,7 +5938,12 @@ renderer.setAnimationLoop((now) => {
     if (far !== g.userData.far) {
       g.userData.far = far;
       g.traverse((m) => {
-        if (m.isMesh && !m.userData.own && !m.userData.load)
+        if (
+          m.isMesh &&
+          !m.userData.own &&
+          !m.userData.load &&
+          !m.userData.essential
+        )
           m.visible =
             !far ||
             (!m.userData.small &&

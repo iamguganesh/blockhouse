@@ -353,7 +353,14 @@ export function step(net, cars, seconds, others = [], state) {
             const d = (e.x - c.x) * c.side - 13;
             return d >= 0 && d < travel && (!e.next || net.time >= e.next);
           });
-          if (entry && !cars.some((o) => o.entry === entry && o.s < 20)) {
+          // Give articulated loads room to complete the turn before admitting another visitor.
+          if (
+            entry &&
+            !freight.some(
+              (t) => Math.abs(t.x - entry.x) < 13 && Math.abs(t.z - h.z) < 10,
+            ) &&
+            !cars.some((o) => o.entry === entry && o.s < 20)
+          ) {
             const choices = entry.routes.filter((r) => r.side === c.side);
             c.route = choices[entry.index++ % choices.length];
             c.paid = false;

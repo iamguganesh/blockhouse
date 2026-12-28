@@ -196,3 +196,277 @@ export function home(g, o, glass) {
   cap.position.y = 0.26 + o.floors * 1.7;
   g.add(cap);
 }
+
+// Keep garden geometry independent of the number of storeys. Each lot
+// reuses a small set of baked meshes even when a street has many houses.
+export function garden(g, o, w, d) {
+  const seed = Math.abs(Math.round(31 * o.x + 47 * o.z) + 19 * (o.style || 0));
+  const fenced = seed % 5 < 2;
+  const compact = w < 2;
+  const k = compact ? 0.33 : Math.min(1, w / 4, d / 4);
+  const yard = miniature(
+    "garden:" + [w, d, fenced, seed % 3].join("/"),
+    (part) => {
+      const box = (...a) => part("block", ...a);
+      const bush = (x, z, size) => {
+        part("stone", 0x28624b, x, 0.26 * size, z, size, 0.67 * size, size);
+        part(
+          "stone",
+          0x76a64e,
+          x + 0.08 * size,
+          0.42 * size,
+          z,
+          0.78 * size,
+          0.62 * size,
+          0.74 * size,
+        );
+      };
+      const edge = w / 2 - 0.11 * k;
+      if (fenced) {
+        const rail = (x, z, width, depth) =>
+          box(
+            seed % 3 === 0 ? wood : milk,
+            x,
+            0.34 * k,
+            z,
+            width,
+            0.09 * k,
+            depth,
+          );
+        if (compact) {
+          for (let i = 0; i < 5; i++)
+            box(milk, 0.05 + 0.1 * i, 0.115, d / 2 - 0.035, 0.043, 0.23, 0.045);
+          rail(0.25, d / 2 - 0.035, 0.44, 0.052);
+        }
+        const n = Math.ceil(w / (0.33 * k));
+        for (let i = 0; i <= n; i++)
+          box(
+            milk,
+            -edge + (2 * edge * i) / n,
+            0.29 * k,
+            -d / 2 + 0.1 * k,
+            0.14 * k,
+            0.58 * k,
+            0.115 * k,
+          );
+        rail(0, -d / 2 + 0.1 * k, 2 * edge, 0.09 * k);
+        for (const side of [-1, 1]) {
+          const length = Math.min(d - 0.24 * k, 4 * k);
+          rail(side * edge, -d / 2 + 0.1 * k + length / 2, 0.08 * k, length);
+          for (let i = 1; i <= 4; i++)
+            box(
+              milk,
+              side * edge,
+              0.26 * k,
+              -d / 2 + 0.1 * k + (length * i) / 4,
+              0.12 * k,
+              0.52 * k,
+              0.12 * k,
+            );
+        }
+      }
+      if (compact) {
+        box([0x82a956, 0x76a353, 0x8eb760][seed % 3], 0, 0.012, 0, w, 0.03, d);
+        bush(0.326, d / 2 - 0.138, 0.23);
+        if (d > 2) {
+          const back = -d / 2 + 0.45;
+          box(0xb67a52, 0, 0.047, back, 0.76, 0.05, 0.58);
+          for (let i = 0; i < 5; i++)
+            box(0xe7b481, 0, 0.075, back - 0.24 + i * 0.12, 0.75, 0.014, 0.018);
+          part("tube", wood, -0.21, 0.32, back, 0.08, 0.6, 0.08);
+          part(
+            "stone",
+            seed % 3 ? 0x438244 : 0xd98b40,
+            -0.21,
+            0.64,
+            back,
+            0.54,
+            0.67,
+            0.55,
+          );
+          bush(0.24, back + 0.18, 0.37);
+          if (d >= 5 && seed % 3 === 1) {
+            // A shaded picnic table and stepping stones.
+            const z = back + 1.12;
+            part("tube", milk, 0, 0.23, z, 0.45, 0.065, 0.45);
+            part("tube", wood, 0, 0.34, z, 0.048, 0.65, 0.048);
+            part("taper", 0xf2ae3f, 0, 0.69, z, 0.78, 0.16, 0.78);
+            for (const side of [-1, 1])
+              box(wood, 0, 0.13, z + side * 0.3, 0.49, 0.17, 0.12);
+            for (let i = 0; i < (d >= 7 ? 6 : 2); i++)
+              box(
+                milk,
+                0.11 * Math.cos(i * 3),
+                0.04,
+                z + 0.65 + i * 0.39,
+                0.3,
+                0.036,
+                0.26,
+              );
+          } else if (d >= 5 && seed % 3 === 2) {
+            const length = d >= 7 ? 1.68 : 1.08;
+            if (d >= 7) {
+              const z = back + 3.24;
+              for (let i = -1; i <= 1; i++)
+                box(milk, -0.17, 0.052, z + i * 0.35, 0.26, 0.052, 0.28);
+              for (const i of [-1, 1]) bush(0.24, z + i * 0.38, 0.33);
+              part("tube", wood, 0.22, 0.42, z, 0.061, 0.78, 0.061);
+              part("stone", 0x498251, 0.22, 0.85, z, 0.51, 0.83, 0.51);
+            }
+            for (const x of [-0.14, 0.14])
+              part("tube", slate, x, 0.182, back + 0.7, 0.029, 0.21, 0.029);
+            box(milk, 0, 0.06, back + 0.68 + length / 2, 0.67, 0.09, length);
+            box(
+              0x45acc8,
+              0,
+              0.114,
+              back + 0.68 + length / 2,
+              0.56,
+              0.027,
+              length - 0.13,
+            );
+            for (const side of [-1, 1])
+              bush(0.27 * side, back + 0.98 + length, 0.32);
+          } else if (d >= 5) {
+            for (let i = 0; i < (d >= 7 ? 5 : 2); i++) {
+              const z = back + 0.72 + i * 0.55;
+              box(0x925332, 0.17, 0.062, z, 0.43, 0.08, 0.43);
+              for (const x of [0.08, 0.26]) bush(x, z, 0.2);
+              box(0xdbc7a7, -0.2, 0.043, z, 0.25, 0.034, 0.36);
+            }
+          }
+        }
+      } else {
+        for (const side of [-1, 1])
+          bush(side * (w / 2 - 0.42 * k), -d / 2 + 0.48 * k, 0.7 * k);
+      }
+    },
+  );
+  yard.name = fenced ? "Picket garden" : "Open garden";
+  g.add(yard);
+}
+
+// One-cell frontages have a dedicated floor plan instead of stretching a
+// five-metre villa to the full depth of a narrow lot.
+export function cottage(g, o, d, glass) {
+  const style = o.style || 0;
+  const [wall, accent, roof] = [
+    [0xffe6bc, 0x28576a, 0xb34530],
+    [0x648b91, 0xffc657, 0x284251],
+    ...designs,
+  ][style];
+  const deep = d > 2;
+  const length = deep
+    ? [1.28, 1.32, 1.04, 1.38, 1.22, 1.16, 1.34][style]
+    : 0.59;
+  const front = d / 2 - (deep ? 0.54 : 0.29),
+    mid = front - length / 2;
+  const width = [0.76, 0.83, 0.75, 0.79, 0.84, 0.78, 0.8][style];
+  const height = [0.64, 0.76, 0.71, 0.8, 0.7, 0.65, 0.74][style];
+  const roofLine = 0.095 + height * o.floors;
+  const body = miniature(
+    "cottage:" + [style, d, o.floors].join("/"),
+    (part) => {
+      const box = (...a) => part("block", ...a);
+      box(0xb9ac92, 0, 0.071, mid, width + 0.04, 0.1, length + 0.04);
+      box(
+        wall,
+        0,
+        (roofLine + 0.095) / 2,
+        mid,
+        width,
+        roofLine - 0.095,
+        length,
+      );
+      box(milk, -0.17, 0.34, front + 0.019, 0.256, 0.5, 0.046);
+      box(accent, -0.17, 0.33, front + 0.047, 0.209, 0.47, 0.024);
+      box(0xffbd4b, -0.103, 0.31, front + 0.067, 0.031, 0.031, 0.025);
+      box(0xd8c8ae, -0.17, 0.075, front + 0.13, 0.33, 0.094, 0.23);
+      if (deep) box(0xf6e5c9, -0.17, 0.048, front + 0.38, 0.29, 0.04, 0.31);
+      const porch = style % 2 === 0;
+      box(
+        roof,
+        porch ? 0 : -0.17,
+        0.614,
+        front + 0.11,
+        porch ? width + 0.045 : 0.34,
+        0.045,
+        0.22,
+        0.12,
+      );
+      if (porch)
+        for (const x of [-0.33, 0.33])
+          box(milk, x, 0.35, front + 0.19, 0.037, 0.54, 0.037);
+      for (let i = 0; i < o.floors; i++) {
+        const y = 0.095 + (i + 0.52) * height;
+        box(
+          milk,
+          0,
+          0.095 + (i + 1) * height,
+          mid,
+          width + 0.04,
+          0.046,
+          length + 0.035,
+        );
+        for (const x of i ? [-0.17, 0.17] : [0.17]) {
+          box(milk, x, y, front + 0.021, 0.263, 0.305, 0.044);
+          box(accent, x, y - 0.155, front + 0.055, 0.292, 0.035, 0.075);
+        }
+        for (const sign of [-1, 1])
+          for (const z of deep ? [mid - 0.29, mid + 0.29] : [mid]) {
+            box(milk, (sign * width) / 2, y, z, 0.04, 0.32, 0.258);
+            box(slate, sign * (width / 2 + 0.022), y, z, 0.016, 0.265, 0.208);
+          }
+      }
+      if (style === 3 || style === 6) {
+        const tilt = style === 6 ? 0.18 : 0;
+        box(
+          roof,
+          0,
+          roofLine + 0.09,
+          mid,
+          width + 0.092,
+          0.086,
+          length + 0.093,
+          0,
+          0,
+          tilt,
+        );
+        if (!tilt)
+          for (const x of [-0.17, 0.17])
+            box(0x366688, x, roofLine + 0.18, mid, 0.31, 0.045, 0.424, 0.17);
+      } else {
+        const rise = style === 2 ? 0.42 : style === 5 ? 0.21 : 0.32;
+        const pitch = Math.atan2(rise, width / 2);
+        part("gable", wall, 0, roofLine, mid, width, rise, length);
+        for (const sign of [-1, 1]) {
+          const blade = (color, y, z, h, l) =>
+            box(
+              color,
+              (sign * width) / 4,
+              y,
+              z,
+              Math.hypot(width / 2, rise) + 0.088,
+              h,
+              l,
+              0,
+              0,
+              -sign * pitch,
+            );
+          blade(roof, roofLine + rise / 2 + 0.027, mid, 0.058, length + 0.103);
+          blade(milk, roofLine + rise / 2 + 0.017, front + 0.057, 0.046, 0.018);
+        }
+        box(accent, 0, roofLine + 0.113, front + 0.015, 0.108, 0.107, 0.025);
+        if (style !== 5) {
+          box(brick, 0.212, roofLine + 0.23, mid - 0.128, 0.128, 0.46, 0.129);
+          box(slate, 0.212, roofLine + 0.47, mid - 0.128, 0.162, 0.045, 0.162);
+        }
+      }
+    },
+  );
+  body.name = "Cottage";
+  g.add(body);
+  for (let i = 0; i < o.floors; i++)
+    for (const x of i ? [-0.17, 0.17] : [0.17])
+      glass(x, 0.095 + (i + 0.52) * height, front + 0.05, 0.214, 0.25);
+}

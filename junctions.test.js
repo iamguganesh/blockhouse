@@ -111,3 +111,42 @@ test("a curved road is one trip with no signals on its bends", () => {
   assert.equal(n.entries.length, 1);
   assert.ok(n.entries[0].routes[0].points.some((p) => p.x > 16));
 });
+
+test("short and diagonal highway connections keep clearing under peak visitor demand", () => {
+  for (const [length, angle] of [
+    [16, 0],
+    [22, 0.35],
+    [40, -0.6],
+    [70, -0.15],
+  ]) {
+    const s = fresh(),
+      net = layout(s.objects),
+      cars = spawn(net.h);
+    step(net, cars, 1);
+    s.objects.push(
+      make(
+        "road",
+        (Math.sin(angle) * length) / 2,
+        net.h.z + (Math.cos(angle) * length) / 2,
+        Math.PI / 2 + angle,
+        length,
+      ),
+    );
+    const joined = layout(s.objects);
+    joined.interval = 1.6;
+    const returned = new Set(),
+      waits = new Map();
+    for (let i = 0; i < 2600; i++) {
+      const local = cars.filter((c) => c.route);
+      step(joined, cars, 0.05);
+      for (const c of local) {
+        if (!c.route) returned.add(c.side);
+        const prior = waits.get(c);
+        const stopped = c.route && prior?.s === c.s ? prior.stopped + 1 : 0;
+        assert.ok(stopped < 240, "stalled at " + length + " m, angle " + angle);
+        waits.set(c, { s: c.s, stopped });
+      }
+    }
+    assert.equal(returned.size, 2);
+  }
+});
