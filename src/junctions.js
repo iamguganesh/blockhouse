@@ -1,9 +1,10 @@
+import { pathCrossings, stripes } from "./footways.js";
 import { mapTolls, collectToll, firstGate } from "./tolls.js";
 import { crossing, speedFactor } from "./streets.js";
 import { network, dist, lane, curved, atDistance, elevation } from "./roads.js";
 
 // A crossing is a set of approaches, not every seam in a curved street.
-export function layout(objects) {
+export function junctionGraph(objects) {
   const h = objects.find((o) => o.highway),
     nodes = new Map(),
     roads = network(objects, undefined, true);
@@ -63,6 +64,11 @@ export function layout(objects) {
       const j = crossing(road);
       if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
     }
+  for (const { road, along } of pathCrossings(objects)) {
+    const j = crossing({ ...road, signal: along });
+    if (!lights.some((k) => dist(j, k) < 5))
+      lights.push({ ...j, road, automatic: true });
+  }
   for (const j of lights) {
     for (const arm of j.arms)
       arm.wide = objects.some(
@@ -75,7 +81,12 @@ export function layout(objects) {
             o.len / 2 + 1,
       );
     j.wide = j.arms.some((a) => a.wide);
+    j.stripes = stripes(j);
   }
+  return { h, all, lights };
+}
+export function layout(objects) {
+  const { h, all, lights } = junctionGraph(objects);
   const entries = [],
     ramps = new Map();
   for (const start of all) {
@@ -255,6 +266,26 @@ export function control(j, cars, dt) {
     } else if (j.stage === "red" && j.elapsed >= 4) {
       j.stage = "green";
       j.elapsed = 0;
+    }
+    return;
+  }
+  if (j.stage === "green" && j.request && j.elapsed >= 3) {
+    j.stage = "amber";
+    j.elapsed = 0;
+    j.walkPhase = true;
+    j.request = false;
+    return;
+  }
+  if (j.walkPhase) {
+    if (j.stage === "amber" && j.elapsed >= 1.2) {
+      j.stage = "red";
+      j.elapsed = 0;
+      j.request = false;
+    } else if (j.stage === "red" && j.elapsed >= 4) {
+      j.stage = "green";
+      j.elapsed = 0;
+      j.walkPhase = false;
+      j.main = !j.main;
     }
     return;
   }

@@ -36,7 +36,7 @@ export function citymap(jump, switchCity) {
     scale = 1,
     x0 = 0,
     z0 = 0;
-  const modes = ["Districts", "Traffic", "Utilities"];
+  const modes = ["Districts", "Traffic", "Utilities", "Walking"];
   block.querySelector("#place").onclick = switchCity;
   block.querySelector("#layer").onclick = (e) => {
     layer = (layer + 1) % 3;
@@ -127,6 +127,40 @@ export function citymap(jump, switchCity) {
       ctx.fillRect(-w / 2, -d / 2, w, d);
       ctx.restore();
     }
+    if (layer === 3) {
+      for (const o of s.objects) {
+        if (o.cond === 0 || o.highway || !["road", "path"].includes(o.type))
+          continue;
+        ctx.save();
+        ctx.translate(o.x, o.z);
+        ctx.rotate(-o.a);
+        if (o.type === "path") {
+          ctx.fillStyle = "#ffbc54";
+          ctx.fillRect(-o.len / 2, -0.52, o.len, 1.04);
+        } else {
+          ctx.fillStyle = "#243e50";
+          ctx.fillRect(-o.len / 2, -box2(o).d / 2, o.len, box2(o).d);
+          ctx.fillStyle = "#54e3cb";
+          for (const side of [-1, 1])
+            ctx.fillRect(
+              -o.len / 2,
+              side * (o.wide ? 2.48 : 1.38) - 0.32,
+              o.len,
+              0.64,
+            );
+        }
+        ctx.restore();
+      }
+      ctx.fillStyle = "white";
+      for (const home of s.objects)
+        for (const unit of home.units || [])
+          for (const person of unit.family || []) {
+            if (!person.path?.length || person.ride?.on) continue;
+            ctx.beginPath();
+            ctx.arc(person.x, person.z, 1.8 / scale, 0, 2 * Math.PI);
+            ctx.fill();
+          }
+    }
     ctx.translate(target.x, target.z);
     ctx.rotate(-yaw);
     ctx.lineWidth = 3 / scale;
@@ -138,6 +172,7 @@ export function citymap(jump, switchCity) {
       "Green homes · Blue retail · Gold industry · Violet offices",
       "Green flowing · Amber busy · Red overloaded",
       "Coral needs service · Aqua supplied",
+      "Teal sidewalks · Gold pavement · White walkers",
     ][layer];
   };
 }

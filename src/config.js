@@ -34,7 +34,7 @@ export const ITEMS = {
   gate: I("Entrance gate", 3.8, 0.65, 950, 12),
   flat: I("House", 5, 5, 8000, 200),
   road: I("Road", 0, 3.32, 120, 3, true),
-  path: I("Path", 0, 1, 60, 1, true),
+  path: I("Walking pavement", 0, 1, 60, 1, true),
   parking: I("Parking", 5, 3.4, 1200, 30),
   park: I("Park", 7, 7, 3000, 80),
   store: I("Store", 5, 3.6, 4500, 100),

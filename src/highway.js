@@ -94,7 +94,7 @@ export function highwayTraffic(scene) {
   }
   function rebuild(objects) {
     const id = objects
-      .filter((o) => ["road", "bridge", "circle"].includes(o.type))
+      .filter((o) => ["road", "path", "bridge", "circle"].includes(o.type))
       .map((o) => [
         o.id,
         o.x,

@@ -1,3 +1,23 @@
+import { walkingCost, waitForCrossing } from "./footways.js";
+import { junctionGraph } from "./junctions.js";
+const walkCache = new WeakMap();
+function walkNetwork(objects, lanes) {
+  const key = lanes
+    .map((o) =>
+      [o.type, o.x, o.z, o.a, o.len, o.wide, o.signal, o.toll?.offset].join(
+        ",",
+      ),
+    )
+    .join(";");
+  const cached = walkCache.get(objects);
+  if (cached?.key === key) return cached.cost;
+  const cost = walkingCost(
+    lanes,
+    junctionGraph(objects).lights.flatMap((j) => j.stripes),
+  );
+  walkCache.set(objects, { key, cost });
+  return cost;
+}
 import { wet } from "./climate.js";
 import { bankDistance } from "./river.js";
 import { admit, venues, showing, chair, seatsAt } from "./shows.js";
@@ -150,17 +170,16 @@ export function route(objects, start, end, pad = 0.12) {
     (o) =>
       o.cond !== 0 && (o.type === "road" || (pad < 0.5 && o.type === "path")),
   );
-  const crossings = lanes.filter((o) => Number.isFinite(o.signal));
+  const walkCost = pad < 0.5 ? walkNetwork(objects, lanes) : null;
   const barriers = objects.filter((o) => !o.len);
 
   const ok = (p) =>
     Math.abs(p.x) < 163 &&
     p.z >= -80 &&
     p.z < 163 &&
-    (bankDistance(p.x, p.z) >= 0 ||
-      lanes.some((o) => o.type === "road" && contains(o, p))) &&
+    (bankDistance(p.x, p.z) >= 0 || lanes.some((o) => contains(o, p))) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
-      lanes.some((o) => o.type === "road" && contains(o, p))) &&
+      lanes.some((o) => contains(o, p))) &&
     !barriers.some((o) => contains(o, p, pad));
   if (!ok(end)) return null;
 
@@ -210,31 +229,22 @@ export function route(objects, start, end, pad = 0.12) {
     }
     for (const [dx, dz] of offsets) {
       const key = p.key + dx * 2048 + dz * 2;
-      if (best.get(key) <= p.g + 0.5) continue;
+      if (best.get(key) <= p.g + 0.45) continue;
       const next = { x: p.x + dx, z: p.z + dz };
-      const onLane = lanes.some(
-        (o) =>
-          contains(o, next) && (o.type === "path" || !contains(o, next, -0.58)),
-      );
-      const jaywalking =
-        pad < 0.5 &&
-        !onLane &&
-        crossings.some(
-          (o) =>
-            contains(o, next, -0.5) &&
-            Math.abs(
-              (next.x - o.x) * Math.cos(o.a) -
-                (next.z - o.z) * Math.sin(o.a) -
-                o.signal,
-            ) > 0.5,
-        );
       const g =
-        p.g + (jaywalking ? 2.6 : onLane ? 0.5 : pad > 0.5 ? 1.8 : 0.68);
+        p.g +
+        (walkCost
+          ? walkCost(next)
+          : lanes.some((o) => contains(o, next) && !contains(o, next, -0.58))
+            ? 0.5
+            : 1.8);
       if (best.get(key) <= g) continue;
       const q = { x: p.x + dx, z: p.z + dz, key, g, prev: p };
       if (!ok(q)) continue;
       best.set(key, g);
-      q.f = g + Math.abs(end.x - q.x) + Math.abs(end.z - q.z);
+      q.f =
+        g +
+        (walkCost ? 0.9 : 1) * (Math.abs(end.x - q.x) + Math.abs(end.z - q.z));
       push(q);
     }
   }
@@ -381,6 +391,17 @@ function choices(s, p, home, u, open, crowd) {
             (a, c) => (p.relations[c.id] || 0) - (p.relations[a.id] || 0),
           )[0];
         action = "Visiting " + friend.name;
+        // Favour nearby hosts when the trip can start or end on a footpath.
+        if (
+          distance(home, b) < 18 &&
+          open.some(
+            (o) =>
+              o.type === "path" &&
+              (contains(o, facility(b).entrance, 6) ||
+                contains(o, facility(home).entrance, 6)),
+          )
+        )
+          score += 5;
         why =
           p.relations[friend.id] > 0
             ? "Catching up with a friend"
@@ -681,7 +702,11 @@ export function routines(s) {
           path = trips.get(key)?.slice();
         }
         if (!path && action !== "Home" && action !== "Sheltering") continue;
-        if (!same && finish) path.unshift(finish);
+        if (!same && finish) {
+          const next = route(s.objects, point, finish);
+          if (!next) continue;
+          path.unshift(...next);
+        }
         crowd.set(p.dest, (crowd.get(p.dest) || 1) - 1);
         crowd.set(b.id, (crowd.get(b.id) || 0) + 1);
         if (!same) {
@@ -915,35 +940,7 @@ export function resolveVisits(s) {
   }
 }
 // Check the next steps across the kerb, ignoring walkers following the sidewalk.
-export function waitAtLight(p, lights) {
-  if (!p.path?.length) return false;
-  for (const j of lights) {
-    if (!j.ped || Math.hypot(p.x - j.x, p.z - j.z) > (j.wide ? 3.6 : 2.5))
-      continue;
-    const c = Math.cos(j.road.a),
-      s = Math.sin(j.road.a);
-    const side = (q) => (q.x - j.x) * s + (q.z - j.z) * c;
-    const start = side(p);
-    if (
-      Math.abs(start) < (j.wide ? 2.03 : 0.99) ||
-      Math.abs(start) > (j.wide ? 3.05 : 1.95)
-    )
-      continue;
-    const next = p.path.at(-1);
-    if (Math.abs(side(next)) >= Math.abs(start)) continue;
-    if (Math.abs((next.x - j.x) * c - (next.z - j.z) * s) > 1.4) continue;
-    if (
-      !p.path
-        .slice(j.wide ? -9 : -6)
-        .some((q) => side(q) * Math.sign(start) < 0.55)
-    )
-      continue;
-    if (j.stage === "red" && j.elapsed < (j.wide ? 1.25 : 2.2)) return false;
-    j.request = true;
-    return true;
-  }
-  return false;
-}
+export const waitAtLight = waitForCrossing;
 export function walk(p, step, lights) {
   while (step > 0 && p.path?.length) {
     if (lights && waitAtLight(p, lights)) return true;

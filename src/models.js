@@ -936,9 +936,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   if (t === "path") {
-    ribbon(g, o, 1, 0xd8c7a4, 0, 0.09);
-    for (const side of [-1, 1])
-      ribbon(g, o, 0.08, 0x987054, side * 0.46, 0.102);
+    g.add(pavement(o, profile));
     return g;
   }
   const b = sub(g, 0, 0, 0),

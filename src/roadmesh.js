@@ -7,11 +7,13 @@ export function roadProfiles(objects) {
   const ends = new Map(),
     profiles = new Map();
   for (const road of objects) {
-    if (road.type !== "road" || road.highway) continue;
+    if (!["road", "path"].includes(road.type) || road.highway) continue;
     profiles.set(road, {});
     for (const sign of [-1, 1]) {
       const half = (sign * road.len) / 2;
       const key =
+        road.type +
+        ":" +
         Math.round(1000 * (road.x + half * Math.cos(road.a))) +
         ":" +
         Math.round(1000 * (road.z - half * Math.sin(road.a)));
@@ -125,11 +127,30 @@ export function pavement(o, profile, preview) {
   }
   const sand = o.surface === "sand",
     dirt = sand || o.surface === "gravel";
-  if (preview) strip(o.wide ? 5.52 : 3.32, 0xffffff, 0, 0.28);
-  else if (o.wide) {
+  function paving(offset, width, lift) {
+    // Transverse expansion joints share the tessellated surface and draw call.
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1],
+        b = rows[i],
+        length = distances[i] - distances[i - 1];
+      if (length < 0.5) continue;
+      strip(width, 0x918778, offset, lift, [
+        blend(a, b, 1 - 0.048 / length),
+        b,
+      ]);
+    }
+  }
+  if (preview)
+    strip(o.type === "path" ? 1 : o.wide ? 5.52 : 3.32, 0xffffff, 0, 0.28);
+  else if (o.type === "path") {
+    strip(1, 0xe3c6a1, 0, 0.082);
+    paving(0, 0.86, 0.09);
+    for (const side of [-1, 1]) strip(0.075, 0xb28260, 0.463 * side, 0.094);
+  } else if (o.wide) {
     strip(4.4, 0x414c59, 0, 0.12);
     for (const side of [-1, 1]) {
-      strip(0.56, 0xbcc3c5, side * 2.48, 0.17);
+      strip(0.56, 0xd2d0c9, side * 2.48, 0.17);
+      paving(side * 2.48, 0.51, 0.18);
       strip(0.082, 0xf2f1dc, side * 2.13, 0.15);
       strip(0.052, 0xffbd4d, side * 0.07, 0.15);
       dashes(side * 1.1, 0.065, 0xeeeade);
@@ -144,7 +165,8 @@ export function pavement(o, profile, preview) {
         for (const tire of [0.24, 0.79])
           strip(0.13, sand ? 0xb7844b : 0x756f68, side * tire, 0.13);
       } else {
-        strip(0.56, 0xb9babb, side * 1.38, 0.16);
+        strip(0.56, 0xd2cec5, side * 1.38, 0.16);
+        paving(side * 1.38, 0.5, 0.17);
         strip(0.09, 0xe6e1d9, side * 1.13, 0.18);
         strip(0.045, 0xeeeade, side * 0.99, 0.125);
       }

@@ -1,3 +1,4 @@
+import { curbSnap } from "./footways.js";
 import { placementGhost } from "./feel/ghost.js";
 import { feedback } from "./feel/feedback.js";
 import { animateMaterial, skyMotion } from "./feel/atmosphere.js";
@@ -1549,6 +1550,7 @@ function allowsJunction(o, b) {
   );
 }
 const fits = (b) =>
+  !(b.type === "path" && state.objects.some((o) => o.highway && hit(o, b))) &&
   [
     ...corners(b),
     [b.x, b.z],
@@ -1562,7 +1564,7 @@ const fits = (b) =>
       (bankDistance(x, z) > 0.6 ||
         (["road", "path"].includes(b.type) &&
           !(Math.abs(x - quay.x) < 1.5 && Math.abs(z - quay.z) < 3))) &&
-      (b.type === "road" || !inside(WOODS, x, z, 0)),
+      (["road", "path"].includes(b.type) || !inside(WOODS, x, z, 0)),
   ) &&
   !state.zones?.some((q) =>
     q.plots.some(([x, z, a, lotW, lotD]) =>
@@ -1584,6 +1586,7 @@ const fits = (b) =>
       o !== b.original &&
       !(o.type === "road" && !o.highway && b.type === "gate") &&
       !(b.type === "road" && (o.type === "gate" || o.type === "tree")) &&
+      !(b.type === "path" && o.type === "tree") &&
       !allowsJunction(o, b) &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
       hit(o, b),
@@ -2510,6 +2513,17 @@ function highwayStart() {
   cam.zoom = 0.74;
   cam.updateProjectionMatrix();
 }
+function linearTool() {
+  return build?.type === "path" || build?.type === "road";
+}
+function plannedSegments(points) {
+  return planStreets(points, build.mode).map((r) => ({
+    ...r,
+    type: build.type,
+    surface: build.surface,
+    tunnel: build.tunnel,
+  }));
+}
 function previewStreet(points, segments, ok) {
   clearPlan();
   const profiles = roadProfiles([...state.objects, ...segments]);
@@ -2535,6 +2549,17 @@ function previewStreet(points, segments, ok) {
           0.09,
         );
     }
+  }
+  if (build.type === "path") {
+    for (const r of state.objects)
+      if (r.type === "path" && r.cond !== 0)
+        for (const side of [-0.5, 0.5])
+          pin({
+            x: r.x + Math.cos(r.a) * side * r.len,
+            z: r.z - Math.sin(r.a) * side * r.len,
+          });
+    for (const point of points) pin(point, true);
+    return;
   }
   for (const j of through.net().lights) pin(j);
 
@@ -2566,6 +2591,8 @@ function roadPoint(p) {
   const point = { x: p.x, z: p.z },
     prev = build.points.at(-1);
   if (build.free) return point;
+  if (build.type === "path")
+    return curbSnap(state.objects, point, Math.min(1.6, 1.1 / cam.zoom));
   return guidedPoint(
     state.objects,
     point,
@@ -2586,6 +2613,11 @@ function pickTerrain(lift = 0) {
 }
 let roadHover;
 function roadNotice(segments) {
+  if (
+    build.type === "path" &&
+    segments.some((b) => state.objects.some((o) => o.highway && hit(o, b)))
+  )
+    return "Keep clear of highway";
   const unowned = segments.some((r) =>
     [...corners(r), [r.x, r.z]].some(([x, z]) => !owns(state, x, z)),
   );
@@ -2604,11 +2636,7 @@ function removeTrees(segments) {
   if (trees.size) state.objects = state.objects.filter((o) => !trees.has(o));
 }
 function placeRoad(points, finish = false) {
-  const segments = planStreets(points, build.mode).map((r) => ({
-    ...r,
-    surface: build.surface,
-    tunnel: build.tunnel,
-  }));
+  const segments = plannedSegments(points);
   if (!segments.length) return note("Choose an end point");
   if (!segments.every(fits)) return note(roadNotice(segments));
   const cost = segments.reduce((sum, r) => sum + capitalCost(r), 0);
@@ -2618,7 +2646,7 @@ function placeRoad(points, finish = false) {
   removeTrees(segments);
   for (const r of segments)
     state.objects.push({
-      ...make("road", r.x, r.z, r.a, r.len),
+      ...make(r.type, r.x, r.z, r.a, r.len),
       surface: r.surface,
       capital: capitalCost(r),
       tunnel: r.tunnel,
@@ -2627,7 +2655,7 @@ function placeRoad(points, finish = false) {
   roadHover = null;
   changed();
   if (finish) close();
-  else
+  else if (build.type === "road")
     showCells(
       frontage(state.objects.slice(-segments.length), fits),
       [],
@@ -2652,11 +2680,7 @@ function hoverRoad(e) {
       ? points
       : [...points, q];
   roadHover = next;
-  const segments = planStreets(next, build.mode).map((r) => ({
-    ...r,
-    surface: build.surface,
-    tunnel: build.tunnel,
-  }));
+  const segments = plannedSegments(next);
   const valid = segments.every(fits);
   previewStreet(next, segments, valid);
   const info = $("routeInfo");
@@ -2669,39 +2693,46 @@ function hoverRoad(e) {
 function roadPanel() {
   roadHover = null;
   const points = build.points,
-    segments = planStreets(points, build.mode).map((r) => ({
-      ...r,
-      surface: build.surface,
-      tunnel: build.tunnel,
-    }));
+    segments = plannedSegments(points);
   const ok = segments.length && segments.every(fits);
   const cost = segments.reduce((n, r) => n + capitalCost(r), 0);
   const length = segments.reduce((n, r) => n + r.len, 0);
   previewStreet(points, segments, ok);
+  const path = build.type === "path";
   const connected =
-    ok && linked({ objects: [...state.objects, ...segments] }).has(segments[0]);
+    !path &&
+    ok &&
+    linked({ objects: [...state.objects, ...segments] }).has(segments[0]);
   const status = !points.length
-    ? "Tap a white point or open land"
+    ? path
+      ? "Pavement · Drag from a curb or tap to start"
+      : "Tap a white point or open land"
     : !length
       ? "Tap an end · Build or Enter"
       : length.toFixed(1) +
         " m · " +
         cash(cost) +
         (ok
-          ? connected
-            ? " · ✓ Linked"
-            : " · Isolated"
+          ? path
+            ? " · Walk only"
+            : connected
+              ? " · ✓ Linked"
+              : " · Isolated"
           : " · " + roadNotice(segments)) +
         (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
-    [
-      build.tunnel ? "Tunnel ×3" : "Surface",
-      () => {
-        build.tunnel = !build.tunnel;
-        refresh();
-      },
-    ],
+    ...(path
+      ? []
+      : [
+          [
+            build.tunnel ? "Tunnel ×3" : "Surface",
+            () => {
+              build.tunnel = !build.tunnel;
+              refresh();
+            },
+          ],
+        ]),
     [
       build.mode || "Curved",
       () => {
@@ -2726,7 +2757,7 @@ function roadPanel() {
         refresh();
       },
     ],
-    ...(points.length < 2 && state.objects.some((o) => o.highway)
+    ...(!path && points.length < 2 && state.objects.some((o) => o.highway)
       ? [
           [
             "Highway",
@@ -3545,7 +3576,7 @@ function refresh() {
       build.office
     )
       return zonePanel();
-    if (build.type === "road") return roadPanel();
+    if (linearTool()) return roadPanel();
   }
   if (build) {
     const it = ITEMS[build.type],
@@ -4091,6 +4122,8 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
+        if (type === "path")
+          card.querySelector("span").textContent = "Pavement";
         if (name === "Zones" && props?.special && !props.unlock) {
           card.querySelector("span").textContent = props.special;
           card.style.borderBottom =
@@ -4311,11 +4344,17 @@ function tap(x, y) {
   ) {
     return zonePick(pickTerrain(0.21));
   }
-  if (!build.original && build.type === "road") {
+  if (!build.original && linearTool()) {
     const q = roadPoint(p),
       last = build.points.at(-1);
     const h = state.objects.find((o) => o.highway);
-    if (h && build.points.length === 1 && last.z === h.z && q.z === h.z) {
+    if (
+      build.type === "road" &&
+      h &&
+      build.points.length === 1 &&
+      last.z === h.z &&
+      q.z === h.z
+    ) {
       build.points = [q];
       return refresh();
     }
@@ -4393,7 +4432,7 @@ el.onpointerdown = (e) => {
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
     if (
-      build?.type === "road" &&
+      linearTool() &&
       !build.original &&
       !build.points.length &&
       e.button === 0 &&
@@ -4434,7 +4473,7 @@ el.onpointermove = (e) => {
       } else hover = null;
     }
     if (
-      build?.type === "road" &&
+      linearTool() &&
       !build.original &&
       !pts.size &&
       e.pointerType === "mouse"
@@ -4479,7 +4518,7 @@ el.onpointermove = (e) => {
     return;
   }
   if (
-    build?.type === "road" &&
+    linearTool() &&
     !build.original &&
     !(e.buttons & 2) &&
     !e.shiftKey &&
@@ -4521,8 +4560,7 @@ el.onpointerup = (e) => {
   const dragged = zoneDrag?.started;
   zoneDrag = null;
   pts.delete(e.pointerId);
-  if (!pts.size && multi && build?.type === "road" && !build.original)
-    refresh();
+  if (!pts.size && multi && linearTool() && !build.original) refresh();
   if (
     !pts.size &&
     !multi &&
@@ -4530,14 +4568,14 @@ el.onpointerup = (e) => {
     (moved < 10 ||
       (e.button === 0 &&
         !e.shiftKey &&
-        build?.type === "road" &&
+        linearTool() &&
         !build.original &&
         build.points.length))
   )
     tap(e.clientX, e.clientY);
 };
 el.onpointerleave = () => {
-  if (!pts.size && build?.type === "road" && !build.original) refresh();
+  if (!pts.size && linearTool() && !build.original) refresh();
 };
 el.onpointercancel = (e) => {
   zoneDrag = null;
@@ -4890,7 +4928,7 @@ function hour() {
 }
 addEventListener("keydown", (e) => {
   if (
-    build?.type === "road" &&
+    linearTool() &&
     !build.original &&
     !e.target.matches?.("input,textarea,select")
   ) {
