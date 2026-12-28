@@ -52,9 +52,9 @@ export function report(s, pressure = zoneDemand(s)) {
     }
     if (o.type === "landfill" || o.type === "recycling")
       garbage += o.capacity || 0;
+    if (o.units || o.type === "bin") backlog += o.waste || 0;
     if (o.units) {
       waste += o.population || 0;
-      backlog += o.waste || 0;
     }
     jobs += o.jobs || 0;
   }

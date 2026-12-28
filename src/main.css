@@ -1389,3 +1389,28 @@ header button:hover,
 #panel button.siteLoad .capacity {
   margin: 2px 0;
 }
+#panel:has(#deathReport) {
+  max-height: min(64dvh, 620px);
+}
+#deathReport article {
+  border-top: 1px solid #c9dcd8;
+  padding: 10px 0;
+}
+#panel #deathReport article b {
+  font-size: 14px;
+}
+#deathReport article div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#deathReport article span {
+  flex: 1;
+  color: #206055;
+  font-size: 12px;
+  font-weight: 650;
+}
+#panel #deathReport article button {
+  font-size: 12px;
+  padding: 7px 9px;
+}

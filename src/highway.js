@@ -329,6 +329,7 @@ export function highwayTraffic(scene) {
       ),
       ...(state.trips || []),
       ...buses,
+      ...(net.van ? [net.van] : []),
     ];
     step(net, cars, dt, others, state);
     for (const mesh of trim) mesh.count = 0;

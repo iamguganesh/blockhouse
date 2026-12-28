@@ -100,10 +100,12 @@ export function network(objects, stops, includeEnds = false) {
       }
       let nearest,
         limit = 12;
-      const door = building.type?.startsWith("bus")
-        ? building
-        : facility(building).entrance;
-      if (building.type?.startsWith("bus")) limit = 4.5;
+      const door =
+        building.type === "bin" || building.type?.startsWith("bus")
+          ? building
+          : facility(building).entrance;
+      if (building.type === "bin" || building.type?.startsWith("bus"))
+        limit = 4.5;
       for (const r of roads) {
         if (r.highway || r.bridge || r.ring) continue;
         const point = project(r, door),
@@ -160,13 +162,13 @@ export function lane(points, offset) {
     return { x: p.x - dz * k, z: p.z + dx * k };
   });
 }
-export function curved(points) {
+export function curved(points, bend = 1.45) {
   const path = [points[0]];
   for (let i = 1; i < points.length - 1; i++) {
     const a = points[i - 1],
       b = points[i],
       c = points[i + 1];
-    const radius = Math.min(1.45, dist(a, b) * 0.45, dist(b, c) * 0.45);
+    const radius = Math.min(bend, dist(a, b) * 0.45, dist(b, c) * 0.45);
     if (radius < 0.03) {
       path.push(b);
       continue;
@@ -265,7 +267,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
 }
 
 // Route a removal van from the highway to the closest connected curb.
-export function accessRoute(graph, home) {
+export function accessRoute(graph, home, outbound = false) {
   const door = facility(home).entrance;
   let best;
   for (const [r, nodes] of graph) {
@@ -283,7 +285,7 @@ export function accessRoute(graph, home) {
       best = { score, line };
     }
   }
-  return best && curved(lane(best.line, 0.52));
+  return best && curved(lane(outbound ? best.line.reverse() : best.line, 0.52));
 }
 
 export function atDistance(points, distance) {
@@ -375,6 +377,8 @@ export function serviceMap(objects) {
             "busstand",
             "recycling",
             "landfill",
+            "bin",
+            "graveyard",
             "clinic",
             "security",
             "firehouse",

@@ -5,18 +5,19 @@ export const wallLimit = (o) => (o.wall ? 120 * (o.level || 1) : 0);
 export const wallCount = (o) =>
   (o.wallNames?.length || 0) + (o.wallLocals || 0);
 export const waiting = (s) =>
-  (s.funeralQueue?.length || 0) + (s.localQueue || 0);
+  (s.pickups?.length || 0) +
+  (s.funeralQueue?.length || 0) +
+  (s.localQueue || 0);
 export const inUse = (s, o) =>
   !!(
+    s.pickups?.some((m) => m.home === o.id) ||
+    (o.type === "bin" &&
+      (o.waste || s.trips?.some((t) => t.to === o.id || t.cargo?.[o.id]))) ||
     o.stored ||
     plotCount(o) ||
     wallCount(o) ||
     s.trips?.some((t) => t.base === o.id || t.transfer === o.id)
   );
-export function queueLocal(s) {
-  if ((s.peak || 0) >= 7500 || s.objects.some((o) => o.type === "graveyard"))
-    s.localQueue = (s.localQueue || 0) + 1;
-}
 export function placeMemorial(s, site, m) {
   (site.memorials ??= []).push({ name: m.name, day: m.day });
   if (m.kin?.length) {
@@ -46,10 +47,15 @@ export function serveBurials(s) {
       }
     }
     // A large backlog can fill both new niches and plots in one pass.
-    const freePlots = plotLimit(o) - plotCount(o);
+    const freePlots = Math.max(
+      0,
+      plotLimit(o) -
+        plotCount(o) -
+        Number(!!s.trips?.some((t) => t.kind === "hearse" && t.base === o.id)),
+    );
     const niches = Math.min(
       wallLimit(o) - wallCount(o),
-      Math.max(0, waiting(s) - freePlots),
+      Math.max(0, queue.length + (s.localQueue || 0) - freePlots),
     );
     const locals = Math.min(niches, s.localQueue || 0);
     if (locals > 0) {

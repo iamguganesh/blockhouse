@@ -1,4 +1,4 @@
-import { queueLocal } from "./capacity.js";
+import { logDeath, hazard } from "./deaths.js";
 // Named households retain their own stories. Other leases store a headcount
 // per unit (per wing in larger apartment blocks), never a population multiplier.
 export const namedLimit = 96;
@@ -105,10 +105,11 @@ export function migrate(s, random = Math.random) {
         (450 + 200 * u.quality + happy * 5) * (1 + s.housingPremium / 100);
       const affordability = Math.exp(Math.min(0.4, 4 * (1 - u.rent / fair)));
       if (u.locals) {
-        if (random() < 0.00035 * u.locals) {
+        const cause = hazard(s, o, null, random);
+        if (cause || random() < 0.00035 * u.locals) {
           u.locals--;
           record(s, "deaths");
-          queueLocal(s);
+          logDeath(s, o, u, null, cause || "Natural causes");
         }
         if (u.locals && (!viable || u.rent > fair * 1.4) && random() < 0.2) {
           const n = Math.min(u.locals, 1 + Math.floor(random() * 4));

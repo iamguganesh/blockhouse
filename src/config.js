@@ -40,6 +40,7 @@ export const ITEMS = {
   park: I("Park", 7, 7, 3000, 80),
   store: I("Store", 5, 3.6, 4500, 100),
   security: I("Security post", 2.4, 2.4, 2600, 90),
+  bin: I("Street bin", 0.68, 0.68, 95, 2),
   lamp: I("Roadside lamp", 0.8, 0.8, 300, 10),
   tree: I("Tree", 1.4, 1.4, 150, 2),
   bench: I("Bench", 1.6, 0.8, 200, 3),

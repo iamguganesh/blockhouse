@@ -1,3 +1,5 @@
+import { toss, binLimit } from "./life.js";
+import { loadSack } from "./models.js";
 import {
   plotCount,
   plotLimit,
@@ -112,6 +114,7 @@ const icons = Object.fromEntries(
     url,
   ]),
 );
+icons.bin = new URL("./bin.svg", import.meta.url).href;
 icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
   activeIncident,
@@ -152,7 +155,6 @@ import {
   guidedPoint,
   planStreets,
   snap,
-  atDistance,
   accessRoute,
   network,
 } from "./roads.js";
@@ -165,7 +167,7 @@ import {
   requester,
   nearby,
 } from "./progress.js";
-import { shuttle } from "./community.js";
+import { shuttle, vanPose } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
 import { frontage, marquee, nearestCell, selection, lots } from "./frontage.js";
 import {
@@ -809,6 +811,7 @@ function renderDispatch(dt) {
       scene.add(m);
       serviceModels.set(t, m);
     }
+    m.visible = !t.queued;
     m.position.set(t.x, height(t.x, t.z) + 0.16 + (t.lift || 0), t.z);
     const dx = Math.sin(t.angle) * 0.45,
       dz = Math.cos(t.angle) * 0.45;
@@ -825,6 +828,12 @@ function renderDispatch(dt) {
       (lamp, i) => (lamp.visible = Math.floor(motionTime * 3.2 + i) % 2 === 0),
     );
     const working = t.wait > 0 && !t.returning;
+    const site = properties.get(t.to)?.o;
+    loadSack(
+      m,
+      working && t.kind === "waste" && site?.type === "bin" ? site : null,
+      t,
+    );
     lift.visible = working && t.kind === "waste";
     lift.rotation.x = 1.9 * Math.sin(t.wait * 1.63);
     crew.visible = working;
@@ -874,6 +883,7 @@ function watchTrip(t) {
   tracking = t;
   panel(tripStatus(state, t), [
     ["Fleet", fleetDesk],
+    ...(t.kind === "hearse" ? [["Deaths", () => deathReport()]] : []),
     ["Stop", close],
   ]);
 }
@@ -1872,9 +1882,120 @@ function capacityDesk() {
   });
   lockCard(buttons[sites.length + 1], "graveyard");
 }
+function deathReport(page = 0) {
+  close();
+  screen = () => deathReport(page);
+  const pending = state.pickups || [],
+    log = state.deathLog || [],
+    count = pending.length + log.length;
+  page = Math.min(page, Math.max(0, Math.ceil(count / 6) - 1));
+  const entries = [...pending, ...log].slice(page * 6, page * 6 + 6);
+  const trips = new Map(
+    (state.trips || [])
+      .filter((t) => t.kind === "hearse")
+      .map((t) => [t.caseId, t]),
+  );
+  const sites = state.objects.filter((o) => o.type === "graveyard" && o.cond);
+  const space = sites.some((o) => plotCount(o) < plotLimit(o));
+  const total = changes(state).deaths;
+  const actions = [];
+  if (page) actions.push(["Previous", () => deathReport(page - 1)]);
+  if ((page + 1) * 6 < count)
+    actions.push(["Next", () => deathReport(page + 1)]);
+  actions.push(["Capacity", capacityDesk], ["Close", close]);
+  panel(
+    '<section id="deathReport"><b>Deaths</b><small>' +
+      total +
+      " in 7 days · " +
+      pending.length +
+      " awaiting burial</small></section>",
+    actions,
+  );
+  const box = $("deathReport");
+  if (!count)
+    box.insertAdjacentHTML(
+      "beforeend",
+      "<small>No deaths recorded since the register opened.</small>",
+    );
+  for (const m of entries) {
+    const t = trips.get(m.id),
+      site = properties.get(m.site)?.o;
+    const status = m.completed
+      ? m.site
+        ? "Buried · Day " + m.completed
+        : "Regional burial"
+      : t
+        ? tripStatus(state, t)
+        : !sites.length
+          ? "Build or repair a graveyard"
+          : !space
+            ? "No free plots"
+            : sites.every((o) => state.trips?.some((v) => v.base === o.id))
+              ? "Waiting for hearse"
+              : "Check road access";
+    const card = document.createElement("article");
+    const title = document.createElement("b");
+    title.textContent = m.name + (m.age ? " · " + m.age : "") + " — " + m.cause;
+    card.append(title);
+    const details = document.createElement("small");
+    details.textContent =
+      "Day " +
+      m.day +
+      " · " +
+      m.season +
+      " · " +
+      m.weather +
+      " · Home (" +
+      Math.round(m.x) +
+      ", " +
+      Math.round(m.z) +
+      "), unit " +
+      m.room;
+    card.append(details);
+    const controls = document.createElement("div");
+    const tag = document.createElement("span");
+    tag.textContent = status;
+    controls.append(tag);
+    function action(name, fn) {
+      const b = document.createElement("button");
+      b.textContent = name;
+      b.onclick = fn;
+      controls.append(b);
+    }
+    action("Locate", () => {
+      const home = properties.get(m.home)?.o;
+      close();
+      target.set(m.x, 0, m.z);
+      cam.zoom = 1.2;
+      zoom(1);
+      showMark(
+        {
+          type: "flat",
+          x: m.x,
+          z: m.z,
+          a: home?.a || 0,
+          lotW: home?.lotW,
+          lotD: home?.lotD,
+        },
+        0xf3ae41,
+      );
+      panel("<b>Place of death</b><small id=deathLocation></small>", [
+        ["Deaths", () => deathReport(page)],
+        ...(t ? [["Follow hearse", () => watchTrip(t)]] : []),
+        ["Close", close],
+      ]);
+      $("deathLocation").textContent = title.textContent + " · Day " + m.day;
+    });
+    if (t) action("Follow", () => watchTrip(t));
+    else if (site) action("Graveyard", () => focus(site));
+    card.append(controls);
+    box.append(card);
+  }
+}
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
+    ["Deaths", () => deathReport()],
     ["Capacity", capacityDesk],
     ["Population", populationReport],
     ["Finances", finances],
@@ -3139,8 +3260,10 @@ function capacityBar(n, max, title) {
 function garbageDesk() {
   close();
   screen = garbageDesk;
-  const types = ["landfill", "recycling"];
-  const bases = state.objects.filter((o) => types.includes(o.type));
+  const types = ["landfill", "recycling", "bin"];
+  const bases = state.objects.filter(
+    (o) => o.type !== "bin" && types.includes(o.type),
+  );
   const trips = (state.trips || []).filter((t) => t.kind === "waste");
   const waiting = state.objects.reduce((n, b) => n + (b.waste || 0), 0);
   panel(
@@ -3148,7 +3271,7 @@ function garbageDesk() {
       waiting +
       " kg waiting · " +
       trips.length +
-      " trucks on duty</small><small>Trucks leave automatically from either facility, 06:00–21:00. Connect homes by road.</small>",
+      " trucks on duty</small><small>Trucks leave automatically from either facility, 06:00–21:00. Snap bins to the curb. Connect homes and bins by road.</small>",
     [
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
@@ -3194,7 +3317,9 @@ function fleetDesk() {
       o.type,
     ),
   );
-  const waiting = state.objects.filter((o) => o.units && o.waste > 0);
+  const waiting = state.objects.filter(
+    (o) => (o.units || o.type === "bin") && o.waste > 0,
+  );
   const count = waiting.reduce((n, o) => n + o.waste, 0);
   panel(
     "<b>Service fleet</b><strong>" +
@@ -3455,6 +3580,7 @@ function populationReport() {
       (state.housingPremium || 0) +
       "% market rent</small>",
     [
+      ["Deaths", () => deathReport()],
       ["Milestones", milestones],
       ["City goals", goalPanel],
       ["Close", close],
@@ -4005,7 +4131,9 @@ function refresh() {
           ? build.from
             ? "Tap where it ends."
             : "Tap where it starts."
-          : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + quote(state, build)}`,
+          : build.type === "bin"
+            ? "Tap a street to snap a bin to its curb"
+            : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + quote(state, build)}`,
         [...undoOptions(), ["Done", close]],
       );
     const cover = protections.find((p) => p.type === build.type);
@@ -4025,6 +4153,7 @@ function refresh() {
       highlight(build, build.type === "clinic" ? 22 : 24);
     const ok =
         fits(build) &&
+        (build.type !== "bin" || build.curb) &&
         (!build.type.startsWith("bus") || roadside(state.objects, build, 4.5)),
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
@@ -4053,7 +4182,7 @@ function refresh() {
     const warning = access || blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${label(build)} · ₹${cost} · ${!ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : guidance}`,
+      `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : guidance}`,
       [
         [
           move ? "Move here" : "Build",
@@ -4378,6 +4507,16 @@ function refresh() {
         actions.push(["Landfills", garbageDesk]);
       }
     }
+    if (o.type === "bin") {
+      html +=
+        capacityBar(o.waste || 0, binLimit(o), "Street waste · kg") +
+        "<small>" +
+        (o.uses || 0) +
+        " uses · " +
+        (o.collected ? "Last pickup on day " + o.collected : "No pickups yet") +
+        "</small>";
+      actions.push(["Garbage collection", garbageDesk]);
+    }
     if (o.type === "graveyard") {
       html +=
         capacityBar(plotCount(o), plotLimit(o), "Burial plots") +
@@ -4400,6 +4539,7 @@ function refresh() {
           }),
           !o.cond || state.money < 1800,
         ]);
+      actions.push(["Deaths", () => deathReport()]);
       actions.push([
         "Another graveyard",
         () => placeService("graveyard"),
@@ -4828,8 +4968,10 @@ function tap(x, y) {
     });
     return refresh();
   }
-  if (build.type === "lamp") {
-    const near = roadside(state.objects, p);
+  if (build.type === "lamp" || build.type === "bin") {
+    const near = roadside(state.objects, p, build.type === "bin" ? 4.5 : 3);
+    if (build.type === "bin")
+      build.curb = !!near && !near.road.bridge && !near.road.ring;
     Object.assign(build, near ? near.lamp : { x: p.x, z: p.z });
     if (near)
       build.a =
@@ -5366,6 +5508,7 @@ function landShop() {
 }
 function daily() {
   state.clock = 0;
+  const priorDeaths = state.nextDeath || 0;
   const msg = tick(state);
   if (state.redevelop) {
     delete state.redevelop;
@@ -5376,6 +5519,8 @@ function daily() {
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
   sync();
+  if (state.nextDeath > priorDeaths)
+    note(state.nextDeath - priorDeaths + " passed away · Reports → Deaths");
   resetLines();
   save(state);
 }
@@ -5556,7 +5701,7 @@ renderer.setAnimationLoop((now) => {
     if (build?.cells) refresh();
     else if ($("reports")) screen?.();
   }
-  const message = shuttle(state, dt * speed);
+  const message = shuttle(state, dt * speed, through.net());
   if (message) {
     note(message);
     sync();
@@ -5574,13 +5719,15 @@ renderer.setAnimationLoop((now) => {
   through.net().buses = buses;
   const previousTolls = state.tollIncome;
   through(state, dt * speed, buses, cam);
+  through.net().visitors = through.cars().filter((c) => c.route);
+  if (through.net().van) through.net().visitors.push(through.net().van);
   if (previousTolls !== state.tollIncome) {
     $("money").textContent = cash(state.money);
     if ($("passes") && screen) screen();
   }
   if (lines.length) {
     const finished = runLines(state, lines, active, through.net(), dt * speed, [
-      ...through.cars().filter((c) => c.route),
+      ...through.net().visitors,
       ...Object.values(state.vehicles).filter((c) =>
         ["Arriving", "Leaving"].includes(c.status),
       ),
@@ -5619,17 +5766,13 @@ renderer.setAnimationLoop((now) => {
   }
   van.visible = !!state.shuttle?.path;
   if (van.visible) {
-    const { time, path, length } = state.shuttle;
-    const { x, z, angle } = atDistance(
-      path,
-      length * Math.min(1, time / 3, (8 - time) / 4),
-    );
+    const { x, z, angle } = vanPose(state.shuttle);
     van.position.set(
       x,
       height(x, z) + 0.16 + elevation(state.objects, { x, z }, angle),
       z,
     );
-    van.rotation.y = angle + Math.PI * Math.min(1, Math.max(0, time - 3));
+    van.rotation.y = angle;
     van.scale.setScalar(0.79);
   }
   neighbourhood.update(state, target, now, dt * speed, through.net().lights);
@@ -5701,6 +5844,10 @@ renderer.setAnimationLoop((now) => {
       (state.graphics === "low" && cam.zoom < 1) ||
       Math.hypot(x - target.x, z - target.z) > 25;
     p.raining = state.weather === "Rain";
+    if (!moving && toss(state, p, b, dt * speed)) {
+      schedule(state);
+      if (sel === b) refresh();
+    }
     if (m.visible) gesture(m, p, byId.get(p.partner), motionTime, moving);
     if (p === follow) {
       target.x = x;
@@ -5724,7 +5871,7 @@ renderer.setAnimationLoop((now) => {
       document.activeElement?.id !== "room"
     )
       refresh();
-    else if (screen) screen();
+    else if (screen && !$("deathReport")) screen();
   }
   const extent = (Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
   for (const g of world.children) {

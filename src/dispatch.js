@@ -1,3 +1,6 @@
+import { laneGap, obstructed } from "./spacing.js";
+import { dispatchHearses, inter } from "./deaths.js";
+import { serveBurials } from "./capacity.js";
 import { collectionEnabled } from "./progression.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
@@ -9,6 +12,7 @@ export const units = {
   firehouse: "Fire engine",
   clinic: "Ambulance",
   waste: "Garbage truck",
+  hearse: "Hearse",
 };
 export const activeIncident = (s) =>
   s.incident && s.clock >= (s.incident.opens || 0) ? s.incident : null;
@@ -69,7 +73,7 @@ function depart(t, from, to, path) {
 }
 function launch(s, kind, base, to, path) {
   s.nextTrip = (s.nextTrip || 0) + 1;
-  const t = { id: s.nextTrip, kind, base: base.id, cargo: {} };
+  const t = { id: s.nextTrip, kind, base: base.id, cargo: {}, queued: true };
   depart(t, base, to, path);
   (s.trips ??= []).push(t);
   return t;
@@ -124,6 +128,11 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if (t.kind === "hearse")
+    return (
+      "Hearse · " +
+      (t.returning ? "To graveyard" : t.wait ? "Collecting" : "To home")
+    );
   const phase = t.returning
     ? "Returning"
     : t.transfer
@@ -164,7 +173,9 @@ export function baseStatus(s, base) {
     return "Full";
   if (s.clock < 6 || s.clock >= 21) return "Starts 06:00";
   if (available(base) <= 0) return "Daily limit";
-  const waiting = s.objects.filter((o) => o.units && o.waste > 0);
+  const waiting = s.objects.filter(
+    (o) => (o.units || o.type === "bin") && o.waste > 0,
+  );
   if (waiting.length && !waiting.some((home) => routes(s)(base, home)))
     return "No road to bins";
   return "Standby";
@@ -179,7 +190,7 @@ function stop(s, base, from, t) {
   const candidates = s.objects
     .filter(
       (o) =>
-        o.units &&
+        (o.units || o.type === "bin") &&
         o.waste > 0 &&
         !s.trips?.some(
           (other) => other !== t && other.to === o.id && other.kind === "waste",
@@ -224,6 +235,12 @@ function transfer(s, base) {
   return false;
 }
 export function schedule(s) {
+  if (s.pickups?.length) {
+    serveBurials(s);
+    dispatchHearses(s, routes(s), (base, home, path) =>
+      launch(s, "hearse", base, home, path),
+    );
+  }
   const e = activeIncident(s);
   if (
     e &&
@@ -277,6 +294,21 @@ function arrive(s, t) {
     t.done = true;
     return;
   }
+  if (t.kind === "hearse") {
+    if (t.returning) {
+      inter(s, t, base);
+      t.done = true;
+      return;
+    }
+    const path = routes(s)(target, base);
+    if (!base.cond || !path) {
+      t.done = true;
+      return;
+    }
+    t.returning = true;
+    depart(t, target, base, path);
+    return;
+  }
   if (t.transfer) {
     const site = lookup(s, t.transfer);
     if (!site?.cond || !base.cond) {
@@ -297,7 +329,7 @@ function arrive(s, t) {
     t.bulk = Math.min(
       site.stored,
       Math.max(0, available(base)),
-      s.objects.some((o) => o.units && o.waste > 0)
+      s.objects.some((o) => (o.units || o.type === "bin") && o.waste > 0)
         ? Math.ceil(base.capacity / 2)
         : base.capacity,
     );
@@ -361,11 +393,31 @@ export function serviceStep(s, seconds, signals) {
   const cars = Object.values(s.vehicles || {}).filter(
     (v) => v.status === "Arriving" || v.status === "Leaving",
   );
+  const traffic = [
+    ...cars,
+    ...s.trips,
+    ...(signals?.buses || []),
+    ...(signals?.visitors || []),
+  ];
   const steps = Math.ceil(seconds * 24),
     dt = seconds / steps;
   for (let i = 0; i < steps; i++)
     for (const t of s.trips) {
       if (t.done) continue;
+      if (t.queued) {
+        if (
+          traffic.some(
+            (o) =>
+              o !== t &&
+              !o.done &&
+              !o.queued &&
+              dist(o, t) < 3.25 &&
+              Math.abs((o.lift || 0) - (t.lift || 0)) < 1.1,
+          )
+        )
+          continue;
+        t.queued = false;
+      }
       const p = t.path[t.index];
       if (!p) {
         t.wait += dt;
@@ -383,7 +435,7 @@ export function serviceStep(s, seconds, signals) {
       );
       const last = t.index === t.path.length - 1;
       const max = Math.min(
-        t.kind === "waste"
+        t.kind === "waste" || t.kind === "hearse"
           ? 4.2 * speedFactor(signals, t)
           : 7 *
               (lookup(s, t.base)?.funding ?? 1) *
@@ -391,45 +443,30 @@ export function serviceStep(s, seconds, signals) {
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
-      t.velocity = Math.min(max, t.velocity + dt * 4);
+      const gap = laneGap(t, traffic, angle);
+      t.velocity = Math.min(max, t.velocity + dt * 4, Math.sqrt(12 * gap));
       if (
         signals &&
-        (t.kind === "waste" || t.returning || signals.lights.some((j) => j.ped))
+        (t.kind === "waste" ||
+          t.kind === "hearse" ||
+          t.returning ||
+          signals.lights.some((j) => j.ped))
       )
         t.velocity = Math.min(
           t.velocity,
           Math.sqrt(12 * stopGap(signals, t, Math.sin(angle), Math.cos(angle))),
         );
-      const factor = Math.min(1, (t.velocity * dt) / (d || 1));
+      const factor = Math.min(1, Math.min(gap, t.velocity * dt) / (d || 1));
       const next = {
         x: t.x + (p.x - t.x) * factor,
         z: t.z + (p.z - t.z) * factor,
       };
-      const yieldTo = s.trips.some(
-        (v) =>
-          v !== t &&
-          !v.done &&
-          v.id < t.id &&
-          dist(v, next) < 2.3 &&
-          dist(v, next) < dist(v, t) &&
-          Math.abs(
-            (v.x - t.x) * Math.cos(angle) - (v.z - t.z) * Math.sin(angle),
-          ) < 0.86,
-      );
-      const blocked = cars.some(
-        (v) =>
-          dist(v, next) < 2.2 &&
-          dist(v, next) < dist(v, t) &&
-          Math.abs(
-            (v.x - t.x) * Math.cos(angle) - (v.z - t.z) * Math.sin(angle),
-          ) < 0.82 &&
-          Math.abs((v.lift || 0) - (t.lift || 0)) < 1.25,
-      );
-      if (yieldTo || blocked) {
+      next.angle = t.angle + Math.max(-dt * 5, Math.min(dt * 5, delta));
+      if (obstructed(t, next, traffic)) {
         t.velocity = 0;
         continue;
       }
-      t.angle += Math.max(-dt * 5, Math.min(dt * 5, delta));
+      t.angle = next.angle;
       t.x = next.x;
       t.z = next.z;
       t.lift = elevation(s.objects, t, t.angle);

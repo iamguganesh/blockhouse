@@ -1,3 +1,4 @@
+import { laneGap, obstructed } from "./spacing.js";
 import { funding } from "./economy.js";
 import { facility, route, people, contains } from "./life.js";
 import { serviceMap, dist, atDistance, elevation } from "./roads.js";
@@ -258,17 +259,18 @@ export function runLines(s, lines, residents, net, dt, others = []) {
         const dx = Math.sin(r.angle),
           dz = Math.cos(r.angle);
         if (net) step = Math.min(step, stopGap(net, r, dx, dz));
-        for (const c of others) {
-          const x = c.x - r.x,
-            z = c.z - r.z,
-            d = x * dx + z * dz;
+        step = Math.min(step, laneGap(r, others));
+        for (let at = 0; at < step; at += 0.25) {
           if (
-            c !== r &&
-            d > 0 &&
-            Math.abs(x * dz - z * dx) < 0.86 &&
-            Math.cos(c.angle - r.angle) > 0
-          )
-            step = Math.min(step, Math.max(0, d - 3.1));
+            obstructed(
+              r,
+              atDistance(leg.path, l.pos + Math.min(step, at + 0.25)),
+              others,
+            )
+          ) {
+            step = at;
+            break;
+          }
         }
       }
       l.pos += step;

@@ -80,7 +80,13 @@ test("full graveyard queues deaths and the memorial wall keeps the names", () =>
   assert.equal(plotCount(g), 30);
   assert.ok(inUse(s, g));
   g.wall = true;
+  s.objects.push(make("road", 3, 4, 0, 18));
+  settle(s);
+  invalidateRoutes(s);
   serveBurials(s);
+  assert.equal(waiting(s), 1);
+  schedule(s);
+  serviceStep(s, 30);
   assert.equal(waiting(s), 0);
   assert.equal(wallCount(g), 30);
   assert.equal(g.wallNames[0].name, "Resident 0");

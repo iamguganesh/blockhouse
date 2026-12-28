@@ -1,3 +1,4 @@
+import { laneGap, obstructed } from "./spacing.js";
 import { wet } from "./climate.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
@@ -72,7 +73,14 @@ function advance(c, dt, visible, bridges, signals) {
       cap = Math.min(cap, Math.sqrt(Math.max(0, 12 * (gap - 3.8))));
   }
   for (const other of visible) {
-    if (other === c || other.status === "Parked") continue;
+    if (
+      other === c ||
+      other.queued ||
+      other.external ||
+      other.status === "Parked" ||
+      Math.abs((other.lift || 0) - (c.lift || 0)) > 1.1
+    )
+      continue;
     const x = other.x - c.x,
       z = other.z - c.z;
     const ahead = (x * forward + z * across) * (reverse ? -1 : 1);
@@ -82,12 +90,14 @@ function advance(c, dt, visible, bridges, signals) {
         Math.max(0, (ahead - (other.mode === "Bus" ? 3.12 : 2.25)) * 1.6),
       );
   }
+  const gap = laneGap(c, visible, reverse ? angle + Math.PI : angle);
+  cap = Math.min(cap, Math.sqrt(gap * 12));
   const speed = Math.max(
     0,
     Math.min(c.velocity + dt * 3.6, Math.max(c.velocity - dt * 7, cap)),
   );
   c.braking = speed < c.velocity || speed < 0.15;
-  const k = d ? Math.min(1, (speed * dt) / d) : 1;
+  const k = d ? Math.min(1, Math.min(gap, speed * dt) / d) : 1;
   const next = {
     x: c.x + (goal.x - c.x) * k,
     z: c.z + (goal.z - c.z) * k,
@@ -95,7 +105,10 @@ function advance(c, dt, visible, bridges, signals) {
     scale: c.scale,
   };
   next.lift = elevation(bridges, next, heading);
-  if (visible.some((o) => o !== c && overlaps(next, o))) {
+  if (
+    obstructed(c, next, visible) ||
+    visible.some((o) => o !== c && !o.external && overlaps(next, o))
+  ) {
     c.velocity = 0;
     c.braking = true;
     return;
@@ -122,7 +135,12 @@ export function drive(state, seconds, signals) {
   const active = (c) => c.status === "Leaving" || c.status === "Arriving";
   const visible = cars.filter((c) => active(c) || c.status === "Parked");
   const moving = visible.filter(active);
-  for (const b of signals?.buses || []) visible.push({ ...b, scale: 1.05 });
+  for (const o of [
+    ...(signals?.buses || []),
+    ...(signals?.visitors || []),
+    ...(state.trips || []),
+  ])
+    visible.push({ ...o, external: true });
   const bridges = state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
     if (!c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))

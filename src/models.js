@@ -219,6 +219,48 @@ const contact = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 export function serviceVehicle(kind, recycling = false) {
+  if (kind === "hearse") {
+    const g = new THREE.Group(),
+      crew = new THREE.Group(),
+      lift = new THREE.Group();
+    const dark = 0x1b2230,
+      chrome = 0xc6cacf;
+    add(g, dark, 0, 0.43, 0, 0.96, 0.5, 2.72);
+    add(g, dark, 0, 0.84, -0.27, 0.93, 0.56, 2.03);
+    add(g, chrome, 0, 1.15, -0.27, 0.97, 0.06, 2.06);
+    add(g, 0x597581, 0, 0.9, 0.76, 0.85, 0.42, 0.05);
+    add(g, chrome, 0, 0.36, 1.37, 0.99, 0.13, 0.06);
+    add(g, 0x344758, 0, 0.86, -1.3, 0.8, 0.4, 0.05);
+    for (const side of [-1, 1]) {
+      for (const z of [-0.92, 0.92])
+        add(
+          g,
+          0x171b20,
+          side * 0.46,
+          0.25,
+          z,
+          0.43,
+          0.16,
+          0.43,
+          pole,
+        ).rotation.z = Math.PI / 2;
+      add(g, 0x405a69, side * 0.48, 0.87, -0.26, 0.04, 0.4, 1.82);
+      add(g, chrome, side * 0.5, 0.68, -0.26, 0.035, 0.055, 2.14);
+      add(g, 0xd7bb79, side * 0.51, 0.89, -0.62, 0.04, 0.08, 0.83);
+      add(g, 0xffedbe, side * 0.32, 0.52, 1.38, 0.24, 0.12, 0.05, box, true);
+      add(g, 0xb73333, side * 0.4, 0.49, -1.36, 0.12, 0.2, 0.04);
+    }
+    for (const z of [-0.55, 0.55]) {
+      add(crew, dark, 0, 0.49, z, 0.34, 0.68, 0.28);
+      add(crew, 0xad7751, 0, 0.99, z, 0.28, 0.3, 0.29, ball);
+    }
+    add(crew, 0x69402e, 0.32, 0.58, 0, 0.45, 0.3, 1.38);
+    add(crew, 0xe8cd91, 0.32, 0.75, 0, 0.49, 0.06, 1.4);
+    g.add(crew, lift);
+    crew.visible = false;
+    g.userData = { lamps: [], crew, lift };
+    return g;
+  }
   const g = new THREE.Group(),
     waste = kind === "waste",
     police = kind === "security",
@@ -956,6 +998,19 @@ export function model(o, exits = [], profile) {
       ),
     ),
   );
+  if (t === "bin") {
+    add(b, 0x253841, 0, 0.1, 0, 0.64, 0.2, 0.62);
+    add(b, 0x13856c, 0, 0.52, 0, 0.57, 0.8, 0.54);
+    add(b, 0xffca48, 0, 0.8, 0, 0.6, 0.085, 0.56);
+    add(b, 0x203638, 0, 0.95, 0, 0.66, 0.11, 0.62);
+    for (const sign of [-1, 1]) {
+      add(b, 0x34ae84, sign * 0.29, 1.09, 0, 0.07, 0.26, 0.57);
+      add(b, 0xebfff6, 0, 0.56, sign * 0.276, 0.24, 0.22, 0.025);
+      add(b, 0x13856c, 0, 0.56, sign * 0.293, 0.13, 0.12, 0.02);
+    }
+    add(b, 0x15745d, 0, 1.24, 0, 0.68, 0.08, 0.64);
+    return g;
+  }
   if (t === "farm") {
     add(b, 0x926344, 0, -0.45, 0, w, 1, d);
     const field = sub(b, 0, 0.08, 0);
@@ -1696,6 +1751,28 @@ export function batch(root) {
   return root;
 }
 
+export function loadSack(m, bin, t) {
+  let bag = m.userData.sack;
+  if (!bin) {
+    if (bag) bag.visible = false;
+    return;
+  }
+  if (!bag) {
+    bag = m.userData.sack = sub(m, 0, 0, 0);
+    add(bag, 0x273140, 0, 0, 0, 0.46, 0.49, 0.43);
+    add(bag, 0xf8ba52, 0, 0.26, 0, 0.18, 0.08, 0.17);
+  }
+  bag.visible = true;
+  const f = Math.min(1, t.wait / 1.9),
+    a = Math.atan2(bin.x - t.x, bin.z - t.z) - t.angle;
+  const r = Math.hypot(bin.x - t.x, bin.z - t.z) * (1 - f);
+  bag.position.set(
+    Math.sin(a) * r,
+    1.1 + 0.5 * f + 1.4 * Math.sin(Math.PI * f),
+    Math.cos(a) * r - 1.1 * f,
+  );
+  bag.rotation.x = f * 4;
+}
 export function gesture(m, p, partner, time, moving) {
   const [left, right, body, head, , a, b, food, umbrella] = m.children;
   m.userData.pack.visible =
@@ -1940,6 +2017,25 @@ export function gesture(m, p, partner, time, moving) {
   if (!moving && p.activity === "Cooling off in the shade") {
     a.rotation.x = b.rotation.x = -0.8;
     m.rotation.z = 0.08 * beat;
+  }
+  let paper = m.userData.wrapper;
+  if (paper) paper.visible = false;
+  if (!moving && p.throwTime) {
+    const t = p.throwTime,
+      f = Math.max(0, (t - 0.44) / 0.56);
+    if (!paper)
+      paper = m.userData.wrapper = add(m, 0xffdf87, 0, 0, 0, 0.17, 0.13, 0.15);
+    paper.visible = true;
+    b.rotation.x = -0.35 - 1.6 * Math.sin(Math.PI * t);
+    paper.rotation.x = t * 9;
+    paper.position.set(
+      b.position.x * (1 - f),
+      0.86 +
+        0.52 * Math.sin(Math.PI * t) +
+        0.32 * f +
+        0.36 * Math.sin(Math.PI * f),
+      0.19 + 0.26 * Math.sin(Math.PI * t) + 0.6 * f,
+    );
   }
   if (!moving && partner && p.activity.startsWith("Welcoming")) {
     b.rotation.z = 2.1 + 0.4 * beat;

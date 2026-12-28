@@ -264,6 +264,7 @@ test("factory noise, air filters and setback affect renters and their health", (
 test("school, clinic and memorials change daily routines", () => {
   const { s, a } = town();
   const grave = make("graveyard", -7, 0);
+  s.objects.push(make("road", -4, 4, 0, 18));
   s.objects.push(grave, make("school", 0, 9), make("clinic", 1, -8));
   settle(s);
   const [parent, child] = a.units[0].family;
@@ -277,6 +278,10 @@ test("school, clinic and memorials change daily routines", () => {
   assert.ok(!hire(s.objects[2], child, people(s)));
   s.day = 31;
   neighbourhoodDay(s, () => 0);
+  assert.equal(grave.memorials?.length || 0, 0);
+  schedule(s);
+  assert.ok(s.trips.some((t) => t.kind === "hearse"));
+  serviceStep(s, 30);
   assert.equal(grave.memorials[0].name, parent.name);
   assert.equal(child.memorial, grave.id);
   s.clock = 15;

@@ -1,3 +1,6 @@
+import { laneGap, obstructed } from "./spacing.js";
+import { atDistance, elevation } from "./roads.js";
+import { stopGap } from "./junctions.js";
 import { record } from "./census.js";
 import { unhappy } from "./wellbeing.js";
 import { wet } from "./climate.js";
@@ -15,14 +18,39 @@ export const meetingPlaces = Array.from({ length: 18 }, (_, i) => {
   };
 });
 import { accessRoute, network, dist } from "./roads.js";
-export function shuttle(s, dt) {
+export function vanPose(bus, time = bus.time) {
+  const returning = time > 4;
+  const path = returning && bus.outbound ? bus.outbound : bus.path;
+  const fraction =
+    returning && bus.outbound
+      ? (time - 4) / 4
+      : Math.min(1, time / 3, (8 - time) / 4);
+  const p = atDistance(
+    path,
+    Math.max(
+      0,
+      (returning && bus.outbound ? bus.outLength : bus.length) * fraction,
+    ),
+  );
+  return {
+    ...p,
+    angle:
+      p.angle +
+      (returning && bus.outbound
+        ? 0
+        : Math.PI * Math.min(1, Math.max(0, time - 3))),
+    scale: 0.86,
+  };
+}
+export function shuttle(s, dt, signals) {
   if (!s.community) return;
   if (!s.shuttle && !s.objects.some((o) => o.units?.some((u) => u.expected)))
     return;
   const first = !s.shuttle ? homes(s).find(({ u }) => u.expected) : null;
   if (!s.shuttle && !first) return;
   if (!s.shuttle) {
-    const path = accessRoute(network(s.objects), first.o);
+    const graph = network(s.objects),
+      path = accessRoute(graph, first.o);
     if (
       s.satisfaction < unhappy ||
       first.o.satisfaction < unhappy ||
@@ -41,6 +69,7 @@ export function shuttle(s, dt) {
       .reduce((sum, p, i) => sum + dist(p, route[i]), 0);
     s.shuttle = {
       path: route,
+      outbound: path ? accessRoute(graph, first.o, true) : null,
       length,
       time: 0,
       id: first.o.id,
@@ -48,7 +77,53 @@ export function shuttle(s, dt) {
     };
   }
   const bus = s.shuttle;
-  bus.time += dt;
+  if (bus.outbound)
+    bus.outLength ??= bus.outbound
+      .slice(1)
+      .reduce((sum, p, i) => sum + dist(p, bus.outbound[i]), 0);
+  if (signals && bus.path?.length > 1 && bus.length) {
+    const traffic = [
+      ...(signals.visitors || []).filter((v) => v !== signals.van),
+      ...(signals.buses || []),
+      ...(s.trips || []),
+      ...Object.values(s.vehicles || {}).filter(
+        (c) => c.status === "Arriving" || c.status === "Leaving",
+      ),
+    ];
+    let remaining = dt;
+    while (remaining > 0 && bus.time < 8) {
+      const pose = vanPose(bus);
+      pose.lift = elevation(s.objects, pose, pose.angle);
+      if (bus.time >= 3 && bus.time < 4) {
+        const inc = Math.min(4 - bus.time, remaining);
+        bus.time += inc;
+        remaining -= inc;
+        continue;
+      }
+      const rate = bus.length / (bus.time < 3 ? 3 : 4);
+      const gap = Math.min(
+        laneGap(pose, traffic),
+        stopGap(signals, pose, Math.sin(pose.angle), Math.cos(pose.angle)),
+      );
+      const increment = Math.min(
+        remaining,
+        0.25 / rate,
+        gap / rate,
+        (bus.time < 3 ? 3 : 8) - bus.time,
+      );
+      if (
+        increment < 1e-8 ||
+        obstructed(pose, vanPose(bus, bus.time + increment), traffic)
+      )
+        break;
+      bus.time += increment;
+      remaining -= increment;
+    }
+    if (bus.time < 8) {
+      const pose = vanPose(bus);
+      signals.van = { ...pose, lift: elevation(s.objects, pose, pose.angle) };
+    } else signals.van = null;
+  } else bus.time += dt;
   if (bus.time >= 3 && !bus.dropped) {
     bus.dropped = true;
     const home = s.objects.find((o) => o.id === bus.id);

@@ -1,3 +1,4 @@
+import { logDeath, hazard } from "./deaths.js";
 import { plotCount, plotLimit, serveBurials } from "./capacity.js";
 import { indexPower, falloff, strength } from "./noise.js";
 import { countUnit, record } from "./census.js";
@@ -166,35 +167,30 @@ export function neighbourhoodDay(s, random) {
         );
         if ((s.day - 1) % 30 === 0) p.age = (p.age ?? 30) + 1;
       }
-      const elder = u.family.find((p) => p.age >= 78);
-      if (!elder || (s.day - 1) % 30 || random() > 0.12) continue;
-      const cemetery = cemeteries
-        .filter((c) => plotCount(c) < plotLimit(c))
-        .sort((a, b) => distance(o, a) - distance(o, b))[0];
-      if (cemetery)
-        (cemetery.memorials ??= []).push({ name: elder.name, day: s.day });
-      else if (
-        cemeteries.length ||
-        s.peak >= 7500 ||
-        s.objects.some((b) => b.type === "graveyard")
-      )
-        (s.funeralQueue ??= []).push({
-          name: elder.name,
-          day: s.day,
-          kin: u.family.map((p) => p.id),
-        });
+      let elder, cause;
+      for (const p of u.family) {
+        cause = hazard(s, o, p, random);
+        if (cause) {
+          elder = p;
+          break;
+        }
+      }
+      if (!elder) {
+        elder = u.family.find((p) => p.age >= 78);
+        if (!elder || (s.day - 1) % 30 || random() > 0.12) continue;
+        cause = "Natural causes";
+      }
+      logDeath(s, o, u, elder, cause);
       if (s.economy) record(s, "deaths");
       u.family = u.family.filter((p) => p !== elder);
       for (const p of u.family) {
-        p.mood -= cemetery ? 2 : 8;
-        if (cemetery) p.memorial = cemetery.id;
+        p.mood -= cemeteries.some((g) => plotCount(g) < plotLimit(g)) ? 2 : 8;
       }
       if (!u.family.length) {
         u.occupied = false;
         u.listAfter = s.day + 1;
       } else u.family[0].budgetFactor ??= elder.budgetFactor ?? 1;
-      s.notice =
-        elder.name + " passed away" + (cemetery ? " · Memorial placed" : "");
+      s.notice = elder.name + " passed away · " + cause + " · Reports → Deaths";
     }
   }
 }

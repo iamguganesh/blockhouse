@@ -511,6 +511,19 @@ function choices(s, p, home, u, open, crowd) {
       action = "Checking in with the guard";
       why = "An evening safety check";
       score += 3;
+    } else if (t === "bin") {
+      if (
+        p.lastBinDay === s.day ||
+        hour < 11 ||
+        hour >= 21 ||
+        distance(p, b) > 24 ||
+        (b.waste || 0) >= binLimit(b)
+      )
+        continue;
+      if (hour < 12 + (p.id % 4) && p.shopped !== s.day) continue;
+      action = "Using street bin";
+      why = "Throwing away a wrapper";
+      score += 28;
     } else if (t === "lamp") {
       if (hour < 18 && hour > 6) continue;
       action = near("bench") ? "Waiting for a friend" : "Reading under a lamp";
@@ -630,6 +643,28 @@ export function activePeople(s) {
       p.id === s.festival?.organizer ||
       (i - start + all.length) % all.length < limit,
   );
+}
+export const binLimit = (b) => 20 * (b.level || 1);
+export function toss(s, p, b, seconds) {
+  if (
+    b?.type !== "bin" ||
+    p.activity !== "Using street bin" ||
+    p.path?.length ||
+    p.lastBinDay === s.day ||
+    !b.cond
+  ) {
+    if (p.throwTime) delete p.throwTime;
+    return false;
+  }
+  if ((b.waste || 0) >= binLimit(b)) return false;
+  p.throwTime = (p.throwTime || 0) + seconds / 1.3;
+  if (p.throwTime < 1) return false;
+  delete p.throwTime;
+  p.lastBinDay = s.day;
+  b.waste = (b.waste || 0) + 1;
+  b.uses = (b.uses || 0) + 1;
+  p.activity = "Taking a break";
+  return true;
 }
 export function routines(s) {
   const hour = Math.floor(s.clock),
@@ -763,7 +798,7 @@ export function routines(s) {
           weather: s.weather,
           until:
             stamp +
-            (b.type === "store"
+            (b.type === "store" || b.type === "bin"
               ? 0
               : 1 + Math.floor(variety(p.id, stamp, "stay") * 2)),
         });
@@ -849,7 +884,10 @@ export function resolveVisits(s) {
         return;
       }
       if (!["store", "bench", "park"].includes(b.type)) {
-        p.activity = p.plan;
+        p.activity =
+          b.type === "bin" && p.lastBinDay === s.day
+            ? "Taking a break"
+            : p.plan;
         if (p.plan === "Festival" && s.festival?.status === "live") {
           const guests = s.festival.guests;
           if (!guests.includes(p.id)) guests.push(p.id);

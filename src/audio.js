@@ -27,7 +27,12 @@ export function trafficMix(groups, target, zoom, yaw) {
       const near = Math.min(1, zoom) * ((48 - dist) / 48) ** 2;
       const volume = near * Math.min(1, 0.25 + speed / 10);
       traffic += volume;
-      if (car.kind && car.kind !== "waste" && !car.returning)
+      if (
+        car.kind &&
+        car.kind !== "waste" &&
+        car.kind !== "hearse" &&
+        !car.returning
+      )
         siren = Math.max(siren, near);
       if (volume > closest) {
         closest = volume;

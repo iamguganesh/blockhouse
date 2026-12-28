@@ -1,3 +1,4 @@
+import { laneGap, obstructed } from "./spacing.js";
 import { pathCrossings, stripes } from "./footways.js";
 import { mapTolls, collectToll, firstGate } from "./tolls.js";
 import { crossing, speedFactor } from "./streets.js";
@@ -162,7 +163,7 @@ export function layout(objects) {
         a.x += ((b.x - a.x) * (h.z + 5.6 - a.z)) / (b.z - a.z);
         a.z = h.z + 5.6;
       }
-      const local = curved(path);
+      const local = curved(path, 0.86);
       for (const side of [1, -1]) {
         const enter = ramp(start.x, h.z, side, true, path[0]);
         const leave = ramp(out.x, h.z, side, false, path.at(-1));
@@ -216,7 +217,7 @@ function ramp(x, z, side, inbound, tip) {
           [-sign * 2, -5.8, high],
           [sign * 0.58, -3.3, high],
           [sign * 0.58, 0, 2.45],
-          [dx * 0.6, 2.6, 1.55],
+          [dx, 2.6, 1.55],
           [dx, 5.6, 0],
         ];
   const result = [];
@@ -394,15 +395,10 @@ export function step(net, cars, seconds, others = [], state) {
         const c = lane[j],
           leader = lane[(j + 1) % lane.length];
         let gap = (leader.x - c.x) * c.side;
-        if (gap <= 0) gap += h.len;
+        if (gap < 0 || c === leader) gap += h.len;
         gap -= 2.35 + (leader.truck ? 0.6 : 0) + (c.truck ? 0.6 : 0);
         // No stop line on the motorway. Only the joining vehicle must yield.
-        const travel = move(
-          c,
-          dt,
-          c.outer ? 7 : 10,
-          gap > 1.3 ? Infinity : gap,
-        );
+        const travel = move(c, dt, c.outer ? 7 : 10, gap);
         if (c.outer && !c.truck) {
           const entry = entries.find((e) => {
             const d = (e.x - c.x) * c.side - 13;
@@ -447,33 +443,38 @@ export function step(net, cars, seconds, others = [], state) {
           continue;
         c.merging = true;
       }
-      for (const o of [...others, ...cars]) {
+      gap = Math.min(gap, laneGap(c, local));
+      for (const j of net.lights) {
+        const range = dist(c, j);
         if (
-          c === o ||
-          (o.lane != null && !o.route) ||
-          Math.abs((o.lift || 0) - (c.lift || 0)) > 1
+          range < 3.3 ||
+          range > 8 ||
+          (j.x - c.x) * dx + (j.z - c.z) * dz <= 0
         )
           continue;
-        const x = o.x - c.x,
-          z = o.z - c.z;
         if (
-          Math.cos(o.angle - c.angle) < -0.65 ||
-          (c.s < 4 && o.route && o.route.len - o.s < 4)
+          local.some(
+            (o) =>
+              o !== c &&
+              dist(o, j) < 3.3 &&
+              Math.abs((o.lift || 0) - (c.lift || 0)) < 1,
+          )
         )
-          continue;
-        if (Math.abs(x * dz - z * dx) < 0.86 && x * dx + z * dz > 0)
-          gap = Math.min(
-            gap,
-            x * dx + z * dz - (o.mode === "Bus" ? 3.12 : 2.3),
-          );
+          gap = Math.min(gap, range - 3.38);
       }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
       const before = c.s;
       c.s += c.merging
         ? 7 * dt
         : move(c, dt, slow ? 1.25 : 4.2 * speedFactor(net, c), gap);
+      const candidate = atDistance(r.points, c.s);
+      if (!c.merging && obstructed(c, candidate, local)) {
+        c.s = before;
+        c.v = 0;
+        continue;
+      }
       if (state) collectToll(state, c, before);
-      Object.assign(c, atDistance(r.points, c.s));
+      Object.assign(c, candidate);
       c.lift = c.rise || elevation(net.bridges, c, c.angle);
       if (c.s >= r.len) {
         c.route = null;
