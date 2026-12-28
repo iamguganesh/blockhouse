@@ -121,7 +121,13 @@ export function routeUtilities(s) {
       o.used = 0;
       o.attached = !!grid;
       o.capacity = o.cond
-        ? Math.round(utilities[o.type].capacity * o.level * o.funding * boost)
+        ? Math.round(
+            utilities[o.type].capacity *
+              (o.regional ? 5 : 1) *
+              o.level *
+              o.funding *
+              boost,
+          )
         : 0;
       if (o.capacity && grid) grid[o.type].push(o);
     }
@@ -158,7 +164,7 @@ export function routeUtilities(s) {
         }
       if (
         o.roomsPerFloor &&
-        !grid?.[k].some((b) => b.level > 1 && b.funding >= 1)
+        !grid?.[k].some((b) => (b.regional || b.level > 1) && b.funding >= 1)
       )
         o.missing.push(utilities[k].name + " extension");
     }

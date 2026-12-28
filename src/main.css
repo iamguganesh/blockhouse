@@ -1324,3 +1324,22 @@ header button:hover,
   margin-bottom: 4px;
   text-align: left;
 }
+#panel .catalog button.tile.plant {
+  flex-basis: calc(50% - 4px);
+  background: linear-gradient(155deg, #eef6fa, #aed7ea);
+}
+#panel .tile.plant b {
+  display: block;
+  font-size: 12px;
+  line-height: 15px;
+  padding: 5px 6px 0;
+  color: #143948;
+}
+#panel .tile.plant img {
+  height: 49px;
+  width: 100%;
+}
+#panel .tile.plant i {
+  top: 32px;
+  width: 24px;
+}

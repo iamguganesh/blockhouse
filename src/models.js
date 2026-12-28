@@ -1271,7 +1271,41 @@ export function model(o, exits = [], profile) {
   }
   if (["water", "solar", "recycling"].includes(t)) {
     add(b, 0x849590, 0, -0.5, 0, w, 1, d);
-    if (t === "water") {
+    if (o.regional) {
+      // Shared pump/inverter hall and clerestory windows.
+      const accent = t === "water" ? 0x008fa8 : 0xe99d32;
+      add(b, 0xe6e3d9, 0, 1, -2, 7.5, 2, 1.6);
+      add(b, accent, 0, 2, -2, 7.7, 0.22, 1.8);
+      for (let i = -3; i <= 3; i++)
+        add(b, 0x345766, i, 1.25, -1.17, 0.83, 0.66, 0.09);
+      if (t === "water") {
+        for (const x of [-1.9, 1.9]) {
+          add(b, 0xc5d4d7, x, 0.66, 0.89, 3.55, 1.32, 3.55, pole);
+          add(b, 0x219ec3, x, 1.33, 0.89, 3.18, 0.05, 3.18, pole);
+          add(b, TRIM, x, 1.47, 0.89, 0.24, 0.32, 0.24, pole);
+          add(b, 0xf2b34a, x, 1.65, 0.89, 3.56, 0.11, 0.16);
+          add(b, accent, x, 0.43, 2.68, 0.38, 0.86, 0.36, pole);
+        }
+        for (const x of [-2.9, -2.2])
+          add(b, 0x98b9bf, x, 2.65, -2, 0.55, 1.1, 0.55, pole);
+      } else {
+        for (const x of [-2.8, -0.94, 0.94, 2.8]) {
+          for (const z of [-0.36, 1, 2.36]) {
+            add(b, DARK, x, 0.46, z, 0.16, 0.92, 0.16);
+            const rack = sub(b, x, 0.97, z);
+            rack.rotation.x = 0.45;
+            add(rack, TRIM, 0, 0, 0, 1.8, 0.12, 1.28);
+            for (const dx of [-0.42, 0.42])
+              add(rack, 0x214b88, dx, 0.08, 0, 0.78, 0.06, 1.16);
+          }
+        }
+        for (const x of [-2.7, 2.7]) {
+          add(b, DARK, x, 3, -2, 0.16, 2, 0.16);
+          for (const y of [3.1, 3.75])
+            add(b, accent, x, y, -2, 1.7, 0.14, 0.14);
+        }
+      }
+    } else if (t === "water") {
       for (const x of [-0.85, 0.85])
         for (const z of [-0.85, 0.85]) add(b, TRIM, x, 1.6, z, 0.19, 3.2, 0.19);
       add(b, 0x297eaf, 0, 3.48, 0, 2.73, 1.9, 2.73, pole);

@@ -2082,8 +2082,15 @@ function serviceRows(home) {
 function utilityDesk() {
   close();
   screen = utilityDesk;
+  const plants = [
+    { type: "water" },
+    { type: "solar" },
+    { type: "recycling" },
+    { type: "landfill" },
+    ...unlocks.filter((o) => o.group === "Utilities"),
+  ];
   panel(
-    "<b>Utilities</b><small>Place plants within 7 m of a linked street.</small><strong>Served / demand</strong>" +
+    "<b>Utilities</b><strong>Served / demand</strong><small>Place plants within 7 m of a linked street.</small>" +
       serviceRows() +
       (collectionEnabled(state)
         ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"
@@ -2091,15 +2098,16 @@ function utilityDesk() {
           wasteStart +
           " residents.</small>"),
     [
-      ...["water", "solar", "recycling", "landfill"].map((type) => [
-        ITEMS[type].name + " " + cash(quote(state, { type })),
-        () => placeService(type),
+      ...plants.map((spec) => [
+        label(spec) + " " + cash(quote(state, spec)),
+        () => placeService(spec.type, spec),
       ]),
       ["Close", close],
     ],
   );
   $("panel").lastElementChild.classList.add("catalog");
-  ["water", "solar", "recycling", "landfill"].forEach((key, i) => {
+  plants.forEach((spec, i) => {
+    const key = spec.type;
     const b = $("panel").querySelectorAll("button")[i];
     b.title = b.textContent;
     b.setAttribute("aria-label", b.title);
@@ -2108,9 +2116,13 @@ function utilityDesk() {
       '<img alt="" src="' +
       icons[key] +
       '"><span>' +
-      cash(quote(state, { type: key })) +
+      cash(quote(state, spec)) +
       "</span>";
-    lockCard(b, key);
+    if (spec.regional) {
+      b.classList.add("plant");
+      b.insertAdjacentHTML("afterbegin", "<b>" + label(spec) + "</b><i>5×</i>");
+    }
+    lockCard(b, spec);
   });
   const closeButton = $("panel").lastElementChild.lastElementChild;
   closeButton.setAttribute("aria-label", "Close");
@@ -3504,10 +3516,10 @@ function lineInfo(id) {
     ],
   );
 }
-function placeService(type) {
-  if (needed(type)) return milestones();
+function placeService(type, spec = { type }) {
+  if (needed(spec)) return milestones();
   close();
-  build = { type, group: "Services", a: 0, points: [] };
+  build = { ...spec, type, group: "Services", a: 0, points: [] };
   bar();
   refresh();
 }
@@ -3828,7 +3840,8 @@ function refresh() {
         : resourceFor(build)
           ? build.type === "recycling"
             ? "Place beside a road"
-            : resourceFor(build).name + " · Within 7 m of linked road"
+            : (build.regional ? "5× capacity" : resourceFor(build).name) +
+              " · Within 7 m of linked road"
           : build.type === "bridge"
             ? "Connect both ramps"
             : build.type === "circle"
@@ -3864,6 +3877,7 @@ function refresh() {
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
             o.capital = cost;
+            if (build.regional) o.regional = true;
             if (build.level) o.level = build.level;
             if (build.surface) o.surface = build.surface;
             if (build.unlock)
@@ -4390,7 +4404,7 @@ $("menu").onclick = () => {
       : "Your neighborhood saves automatically.",
     [
       ["Reports", () => cityReports()],
-      [quaySlot ? "Return to my town" : "Play Willow Quay ↗", switchCity],
+      [quaySlot ? "Return to my town" : "Demo · Willow Quay ↗", switchCity],
       ...undoOptions(),
       [
         "Save",
@@ -5185,9 +5199,9 @@ const updateAtlas = citymap(
     panel(
       quaySlot
         ? "Your district saves separately."
-        : "Willow Quay · Take over a riverside city and balance its budget. Your own town stays saved.",
+        : "Optional demo · Willow Quay · Take over a riverside city and balance its budget. Your own town stays saved.",
       [
-        [quaySlot ? "Return to my town" : "Play Willow Quay", switchCity],
+        [quaySlot ? "Return to my town" : "Demo · Willow Quay", switchCity],
         ["Cancel", close],
       ],
     ),
@@ -5607,7 +5621,7 @@ draw();
 hud();
 bar();
 if (state.community && !homes(state).length)
-  note("Roads → connect to the highway · Menu → try Willow Quay");
+  note("Connect a road to the highway, then open Services → Utilities");
 for (const [t, fn] of [
   [
     "City",

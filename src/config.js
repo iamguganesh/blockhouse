@@ -64,6 +64,7 @@ export const label = (o) =>
 const rates = (o) =>
   o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];
 export const price = (o) =>
+  (o.regional ? 4 : 1) *
   (o.rich ? 1.5 : 1) *
   (o.unlock === 5000
     ? 3
@@ -112,12 +113,31 @@ export function height(x, z) {
   );
 }
 export const edge = (a) => 60 + 4 * Math.sin(3 * a) + 3 * Math.cos(5 * a);
-export const box2 = (o) => ({
-  w: o.lotW || o.len || ITEMS[o.type].w,
-  d: o.highway ? 5.6 : o.wide ? 5.52 : o.lotD || ITEMS[o.type].d,
-});
+export const box2 = (o) =>
+  o.regional
+    ? { w: 8, d: 6 }
+    : {
+        w: o.lotW || o.len || ITEMS[o.type].w,
+        d: o.highway ? 5.6 : o.wide ? 5.52 : o.lotD || ITEMS[o.type].d,
+      };
 
 export const unlocks = [
+  {
+    type: "water",
+    regional: true,
+    level: 1,
+    group: "Utilities",
+    special: "Water treatment plant",
+    unlock: 1500,
+  },
+  {
+    type: "solar",
+    regional: true,
+    level: 1,
+    group: "Utilities",
+    special: "Solar power station",
+    unlock: 4000,
+  },
   {
     unlock: 7500,
     type: "clinic",
