@@ -1,3 +1,4 @@
+import { receipt } from "./commerce.js";
 export const venues = {
   theatre: {
     hours: [17, 20],
@@ -28,6 +29,7 @@ function credit(s, o, amount) {
   o.boxOffice = (o.boxOffice || 0) + amount;
   s.showIncome = (s.showIncome || 0) + amount;
   s.money += amount;
+  receipt(s, "shows", amount);
 }
 export function curtains(s) {
   let paid = 0;

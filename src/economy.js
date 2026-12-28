@@ -1,3 +1,4 @@
+import { tradingHour, receipt, settleCash, serviceRates } from "./commerce.js";
 import { leased, record, countUnit } from "./census.js";
 import { assess, unhappy } from "./wellbeing.js";
 import { price, height } from "./config.js";
@@ -138,6 +139,7 @@ export function emergencyLoan(s) {
 }
 export function weekly(s) {
   const e = s.economy;
+  const services = { water: 0, power: 0, parking: 0 };
   let tax = 0,
     fees = 0,
     base = 0,
@@ -146,11 +148,15 @@ export function weekly(s) {
     occupied = 0,
     utility = 0;
   for (const o of s.objects) {
+    if (e.fees) {
+      const rates = serviceRates(o);
+      for (const k of ["water", "power", "parking"]) services[k] += rates[k];
+    }
     if (privateLot(o)) {
       tax += taxes(o);
       const occupiedTiles = tilesOf(o) * utilization(o);
       occupied += occupiedTiles;
-      if (e.fees) fees += occupiedTiles * 0.65;
+
       continue;
     }
     const cost = operating(s, o);
@@ -175,9 +181,11 @@ export function weekly(s) {
     funding(s, "transit");
   const repayment = e.loanHours > 0 ? 550 : 0;
   const cost = base + transit + sprawl + policy + repayment;
+  fees = services.water + services.power + services.parking;
   tax *= e.taxRate / 100;
   return {
     tax,
+    services,
     repayment,
     fees,
     base,
@@ -196,18 +204,20 @@ export function economyTick(s) {
   const flow = weekly(s);
   if (flow.repayment) e.loanHours--;
   for (const k of ["tax", "fees", "cost"]) e.month[k] += flow[k] / week;
-  e.carry += flow.net / week;
-  // Discard floating-point residue only when an hourly series reaches a whole rupee.
-  if (Math.abs(e.carry - Math.round(e.carry)) < 1e-9)
-    e.carry = Math.round(e.carry);
-  const payout = Math.trunc(e.carry);
-  s.money += payout;
-  e.carry -= payout;
-  return payout;
+  const start = s.money;
+  receipt(s, "tax", flow.tax / week);
+  receipt(s, "operating", -flow.cost / week);
+  for (const [key, value] of Object.entries(flow.services))
+    receipt(s, key, value / week);
+  settleCash(s, flow.net / week);
+  tradingHour(s, Math.floor(s.clock));
+  return s.money - start;
 }
 export function monthly(s) {
   const m = s.economy.month;
   const income =
+    (m.activity || 0) +
+    (m.events || 0) +
     m.tax +
     m.fees +
     m.fares +

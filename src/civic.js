@@ -174,7 +174,7 @@ export function rescue(s) {
 }
 export function civicDay(s, random = Math.random) {
   for (const o of s.objects)
-    if (o.cond && o.staff)
+    if (!s.economy && o.cond && o.staff)
       o.sales = (o.sales || 0) + o.staff * (o.type === "store" ? 5 : 12);
   const e = s.incident;
   if (e) {

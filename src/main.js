@@ -1,3 +1,4 @@
+import { dailyReport, businessReport } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
 import { loadSack } from "./models.js";
 import {
@@ -1436,6 +1437,37 @@ function board() {
     ],
   );
 }
+function dailyIncome() {
+  close();
+  let selected, last;
+  panel('<section id="dailyBook"></section>', [
+    ["Finances", finances],
+    [
+      "Policies",
+      () => {
+        close();
+        policyDesk();
+      },
+    ],
+    ["Close", close],
+  ]);
+  const view = $("dailyBook");
+  screen = () => {
+    const d = state.economy.days?.[0];
+    const stamp = [state.day, d?.income, d?.cost, selected].join("/");
+    if (last === stamp) return;
+    last = stamp;
+    view.innerHTML = dailyReport(state, selected);
+  };
+  view.onclick = (event) => {
+    const b = event.target.closest("[data-day]");
+    if (b) {
+      selected = +b.dataset.day === state.day ? undefined : +b.dataset.day;
+      screen();
+    }
+  };
+  screen();
+}
 function finances() {
   close();
   const f = weekly(state),
@@ -1465,7 +1497,7 @@ function finances() {
       row("Sprawl", -f.sprawl) +
       row("Policies", -f.policy) +
       (f.repayment ? row("Loan payment", -f.repayment) : "") +
-      "<small>Settled hourly · Trip fares and event income are extra.</small>" +
+      "<small>Settled hourly · See Daily income for trade, fares and events.</small>" +
       row(
         "Transit fares this month",
         e.month.fares + (state.ferryIncome || 0),
@@ -1489,6 +1521,7 @@ function finances() {
             ],
           ]
         : []),
+      ["Daily income", dailyIncome],
       ["Budgets", budgets],
       ["Policies", policyDesk],
       ["Close", close],
@@ -1546,7 +1579,7 @@ function budgets() {
 function policyDesk() {
   const e = state.economy;
   panel(
-    "<b>City policies</b><small>Conservation saves 20% water. Clean air halves pollution exposure. Fees charge ₹0.65 per occupied cell each week.</small>",
+    "<b>City policies</b><small>Conservation saves 20% water. Clean air halves pollution exposure. Fees bill water ₹1/kL, power ₹0.04/kWh, parking ₹0.50/car per day and waste ₹0.10/kg. Satisfaction −2.</small>",
     [
       ...Object.entries({
         fares: "Transit fares",
@@ -1995,6 +2028,7 @@ function deathReport(page = 0) {
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
+    ["Daily income", dailyIncome],
     ["Deaths", () => deathReport()],
     ["Capacity", capacityDesk],
     ["Population", populationReport],
@@ -4552,12 +4586,13 @@ function refresh() {
     if (service && o.cond && !units[o.type]) highlight(o, service.range);
     if (service && !units[o.type])
       html += " · " + service.risk + " cover " + service.range + " m";
-    if (o.investor) html += " · Earnings " + cash(o.sales || 0);
+    if (privateLot(o)) {
+      html += businessReport(state, o);
+      actions.push(["Daily income", dailyIncome]);
+    }
     if (o.type === "store")
       html +=
-        " · Sales ₹" +
-        (o.sales || 0) +
-        " · Open 09–13 · " +
+        "Open 09–13 · " +
         people(state).filter((p) => p.dest === o.id && p.activity === "Queuing")
           .length +
         " waiting";
@@ -5723,7 +5758,7 @@ renderer.setAnimationLoop((now) => {
   if (through.net().van) through.net().visitors.push(through.net().van);
   if (previousTolls !== state.tollIncome) {
     $("money").textContent = cash(state.money);
-    if ($("passes") && screen) screen();
+    if (($("passes") || $("dailyBook")) && screen) screen();
   }
   if (lines.length) {
     const finished = runLines(state, lines, active, through.net(), dt * speed, [
@@ -5736,6 +5771,7 @@ renderer.setAnimationLoop((now) => {
     ]);
     if (finished) {
       resolveVisits(state);
+      if ($("dailyBook")) screen?.();
       if ($("festivalGuests") && state.festival)
         $("festivalGuests").textContent = state.festival.guests.length;
       hud();
@@ -5857,6 +5893,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (arrived) {
     resolveVisits(state);
+    $("money").textContent = cash(state.money);
     if ($("festivalGuests") && state.festival)
       $("festivalGuests").textContent = state.festival.guests.length;
     if (

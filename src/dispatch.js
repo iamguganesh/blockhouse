@@ -1,3 +1,4 @@
+import { levy } from "./commerce.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { dispatchHearses, inter } from "./deaths.js";
 import { serveBurials } from "./capacity.js";
@@ -344,6 +345,7 @@ function arrive(s, t) {
   }
   if (t.returning) {
     if (t.kind === "waste") {
+      if (s.economy?.fees) levy(s, "waste", weight(t) * 0.1);
       base.processed = (base.processed || 0) + weight(t);
       if (base.type === "landfill")
         base.stored = (base.stored || 0) + weight(t);

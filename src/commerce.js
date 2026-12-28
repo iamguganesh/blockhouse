@@ -1,0 +1,221 @@
+// City receipts only. Private turnover and cargo quantities stay on each business.
+export const revenueNames = {
+  tax: "Property & income tax",
+  retail: "Shop sales tax",
+  imports: "Import duty",
+  exports: "Export fees",
+  offices: "Company profit tax",
+  produce: "Farm deliveries",
+  bank: "Bank profit tax",
+  water: "Water bills",
+  power: "Power bills",
+  parking: "Parking",
+  waste: "Waste pickup",
+  fares: "Transit",
+  ferries: "Ferries",
+  tolls: "Tolls",
+  shows: "Shows",
+  festival: "Festival permits",
+};
+export function journal(s) {
+  const days = (s.economy.days ??= []);
+  if (days[0]?.day !== s.day) {
+    days.unshift({ day: s.day, income: 0, cost: 0, net: 0 });
+    days.length = Math.min(days.length, 7);
+  }
+  return days[0];
+}
+// Fares, permits and tolls already post to the wallet elsewhere.
+export function receipt(s, key, value) {
+  if (!s.economy || !value) return;
+  const d = journal(s);
+  d[key] = (d[key] || 0) + value;
+  if (value > 0) d.income += value;
+  else d.cost -= value;
+  d.net += value;
+}
+export function settleCash(s, value) {
+  const e = s.economy;
+  e.carry = (e.carry || 0) + value;
+  if (Math.abs(e.carry - Math.round(e.carry)) < 1e-9)
+    e.carry = Math.round(e.carry);
+  const payout = Math.trunc(e.carry);
+  s.money += payout;
+  e.carry -= payout;
+  return payout;
+}
+export function levy(s, key, value, o, count = 0) {
+  if (!s.economy || !(value > 0)) return;
+  receipt(s, key, value);
+  if (count) {
+    const u = (journal(s).units ??= {});
+    u[key] = (u[key] || 0) + count;
+  }
+  const month = s.economy.month;
+  month.activity = (month.activity || 0) + value;
+  if (o) book(s, o).city += value;
+  settleCash(s, value);
+}
+export function book(s, o) {
+  if (o.trade?.day !== s.day)
+    o.trade = {
+      day: s.day,
+      city: 0,
+      gross: 0,
+      customers: 0,
+      imports: 0,
+      exports: 0,
+      output: 0,
+      deliveries: 0,
+      contracts: 0,
+    };
+  return o.trade;
+}
+const workers = (o) =>
+  o.connected && o.cond && !o.abandoned
+    ? Math.min(o.jobs ?? Infinity, (o.staff || 0) + (o.localStaff || 0))
+    : 0;
+const sectors = [
+  ["Design studio", 48],
+  ["Software", 72],
+  ["Accounting", 56],
+];
+export function sector(o) {
+  let n = 0;
+  for (const c of String(o.id)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return sectors[n % sectors.length];
+}
+function sale(s, o, amount) {
+  o.sales = (o.sales || 0) + amount;
+  book(s, o).gross += amount;
+}
+// ₹8 of the existing ₹16 daily living allowance goes to the shop.
+export function purchase(s, o, n = 1) {
+  if (!s.economy) {
+    o.sales = (o.sales || 0) + 8 * n;
+    return true;
+  }
+  if (!workers(o) || s.clock < 9 || s.clock >= 13 || !n) return false;
+  const b = book(s, o);
+  b.customers += n;
+  sale(s, o, 8 * n);
+  levy(s, "retail", 0.4 * n, o, n);
+  return true;
+}
+export function serviceRates(o) {
+  const active =
+    o.connected &&
+    o.cond &&
+    !o.abandoned &&
+    (o.units ? o.population : workers(o));
+  const load = active && o.serviceDemand;
+  return {
+    water: (load?.water || 0) * 0.001 * 7,
+    power: (load?.solar || 0) * 0.04 * 7,
+    parking: o.type === "parking" && o.cond ? (o.cars?.length || 0) * 3.5 : 0,
+  };
+}
+// One pass per business hour. Districts are connected street circuits with highway access.
+export function tradingHour(s, h) {
+  if (h < 8 || h > 18) return;
+  const markets = new Map();
+  let deposits = 0;
+  for (const o of s.objects) {
+    if (o.units && h === 17)
+      for (const u of o.units)
+        if (u.account?.bank) deposits += u.account.savings || 0;
+    if (!o.connected || !o.cond || o.abandoned) continue;
+    const id = o.marketId;
+    if (!markets.has(id))
+      markets.set(id, {
+        shops: [],
+        farms: [],
+        mills: [],
+        locals: 0,
+        orders: 0,
+        crops: 0,
+      });
+    const m = markets.get(id);
+    if (o.units) {
+      if (h >= 9 && h < 13) for (const u of o.units) m.locals += u.locals || 0;
+      continue;
+    }
+    const staff = workers(o);
+    if (!staff) continue;
+    const tier = o.level || 1;
+    if (o.type === "store") {
+      m.shops.push(o);
+      m.orders += staff;
+    } else if (o.type === "farm" && o.harvest) {
+      m.farms.push(o);
+      m.crops += o.harvest;
+    } else if (o.type === "factory") {
+      m.mills.push(o);
+      const b = book(s, o),
+        capacity = staff * tier;
+      if (h === 8 || h === 13) {
+        const n = Math.max(0, capacity * 5 - (o.raw || 0));
+        o.raw = (o.raw || 0) + n;
+        b.imports += n;
+        levy(s, "imports", n * 0.06, o, n);
+      }
+      if (h < 18) {
+        const n = Math.min(o.raw || 0, capacity);
+        o.raw = (o.raw || 0) - n;
+        o.stock = (o.stock || 0) + n;
+        b.output += n;
+      }
+    } else if (o.type === "company") {
+      const b = book(s, o);
+      if (h < 16) b.hours = (b.hours || 0) + staff;
+      if (h !== 17 || !b.hours) continue;
+      const [, price] = sector(o),
+        days = b.hours / 8;
+      b.contracts = Math.ceil(days / 4);
+      const gross = price * days * tier * (1 + ((o.landValue || 1) - 1) * 0.25);
+      sale(s, o, gross);
+      levy(s, "offices", Math.max(0, gross - days * 36) * 0.06, o, b.contracts);
+    }
+  }
+  // Estimated daily lending margin on deposits, taxed at 10%. Savings stay untouched.
+  if (h === 17) levy(s, "bank", deposits * 0.001 * 0.1);
+  for (const m of markets.values()) {
+    if (h >= 9 && h < 13 && m.locals && m.orders) {
+      // Residents tracked by headcount shop in four cohorts. Named visitors pay at checkout.
+      const daily = Math.floor(m.locals * (s.weather === "Rain" ? 0.25 : 0.4));
+      const demand =
+        Math.floor((daily * (h - 8)) / 4) - Math.floor((daily * (h - 9)) / 4);
+      let sold = 0,
+        weight = 0;
+      for (const shop of m.shops) {
+        weight += workers(shop);
+        const next = Math.floor((demand * weight) / m.orders);
+        const n = Math.min(4 * workers(shop), next - sold);
+        if (n > 0) purchase(s, shop, n);
+        sold = next;
+      }
+    }
+    if (h === 10 && m.orders && m.crops) {
+      const share = Math.min(1, (m.orders * 12) / m.crops);
+      for (const farm of m.farms) {
+        const kg = farm.harvest * share;
+        book(s, farm).deliveries = kg;
+        sale(s, farm, kg * 2);
+        levy(s, "produce", kg * 0.04, farm);
+      }
+    }
+    if (h !== 18) continue;
+    // Retailers order replacement stock for goods sold. Export the surplus.
+    let demand = m.shops.reduce((n, o) => n + book(s, o).customers, 0);
+    for (const mill of m.mills) {
+      const b = book(s, mill),
+        stock = mill.stock || 0;
+      b.deliveries = Math.min(stock, demand);
+      demand -= b.deliveries;
+      b.exports = stock - b.deliveries;
+      sale(s, mill, b.deliveries * 5 + b.exports * 6);
+      levy(s, "exports", b.exports * 0.15, mill, b.exports);
+      mill.stock = 0;
+    }
+  }
+}

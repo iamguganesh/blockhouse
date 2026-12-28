@@ -11,7 +11,9 @@ export function assess(s) {
   const queues = s.objects.filter(
     (o) => o.type === "road" && o.load > 100 && o.cond,
   );
-  const tax = Math.max(0, (s.economy?.taxRate ?? 100) - 100) * 0.94;
+  const tax =
+    (s.economy?.fees ? 2 : 0) +
+    Math.max(0, (s.economy?.taxRate ?? 100) - 100) * 0.94;
   let total = 0,
     count = 0,
     jobs = 0,

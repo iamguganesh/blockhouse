@@ -1,3 +1,4 @@
+import { receipt } from "./commerce.js";
 // The channel is continuous all the way through the regional map.
 export const riverZ = (x) =>
   45 + 3.1 * Math.sin(x * 0.059) + 1.3 * Math.sin(x * 0.14);
@@ -64,6 +65,7 @@ export function ferryTrip(s, population, connected) {
   pier.passengers += riders;
   pier.earned += money;
   s.money += money;
+  receipt(s, "ferries", money);
   s.ferryIncome = (s.ferryIncome || 0) + money;
   return money;
 }

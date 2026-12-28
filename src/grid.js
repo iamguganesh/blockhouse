@@ -16,7 +16,7 @@ function circuits(s) {
       for (const n of nodes) owners.set(n, r);
   for (const road of owners.values()) {
     if (roads.has(road)) continue;
-    const grid = { water: [], solar: [] },
+    const grid = { id: road.id, water: [], solar: [] },
       stack = [road];
     while (stack.length) {
       const r = stack.pop();
@@ -147,6 +147,7 @@ export function routeUtilities(s) {
         : Math.max(2, (o.staff || 0) + (o.localStaff || 0)),
       o.roomsPerFloor,
     );
+    o.marketId = grid?.id;
     o.serviceDemand = demand;
     o.connected = served(grid, demand);
     o.missing = [];

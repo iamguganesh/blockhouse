@@ -1,3 +1,4 @@
+import { receipt } from "./commerce.js";
 export const tollCost = 1200;
 export const rates = [0, 2, 5, 10];
 
@@ -73,6 +74,7 @@ export function collectToll(state, car, before) {
     gate.earned = (gate.earned || 0) + rate;
     gate.month = (gate.month || 0) + rate;
     state.money += rate;
+    receipt(state, "tolls", rate);
     state.tollIncome = (state.tollIncome || 0) + rate;
     break;
   }

@@ -1,3 +1,12 @@
+import { receipt } from "./commerce.js";
+function festivalCash(s, amount) {
+  s.money += amount;
+  if (s.economy?.month) {
+    receipt(s, "festival", amount);
+    const m = s.economy.month;
+    m.events = (m.events || 0) + amount;
+  }
+}
 import { wet } from "./climate.js";
 export const permitUnlocks = [
   { unlock: 3000, special: "Street festivals" },
@@ -88,7 +97,7 @@ export function decide(s, f, approve, safety = 1, publicity = 1) {
   if (![safety, publicity].every((n) => [0, 1, 2].includes(n))) return false;
   const plan = budget(f, safety, publicity);
   if (plan.net < 0 && s.money + plan.net < 0) return false;
-  s.money += plan.net;
+  festivalCash(s, plan.net);
   Object.assign(f, plan, { safety, publicity, status: "booked" });
   return true;
 }
@@ -115,7 +124,7 @@ export function advanceFestival(s, residents, random = Math.random) {
     s.objects.some((o) => o.id === id && eligible(o)),
   );
   if (!f.sites.length) {
-    if (f.net) s.money -= f.net;
+    if (f.net) festivalCash(s, -f.net);
     f.net = 0;
     return finish(s, f, "Venue lost · permit cancelled");
   }
@@ -126,7 +135,7 @@ export function advanceFestival(s, residents, random = Math.random) {
     if (f.guests.length && !incident)
       s.successfulFestivals = (s.successfulFestivals || 0) + 1;
     const cleanup = incident ? (f.city ? 5000 : 1000) : 0;
-    s.money -= cleanup;
+    festivalCash(s, -cleanup);
     f.net -= cleanup;
     const guests = new Set(f.guests);
     for (const p of residents)

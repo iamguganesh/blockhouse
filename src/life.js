@@ -1,3 +1,4 @@
+import { purchase } from "./commerce.js";
 import { totals } from "./census.js";
 import { walkingCost, waitForCrossing } from "./footways.js";
 import { junctionGraph } from "./junctions.js";
@@ -395,6 +396,8 @@ function choices(s, p, home, u, open, crowd) {
       score += 32;
     } else if (t === "store") {
       if (
+        (s.economy &&
+          (!b.connected || b.abandoned || !(b.staff || b.localStaff))) ||
         !shopping ||
         (hour < 9 + Math.floor(variety(p.id, s.day, "shop") * 3) && s.day !== 1)
       )
@@ -920,7 +923,10 @@ export function resolveVisits(s) {
       recordVisit(s, p, b, stamp);
       if (p.activity === "Shopping") {
         if (p.shopped !== s.day) {
-          b.sales = (b.sales || 0) + 8;
+          if (!purchase(s, b)) {
+            p.activity = "Waiting";
+            return;
+          }
           p.snack = s.day;
         }
         p.shopped = s.day;

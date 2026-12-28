@@ -1,3 +1,4 @@
+import { receipt } from "./commerce.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { funding } from "./economy.js";
 import { facility, route, people, contains } from "./life.js";
@@ -217,6 +218,7 @@ export function runLines(s, lines, residents, net, dt, others = []) {
         if (s.economy?.fares !== false) {
           l.income += fare[r.mode];
           s.money += fare[r.mode];
+          receipt(s, "fares", fare[r.mode]);
           if (s.economy) s.economy.month.fares += fare[r.mode];
         }
         if (!p.rides)
