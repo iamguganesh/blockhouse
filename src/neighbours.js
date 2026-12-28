@@ -45,7 +45,14 @@ export function neighbourhoodWalkers(scene) {
                 o.type,
               )),
         );
-        const dest = places[Math.floor(Math.random() * places.length)];
+        const shop = places.find(
+          (o) =>
+            o.checkoutStamp === s.day * 24 + Math.floor(s.clock) &&
+            o.type === "store" &&
+            o.marketId === home.marketId &&
+            !pool.some((p) => p.home && p.dest === o),
+        );
+        const dest = shop || places[Math.floor(Math.random() * places.length)];
         if (dest) {
           const start = facility(home).entrance;
           const path = route(local, start, facility(dest).entrance, 0.12, 900);
@@ -63,6 +70,10 @@ export function neighbourhoodWalkers(scene) {
             }
             Object.assign(entry, start, {
               home,
+              dest: shop,
+              checkout: 0,
+              carryBag: false,
+              activity: "Walking",
               path,
               speed: 1.7 + Math.random() * 0.85,
             });
@@ -73,6 +84,25 @@ export function neighbourhoodWalkers(scene) {
     for (const p of pool) {
       if (!p.home) continue;
       const m = p.mesh;
+      if (
+        !p.path.length &&
+        p.dest &&
+        p.checkout < 1 &&
+        distance(p, target) < 35
+      ) {
+        p.checkout = Math.min(1, p.checkout + dt / 2.2);
+        p.activity = "Shopping";
+        m.rotation.y = p.dest.a + Math.PI;
+        m.position.y = height(p.x, p.z) + 0.15;
+        gesture(m, p, null, elapsed, false);
+        if (p.checkout >= 1) {
+          p.path =
+            route(s.objects, p, facility(p.home).entrance, 0.12, 900) || [];
+          p.activity = "Walking";
+          p.carryBag = true;
+        }
+        continue;
+      }
       if (!p.path.length || distance(p, target) > 35) {
         m.visible = false;
         p.home = null;

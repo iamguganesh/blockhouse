@@ -1,6 +1,6 @@
 import { dailyReport, businessReport } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
-import { loadSack } from "./models.js";
+import { loadSack, cargoMotion } from "./models.js";
 import {
   plotCount,
   plotLimit,
@@ -857,6 +857,7 @@ function renderDispatch(dt) {
         }
       }
     }
+    if (t.kind === "freight") cargoMotion(m, t, properties.get(t.mill)?.o);
     if (tracking === t) {
       target.x = t.x;
       target.z = t.z;
@@ -1768,6 +1769,7 @@ function allowsJunction(o, b) {
     ) > 3.15
   );
 }
+const woodedLot = (b) => privateLot(b) && !!(b.lotW || b.deal);
 const fits = (b) =>
   !(b.type === "path" && state.objects.some((o) => o.highway && hit(o, b))) &&
   [
@@ -1783,7 +1785,9 @@ const fits = (b) =>
       (bankDistance(x, z) > 0.6 ||
         (["road", "path"].includes(b.type) &&
           !(Math.abs(x - quay.x) < 1.5 && Math.abs(z - quay.z) < 3))) &&
-      (["road", "path"].includes(b.type) || !inside(WOODS, x, z, 0)),
+      (["road", "path"].includes(b.type) ||
+        woodedLot(b) ||
+        !inside(WOODS, x, z, 0)),
   ) &&
   !state.zones?.some((q) =>
     q.plots.some(([x, z, a, lotW, lotD]) =>
@@ -1805,7 +1809,7 @@ const fits = (b) =>
       o !== b.original &&
       !(o.type === "road" && !o.highway && b.type === "gate") &&
       !(b.type === "road" && (o.type === "gate" || o.type === "tree")) &&
-      !(b.type === "path" && o.type === "tree") &&
+      !((b.type === "path" || woodedLot(b)) && o.type === "tree") &&
       !allowsJunction(o, b) &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
       hit(o, b),
@@ -2804,7 +2808,17 @@ function zonePanel() {
           .slice(0, 6)
           .join(" · ") +
         " · " +
-        cash(cost)
+        cash(cost) +
+        treeNotice(
+          plots.map(([x, z, a, lotW, lotD]) => ({
+            type: build.type,
+            x,
+            z,
+            a,
+            lotW,
+            lotD,
+          })),
+        )
       : mode === "Fill"
         ? "Tap a street frontage"
         : mode === "Paint"
@@ -4589,6 +4603,11 @@ function refresh() {
     if (privateLot(o)) {
       html += businessReport(state, o);
       actions.push(["Daily income", dailyIncome]);
+      if (o.type === "factory") {
+        const t = state.trips?.find((t) => t.mill === o.id);
+        if (t)
+          actions.push(["Follow " + tripStatus(state, t), () => watchTrip(t)]);
+      }
     }
     if (o.type === "store")
       html +=
@@ -5709,6 +5728,7 @@ renderer.setAnimationLoop((now) => {
     mast.position.y = mast.scale.y / 2;
   }
   if (completed) {
+    removeTrees([completed]);
     settle(state);
     // Zoning appends a single property without modifying the street mesh.
     if (
@@ -5884,6 +5904,15 @@ renderer.setAnimationLoop((now) => {
       schedule(state);
       if (sel === b) refresh();
     }
+    if (p.checkout != null) {
+      if (!moving && p.activity === "Shopping") {
+        p.checkout = Math.min(1, p.checkout + (dt * speed) / 2.2);
+        p.carryBag = true;
+      } else if (p.activity !== "Shopping") {
+        delete p.checkout;
+      }
+    }
+    if (!moving && p.activity !== "Shopping") delete p.carryBag;
     if (m.visible) gesture(m, p, byId.get(p.partner), motionTime, moving);
     if (p === follow) {
       target.x = x;
@@ -5983,6 +6012,9 @@ renderer.setAnimationLoop((now) => {
     renderer.shadowMap.needsUpdate = true;
     lastShadow = now;
   }
+  through.net().motorway = state.trips?.some((t) => t.kind === "freight")
+    ? through.cars().filter((c) => !c.route && c.lane === 3)
+    : [];
   renderDispatch(dt * speed);
   traffic(dt * speed);
   sound.update(

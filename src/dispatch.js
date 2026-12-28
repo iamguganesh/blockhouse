@@ -14,6 +14,7 @@ export const units = {
   clinic: "Ambulance",
   waste: "Garbage truck",
   hearse: "Hearse",
+  freight: "Freight truck",
 };
 export const activeIncident = (s) =>
   s.incident && s.clock >= (s.incident.opens || 0) ? s.incident : null;
@@ -44,6 +45,10 @@ export function invalidateRoutes(s) {
       path.some((p, i) => dist(p, t.path[i]) > 0.03)
     ) {
       t.cancelled = true;
+      if (t.kind === "freight") {
+        const mill = lookup(s, t.mill);
+        if (mill) mill[t.order] = (mill[t.order] || 0) + t.quantity;
+      }
       if (t.fee && !t.returning) s.money += t.fee;
       if (t.kind === "waste")
         for (const [id, kg] of Object.entries(t.cargo)) {
@@ -129,6 +134,19 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if (t.kind === "freight")
+    return (
+      (t.order === "incoming"
+        ? t.wait
+          ? "Unloading"
+          : "Import"
+        : t.loading
+          ? "Loading"
+          : "Export") +
+      " · " +
+      t.quantity +
+      " units"
+    );
   if (t.kind === "hearse")
     return (
       "Hearse · " +
@@ -235,7 +253,48 @@ function transfer(s, base) {
   }
   return false;
 }
+// One visual shipment per batch. Commerce posts duties once, independent of frame rate.
+function freight(s) {
+  const gate = s.objects.find((o) => o.highway && o.cond);
+  if (!gate) return;
+  const active = (s.trips || []).filter((t) => t.kind === "freight");
+  let free = (s.graphics === "low" ? 4 : 10) - active.length;
+  if (free <= 0) return;
+  const factories = s.objects.filter(
+    (o) =>
+      o.type === "factory" &&
+      (o.incoming || o.outgoing) &&
+      o.cond &&
+      o.connected &&
+      !o.abandoned &&
+      !active.some((t) => t.mill === o.id),
+  );
+  factories.sort((a, b) => (a.lastTruck || 0) - (b.lastTruck || 0));
+  for (const o of factories) {
+    const order =
+      o.outgoing && (!o.incoming || o.previousOrder === "incoming")
+        ? "outgoing"
+        : "incoming";
+    const inbound = order === "incoming";
+    const from = inbound ? gate : o,
+      to = inbound ? o : gate;
+    const path = routes(s)(from, to);
+    if (!path || path.length < 2) continue;
+    const t = launch(s, "freight", from, to, path);
+    Object.assign(t, {
+      order,
+      mill: o.id,
+      quantity: o[order],
+      loading: !inbound,
+    });
+    o[order] = 0;
+    o.lastTruck = t.id;
+    o.previousOrder = order;
+    if (!--free) break;
+  }
+}
 export function schedule(s) {
+  if (s.economy) freight(s);
   if (s.pickups?.length) {
     serveBurials(s);
     dispatchHearses(s, routes(s), (base, home, path) =>
@@ -292,6 +351,10 @@ function arrive(s, t) {
   const base = lookup(s, t.base),
     target = lookup(s, t.to);
   if (!base || !target) {
+    t.done = true;
+    return;
+  }
+  if (t.kind === "freight") {
     t.done = true;
     return;
   }
@@ -401,14 +464,18 @@ export function serviceStep(s, seconds, signals) {
     ...(signals?.buses || []),
     ...(signals?.visitors || []),
   ];
+  const freightTraffic = signals?.motorway?.length
+    ? traffic.concat(signals.motorway)
+    : traffic;
   const steps = Math.ceil(seconds * 24),
     dt = seconds / steps;
   for (let i = 0; i < steps; i++)
     for (const t of s.trips) {
       if (t.done) continue;
+      const vehicles = t.kind === "freight" ? freightTraffic : traffic;
       if (t.queued) {
         if (
-          traffic.some(
+          vehicles.some(
             (o) =>
               o !== t &&
               !o.done &&
@@ -420,7 +487,21 @@ export function serviceStep(s, seconds, signals) {
           continue;
         t.queued = false;
       }
+      if (t.loading) {
+        t.wait += dt;
+        if (t.wait >= 2.6) {
+          t.loading = false;
+          t.wait = 0;
+          changed = true;
+        }
+        continue;
+      }
       const p = t.path[t.index];
+      if (!p && t.kind === "freight" && t.order === "outgoing") {
+        t.done = true;
+        changed = true;
+        continue;
+      }
       if (!p) {
         t.wait += dt;
         if (t.wait >= (t.returning ? 0.5 : t.kind === "waste" ? 1.9 : 2.6)) {
@@ -437,20 +518,24 @@ export function serviceStep(s, seconds, signals) {
       );
       const last = t.index === t.path.length - 1;
       const max = Math.min(
-        t.kind === "waste" || t.kind === "hearse"
-          ? 4.2 * speedFactor(signals, t)
-          : 7 *
+        t.kind === "freight"
+          ? (Math.abs(t.z - (signals?.h?.z ?? Infinity)) < 2.8 ? 7 : 4.8) *
+              speedFactor(signals, t)
+          : t.kind === "waste" || t.kind === "hearse"
+            ? 4.2 * speedFactor(signals, t)
+            : 7 *
               (lookup(s, t.base)?.funding ?? 1) *
               Math.sqrt(lookup(s, t.base)?.level || 1),
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
-      const gap = laneGap(t, traffic, angle);
+      const gap = laneGap(t, vehicles, angle);
       t.velocity = Math.min(max, t.velocity + dt * 4, Math.sqrt(12 * gap));
       if (
         signals &&
         (t.kind === "waste" ||
           t.kind === "hearse" ||
+          t.kind === "freight" ||
           t.returning ||
           signals.lights.some((j) => j.ped))
       )
@@ -464,7 +549,7 @@ export function serviceStep(s, seconds, signals) {
         z: t.z + (p.z - t.z) * factor,
       };
       next.angle = t.angle + Math.max(-dt * 5, Math.min(dt * 5, delta));
-      if (obstructed(t, next, traffic)) {
+      if (obstructed(t, next, vehicles)) {
         t.velocity = 0;
         continue;
       }

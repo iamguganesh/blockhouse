@@ -157,6 +157,7 @@ export function tradingHour(s, h) {
         const n = Math.max(0, capacity * 5 - (o.raw || 0));
         o.raw = (o.raw || 0) + n;
         b.imports += n;
+        if (n) o.incoming = (o.incoming || 0) + n;
         levy(s, "imports", n * 0.06, o, n);
       }
       if (h < 18) {
@@ -191,7 +192,7 @@ export function tradingHour(s, h) {
         weight += workers(shop);
         const next = Math.floor((demand * weight) / m.orders);
         const n = Math.min(4 * workers(shop), next - sold);
-        if (n > 0) purchase(s, shop, n);
+        if (n > 0 && purchase(s, shop, n)) shop.checkoutStamp = s.day * 24 + h;
         sold = next;
       }
     }
@@ -213,6 +214,7 @@ export function tradingHour(s, h) {
       b.deliveries = Math.min(stock, demand);
       demand -= b.deliveries;
       b.exports = stock - b.deliveries;
+      if (b.exports) mill.outgoing = (mill.outgoing || 0) + b.exports;
       sale(s, mill, b.deliveries * 5 + b.exports * 6);
       levy(s, "exports", b.exports * 0.15, mill, b.exports);
       mill.stock = 0;

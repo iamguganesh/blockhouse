@@ -2,7 +2,15 @@ import { laneGap, obstructed } from "./spacing.js";
 import { pathCrossings, stripes } from "./footways.js";
 import { mapTolls, collectToll, firstGate } from "./tolls.js";
 import { crossing, speedFactor } from "./streets.js";
-import { network, dist, lane, curved, atDistance, elevation } from "./roads.js";
+import {
+  network,
+  dist,
+  parallelLane,
+  ramp,
+  curved,
+  atDistance,
+  elevation,
+} from "./roads.js";
 
 // A crossing is a set of approaches, not every seam in a curved street.
 export function junctionGraph(objects) {
@@ -124,21 +132,7 @@ export function layout(objects) {
       while (travel.length > 3 && travel.at(-2).z < h.z + 5.8)
         travel.splice(-2, 1);
       if (travel[1].z < h.z + 5.8 || travel.at(-2).z < h.z + 5.8) continue;
-      const path = lane(travel, 0.54);
-      // Keep parallel lanes separated right through a bend.
-      for (let i = 1; i < path.length - 1; i++) {
-        const a = travel[i - 1],
-          b = travel[i],
-          c = travel[i + 1];
-        const dot =
-          ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) /
-          (dist(a, b) * dist(b, c));
-        const scale = 1 / Math.sqrt(Math.max(0.4, (1 + dot) / 2));
-        path[i] = {
-          x: b.x + (path[i].x - b.x) * scale,
-          z: b.z + (path[i].z - b.z) * scale,
-        };
-      }
+      const path = parallelLane(travel);
       if (!end.h) {
         const i = (travel.length - 1) / 2,
           b = travel[i],
@@ -197,57 +191,6 @@ const distance = (points) =>
   points.slice(1).reduce((n, p, i) => n + dist(p, points[i]), 0);
 // Sample both the roadway and the path of its traffic from one spline.
 // The far pair cross at different heights before spanning the carriageways.
-function ramp(x, z, side, inbound, tip) {
-  const sign = inbound ? -1 : 1;
-  const dx = tip.x - x;
-  const high = inbound ? 4.65 : 2.25;
-  const controls =
-    side === 1
-      ? [
-          [sign * 13, 1.94, 0],
-          [sign * 9, 2.55, 0],
-          [sign * 4, 3.05, 0],
-          [dx + sign * 0.85, 3.72, 0],
-          [dx, 5.6, 0],
-        ]
-      : [
-          [-sign * 13, -1.94, 0],
-          [-sign * 10, -3.1, 0.32],
-          [-sign * 6, -5.3, high * 0.65],
-          [-sign * 2, -5.8, high],
-          [sign * 0.58, -3.3, high],
-          [sign * 0.58, 0, 2.45],
-          [dx, 2.6, 1.55],
-          [dx, 5.6, 0],
-        ];
-  const result = [];
-  for (let i = 0; i < controls.length - 1; i++) {
-    const a = controls[i - 1] || controls[i],
-      b = controls[i],
-      c = controls[i + 1],
-      d = controls[i + 2] || c;
-    for (let k = 0; k < 6; k++) {
-      const t = k / 6;
-      const [u, v, lift] = b.map(
-        (f, j) =>
-          f +
-          0.5 *
-            t *
-            (c[j] -
-              a[j] +
-              t *
-                (2 * a[j] -
-                  5 * f +
-                  4 * c[j] -
-                  d[j] +
-                  t * (3 * f - 3 * c[j] + d[j] - a[j]))),
-      );
-      result.push({ x: x + u, z: z + v, lift: Math.max(0, lift) });
-    }
-  }
-  result.push({ ...tip, lift: 0 });
-  return inbound ? result : result.reverse();
-}
 export function phase(j, main) {
   return (j.main ?? true) !== main ? "red" : j.stage || "green";
 }
@@ -383,6 +326,7 @@ export function step(net, cars, seconds, others = [], state) {
   const count = Math.ceil(seconds * 20),
     dt = seconds / count;
   const lanes = [[], [], [], []];
+  const freight = others.filter((o) => o.kind === "freight" && !o.queued);
   for (let i = 0; i < count; i++) {
     net.time += dt;
     for (const lane of lanes) lane.length = 0;
@@ -397,6 +341,11 @@ export function step(net, cars, seconds, others = [], state) {
         let gap = (leader.x - c.x) * c.side;
         if (gap < 0 || c === leader) gap += h.len;
         gap -= 2.35 + (leader.truck ? 0.6 : 0) + (c.truck ? 0.6 : 0);
+        if (c.lane === 3)
+          for (const truck of freight) {
+            if (Math.abs(truck.z - c.z) < 1.04 && truck.x > c.x)
+              gap = Math.min(gap, truck.x - c.x - 3.15);
+          }
         // No stop line on the motorway. Only the joining vehicle must yield.
         const travel = move(c, dt, c.outer ? 7 : 10, gap);
         if (c.outer && !c.truck) {

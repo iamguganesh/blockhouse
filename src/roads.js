@@ -108,6 +108,12 @@ export function network(objects, stops, includeEnds = false) {
         limit = 4.5;
       for (const r of roads) {
         if (r.highway || r.bridge || r.ring) continue;
+        if (
+          building.type === "factory" &&
+          building.roadId &&
+          building.roadId !== r.id
+        )
+          continue;
         const point = project(r, door),
           gap = dist(point, door);
         if (gap <= limit) {
@@ -161,6 +167,75 @@ export function lane(points, offset) {
       (Math.hypot(dx, dz) || 1);
     return { x: p.x - dz * k, z: p.z + dx * k };
   });
+}
+export function ramp(x, z, side, inbound, tip) {
+  const sign = inbound ? -1 : 1;
+  const dx = tip.x - x;
+  const high = inbound ? 4.65 : 2.25;
+  const controls =
+    side === 1
+      ? [
+          [sign * 13, 1.94, 0],
+          [sign * 9, 2.55, 0],
+          [sign * 4, 3.05, 0],
+          [dx + sign * 0.22, 3.72, 0],
+          [dx, 5.6, 0],
+        ]
+      : [
+          [-sign * 13, -1.94, 0],
+          [-sign * 10, -3.1, 0.32],
+          [-sign * 6, -5.3, high * 0.65],
+          [-sign * 2, -5.8, high],
+          [sign * 0.58, -3.3, high],
+          [sign * 0.58, 0, 2.45],
+          [dx, 2.6, 1.55],
+          [dx, 5.6, 0],
+        ];
+  const result = [];
+  for (let i = 0; i < controls.length - 1; i++) {
+    const a = controls[i - 1] || controls[i],
+      b = controls[i],
+      c = controls[i + 1],
+      d = controls[i + 2] || c;
+    for (let k = 0; k < 6; k++) {
+      const t = k / 6;
+      const [u, v, lift] = b.map(
+        (f, j) =>
+          f +
+          0.5 *
+            t *
+            (c[j] -
+              a[j] +
+              t *
+                (2 * a[j] -
+                  5 * f +
+                  4 * c[j] -
+                  d[j] +
+                  t * (3 * f - 3 * c[j] + d[j] - a[j]))),
+      );
+      result.push({ x: x + u, z: z + v, lift: Math.max(0, lift) });
+    }
+  }
+  result.push({ ...tip, lift: 0 });
+  return inbound ? result : result.reverse();
+}
+export function parallelLane(travel) {
+  const path = lane(travel, 0.54);
+  // Keep parallel lanes separated right through a bend.
+  for (let i = 1; i < path.length - 1; i++) {
+    const a = travel[i - 1],
+      b = travel[i],
+      c = travel[i + 1];
+    const dot =
+      ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) /
+      (dist(a, b) * dist(b, c));
+    const scale = 1 / Math.sqrt(Math.max(0.4, (1 + dot) / 2));
+    path[i] = {
+      x: b.x + (path[i].x - b.x) * scale,
+      z: b.z + (path[i].z - b.z) * scale,
+    };
+  }
+  return path;
 }
 export function curved(points, bend = 1.45) {
   const path = [points[0]];
@@ -416,6 +491,41 @@ export function serviceMap(objects) {
     for (let n = end; n; n = prev.get(n))
       if (!line.length || dist(n, line[0]) > 0.03)
         line.unshift({ x: n.x, z: n.z });
+    // Freight uses the near carriageway so neither turn crosses oncoming traffic.
+    const inbound = source.highway && target.type === "factory";
+    const highway = inbound
+      ? source
+      : target.highway && source.type === "factory"
+        ? target
+        : null;
+    if (highway && line.length > 1) {
+      if (!inbound) line.reverse();
+      const first = line.findIndex((p) => Math.abs(p.z - highway.z) > 0.02);
+      if (first < 1) return null;
+      const junction = line[first - 1];
+      line.splice(0, first - 1);
+      // Keep the ramp geometry identical to visitor traffic, including diagonals.
+      const edge = {
+        x: highway.x + (inbound ? -1 : 1) * (highway.len / 2 - 1),
+        z: highway.z + 1.94,
+      };
+      if (!inbound) line.reverse();
+      const travel = parallelLane(line);
+      const tip = travel[inbound ? 0 : travel.length - 1],
+        next = travel[inbound ? 1 : travel.length - 2];
+      if (next.z <= highway.z + 5.8) {
+        travel.splice(inbound ? 0 : travel.length, 0, edge);
+        return curved(travel, 0.86);
+      }
+      tip.x +=
+        ((next.x - tip.x) * (highway.z + 5.6 - tip.z)) / (next.z - tip.z);
+      tip.z = highway.z + 5.6;
+      const link = ramp(junction.x, highway.z, 1, inbound, tip);
+      const local = curved(travel, 0.86);
+      return inbound
+        ? [edge, ...link, ...local.slice(1)]
+        : [...local.slice(0, -1), ...link, edge];
+    }
     if (line.length === 1) return [{ ...line[0], angle: 0 }];
     // Through cars use the inner lanes. Buses and service vehicles keep to
     // the curb and merge back before an intersection or narrow segment.

@@ -81,7 +81,7 @@ export function facility(o) {
           o.type === "park"
             ? (i % 2 ? -1 : 1) * (1 + Math.floor(i / 2) * 0.5)
             : o.type === "store"
-              ? 1.5
+              ? box2(o).d / 2 + 0.18
               : 0,
         ),
   );
@@ -206,6 +206,7 @@ export function route(objects, start, end, pad = 0.12, budget = Infinity) {
   );
   const walkCost = pad < 0.5 ? walkNetwork(objects, lanes) : null;
   const blockedAt = obstacleTest(objects, pad);
+  const frontages = objects.filter((o) => o.zoned || o.investor);
 
   const ok = (p) =>
     Math.abs(p.x) < 199 &&
@@ -213,7 +214,8 @@ export function route(objects, start, end, pad = 0.12, budget = Infinity) {
     p.z < 199 &&
     (bankDistance(p.x, p.z) >= 0 || lanes.some((o) => contains(o, p))) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
-      lanes.some((o) => contains(o, p))) &&
+      lanes.some((o) => contains(o, p, 0.35)) ||
+      frontages.some((o) => contains(o, p, 0.85))) &&
     !blockedAt(p);
   if (!ok(end)) return null;
 
@@ -927,6 +929,7 @@ export function resolveVisits(s) {
             p.activity = "Waiting";
             return;
           }
+          p.checkout = 0;
           p.snack = s.day;
         }
         p.shopped = s.day;

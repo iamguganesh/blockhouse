@@ -218,7 +218,100 @@ const contact = new THREE.MeshBasicMaterial({
   opacity: 0.36,
   depthWrite: false,
 });
+function freightTruck() {
+  const g = new THREE.Group(),
+    crew = sub(g, 0, 0, 0),
+    lift = sub(g, 0, 0, 0),
+    pallets = [];
+  add(g, 0x273b49, 0, 0.32, 0, 1, 0.25, 3.14);
+  add(g, 0x087a98, 0, 0.85, 1.02, 1.06, 1.03, 1.03);
+  add(g, 0xffb744, 0, 1.43, 1.03, 1.1, 0.13, 1.07);
+  add(g, 0x275265, 0, 1.05, 1.55, 0.93, 0.51, 0.06);
+  add(g, 0x182632, 0, 0.57, 1.56, 0.52, 0.21, 0.06);
+  add(g, 0x906444, 0, 0.5, -0.54, 1.1, 0.13, 2.08);
+  for (const side of [-1, 1]) {
+    add(g, 0x304f60, side * 0.54, 1.05, 1.1, 0.045, 0.47, 0.68);
+    add(g, 0xffe8a5, side * 0.39, 0.59, 1.55, 0.2, 0.17, 0.07, box, true);
+    add(g, 0xd64533, side * 0.4, 0.38, -1.59, 0.2, 0.12, 0.05);
+    add(g, 0xffc14d, side * 0.55, 0.52, -0.54, 0.05, 0.09, 2);
+    for (const z of [-1.19, -0.62, 1.07]) {
+      add(
+        g,
+        0x1c2732,
+        side * 0.46,
+        0.24,
+        z,
+        0.48,
+        0.17,
+        0.48,
+        pole,
+      ).rotation.z = Math.PI / 2;
+      add(
+        g,
+        0xa4b4b7,
+        side * 0.555,
+        0.24,
+        z,
+        0.24,
+        0.04,
+        0.24,
+        pole,
+      ).rotation.z = Math.PI / 2;
+    }
+  }
+  for (let i = 0; i < 3; i++) {
+    const pallet = sub(g, 0, 0, 0);
+    pallets.push(pallet);
+    add(pallet, i === 1 ? 0xd99442 : 0xe6b46b, 0, 0.36, 0, 0.96, 0.72, 0.61);
+    add(pallet, 0xfbecce, 0, 0.36, 0, 0.12, 0.73, 0.62);
+    for (const side of [-1, 1])
+      add(pallet, 0x387069, side * 0.482, 0.37, 0, 0.02, 0.72, 0.08);
+  }
+  add(crew, 0xff8535, 0, 0.54, 0, 0.36, 0.6, 0.25);
+  add(crew, 0xffe997, 0, 0.59, 0, 0.38, 0.1, 0.27);
+  add(crew, 0xb77d57, 0, 0.97, 0, 0.28, 0.31, 0.27, ball);
+  add(crew, 0xfec738, 0, 1.13, 0, 0.34, 0.13, 0.34, pole);
+  for (const i of [-1, 1])
+    add(crew, 0x25455d, i * 0.1, 0.18, 0, 0.14, 0.32, 0.18);
+  for (const i of [-1, 1]) {
+    add(crew, 0xff9c41, i * 0.23, 0.71, 0.14, 0.11, 0.13, 0.41);
+    add(crew, 0x303849, i * 0.23, 0.71, 0.38, 0.12, 0.14, 0.12);
+  }
+  g.userData = { crew, lift, pallets, lamps: [] };
+  return g;
+}
+export function cargoMotion(g, t, mill) {
+  const loading = t.order === "outgoing";
+  const phase = t.wait / 2.6;
+  const dir = mill ? Math.atan2(mill.x - t.x, mill.z - t.z) - t.angle : 0;
+  const reach = mill
+    ? Math.min(3.4, Math.hypot(mill.x - t.x, mill.z - t.z))
+    : 0;
+  const worker = g.userData.crew;
+  for (const [i, pallet] of g.userData.pallets.entries()) {
+    const u = Math.min(1, Math.max(0, phase * 3 - (loading ? i : 2 - i)));
+    const f = loading ? (t.loading ? 1 - u : 0) : u;
+    const rise = Math.sin(Math.PI * f);
+    pallet.visible = f < 1;
+    pallet.position.set(
+      Math.sin(dir) * reach * f,
+      0.57 + rise * 0.13,
+      (0.13 - i * 0.67) * (1 - f) + Math.cos(dir) * reach * f,
+    );
+    pallet.rotation.y = f * dir;
+    if (u > 0 && u < 1) {
+      worker.position.set(
+        pallet.position.x + Math.sin(dir) * 0.84,
+        0,
+        pallet.position.z + Math.cos(dir) * 0.84,
+      );
+      worker.rotation.y = dir + Math.PI;
+      worker.rotation.x = 0.13 * rise;
+    }
+  }
+}
 export function serviceVehicle(kind, recycling = false) {
+  if (kind === "freight") return freightTruck();
   if (kind === "hearse") {
     const g = new THREE.Group(),
       crew = new THREE.Group(),
@@ -1635,6 +1728,26 @@ export function model(o, exits = [], profile) {
     add(shop, 0x3f7f78, 0, 1.1, -0.3, 4.6, 2.2, 2.6);
     add(shop, TRIM, 0, 2.3, -0.3, 4.9, 0.24, 2.9);
     add(shop, 0x9fd0d8, -0.8, 0.95, 1.02, 2.4, 1.3, 0.05, box, true);
+    // Place the checkout at the curb even on deep or very narrow lots.
+    const counter = sub(b, 0, 0, d / 2 - 0.36);
+    counter.scale.x = Math.min(1, w * 0.8);
+    add(counter, 0x367570, 0, 0.32, 0, 0.87, 0.64, 0.44);
+    add(counter, 0xefcb90, 0, 0.65, 0, 0.96, 0.09, 0.51);
+    add(counter, 0x263f4a, 0.23, 0.79, 0, 0.08, 0.2, 0.09);
+    add(counter, 0x233a49, 0.23, 0.94, 0.025, 0.31, 0.23, 0.07).rotation.x =
+      -0.25;
+    add(
+      counter,
+      0x63ecda,
+      0.23,
+      0.95,
+      0.068,
+      0.23,
+      0.13,
+      0.025,
+      box,
+      true,
+    ).rotation.x = -0.25;
     add(shop, 0x704b39, 1.4, 0.85, 1.03, 0.8, 1.7, 0.06);
     for (let i = 0; i < 10; i++)
       add(
@@ -1867,7 +1980,9 @@ export function gesture(m, p, partner, time, moving) {
   // A resident only carries the prop needed for the current activity.
   const props = (m.userData.tools ??= {});
   const kind = moving
-    ? null
+    ? p.carryBag
+      ? "bag"
+      : null
     : p.activity?.startsWith("Reading") || p.activity === "In class"
       ? "book"
       : p.activity === "Filling a water bottle"
@@ -1896,6 +2011,7 @@ export function gesture(m, p, partner, time, moving) {
                         : null;
   for (const [name, prop] of Object.entries(props))
     prop.visible = name === kind;
+  if (props.bag) props.bag.userData.card.visible = false;
   if (kind) {
     if (!props[kind]) {
       const tool = (props[kind] = sub(m, 0, 0, 0));
@@ -1964,8 +2080,18 @@ export function gesture(m, p, partner, time, moving) {
         }
       } else if (kind === "cup")
         add(tool, TRIM, 0, 0, 0, 0.18, 0.2, 0.18, pole);
-      else if (kind === "bag") add(tool, 0xd39b47, 0, 0, 0, 0.33, 0.36, 0.2);
-      else add(tool, 0x7dd4ff, 0, 0, 0, 0.34, 0.29, 0.04);
+      else if (kind === "bag") {
+        add(tool, 0xc98542, 0, 0, 0, 0.34, 0.35, 0.22);
+        add(tool, 0xffe7b4, 0, 0.14, 0, 0.36, 0.08, 0.23);
+        add(tool, 0x69a842, -0.065, 0.215, 0, 0.17, 0.2, 0.15, ball);
+        add(tool, 0xf89438, 0.09, 0.19, 0, 0.14, 0.15, 0.16, ball);
+        for (const i of [-1, 1])
+          add(tool, 0x774523, i * 0.12, 0.23, 0, 0.025, 0.14, 0.03);
+        add(tool, 0x774523, 0, 0.3, 0, 0.26, 0.03, 0.03);
+        const card = (tool.userData.card = sub(m, 0, 0, 0));
+        add(card, 0x0a779b, 0, 0, 0, 0.21, 0.14, 0.035);
+        add(card, 0xffe5a7, 0, 0.025, 0.022, 0.16, 0.034, 0.01);
+      } else add(tool, 0x7dd4ff, 0, 0, 0, 0.34, 0.29, 0.04);
     }
     const tool = props[kind];
     tool.visible = true;
@@ -2002,8 +2128,24 @@ export function gesture(m, p, partner, time, moving) {
       b.rotation.x = -1.85 - 0.45 * beat;
     }
     if (kind === "bag") {
-      b.rotation.x = -0.26;
-      tool.position.set(0.28, 0.35, 0.16);
+      const t = moving ? 1 : (p.checkout ?? 1);
+      const pay = Math.sin(Math.min(1, t / 0.49) * Math.PI);
+      const pickup = Math.max(0, Math.min(1, (t - 0.44) / 0.56));
+      const card = tool.userData.card;
+      card.visible = t < 0.49;
+      card.position.set(-0.23, 0.71 + 0.24 * pay, 0.22 + 0.31 * pay);
+      if (!moving) {
+        a.rotation.x = -0.52 - pay * 1.25;
+        m.rotation.x = 0.13 * pay;
+      }
+      b.rotation.x = -0.26 - 1.38 * (1 - pickup);
+      tool.visible = t >= 0.4;
+      tool.position.set(
+        0.27,
+        0.37 + 0.32 * (1 - pickup) + 0.24 * Math.sin(pickup * Math.PI),
+        0.14 + 0.47 * (1 - pickup) + 0.09 * (moving ? stride : 0),
+      );
+      tool.rotation.x = moving ? 0.14 * stride : 0;
     }
   }
   if (!moving && p.activity === "Stretching by the fountain") {
