@@ -1,3 +1,27 @@
+import { box2 } from "./config.js";
+// Project half extents directly onto both footprints' axes, preserving
+// the 5 cm seam tolerance without allocating corners for every pair.
+export function footprintsOverlap(a, b) {
+  const A = box2(a),
+    B = box2(b),
+    dx = b.x - a.x,
+    dz = b.z - a.z;
+  if (2 * Math.max(Math.abs(dx), Math.abs(dz)) > A.w + A.d + B.w + B.d)
+    return false;
+  const c = Math.abs(Math.cos(a.a - b.a)),
+    s = Math.abs(Math.sin(a.a - b.a));
+  const ca = Math.cos(a.a),
+    sa = Math.sin(a.a),
+    cb = Math.cos(b.a),
+    sb = Math.sin(b.a);
+  return (
+    Math.abs(dx * ca - dz * sa) * 2 + 0.1 < A.w + c * B.w + s * B.d &&
+    Math.abs(dx * sa + dz * ca) * 2 + 0.1 < A.d + s * B.w + c * B.d &&
+    Math.abs(dx * cb - dz * sb) * 2 + 0.1 < B.w + c * A.w + s * A.d &&
+    Math.abs(dx * sb + dz * cb) * 2 + 0.1 < B.d + s * A.w + c * A.d
+  );
+}
+
 // Two-metre cells run along the local X axis of each street. A home's
 // front (+Z) points back at the pavement on either side of the street.
 export const cell = 2;

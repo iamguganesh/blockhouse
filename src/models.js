@@ -814,7 +814,7 @@ function ribbon(g, o, width, color, off, lift) {
     o.len,
     width,
     Math.ceil(o.len),
-    o.highway ? 6 : 1,
+    Math.ceil(width),
   );
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, 0, off);
@@ -1831,13 +1831,15 @@ export function person(id, age) {
 }
 
 // Batch identical static parts within each property, preserving picking and LOD.
-export function batch(root) {
+export function batch(root, highway = false) {
   root.updateMatrixWorld(true);
   const groups = new Map(),
     inv = root.matrixWorld.clone().invert();
   root.traverse((m) => {
     if (!m.isMesh || m.userData.own || m.userData.load) return;
     const key = [
+      // Cull long runs of highway furniture in sections.
+      highway ? Math.floor(m.position.x / 72) : 0,
       m.geometry.id,
       m.material.id,
       Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65,

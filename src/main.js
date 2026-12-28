@@ -1,3 +1,10 @@
+import {
+  terrainWindow,
+  indexPlants,
+  retainModels,
+  modelKey,
+} from "./viewBudget.js";
+import { footprintTest } from "./life.js";
 import { dailyReport, businessReport } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
 import { loadSack, cargoMotion } from "./models.js";
@@ -170,7 +177,14 @@ import {
 } from "./progress.js";
 import { shuttle, vanPose } from "./community.js";
 import { assignCars, drive, driveway } from "./traffic.js";
-import { frontage, marquee, nearestCell, selection, lots } from "./frontage.js";
+import {
+  footprintsOverlap as hit,
+  frontage,
+  marquee,
+  nearestCell,
+  selection,
+  lots,
+} from "./frontage.js";
 import {
   zoneDemand,
   cancelZone,
@@ -380,16 +394,7 @@ lg.rotateX(-Math.PI / 2);
   lg.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   lg.computeVertexNormals();
 }
-// Share terrain positions, colors and normals across both detail levels.
-const fullIndex = lg.index,
-  coarse = [];
-for (let z = 0; z < 352; z += 2)
-  for (let x = 0; x < 448; x += 2) {
-    const a = z * 449 + x,
-      b = a + 898;
-    coarse.push(a, b, a + 2, b, b + 2, a + 2);
-  }
-const lowIndex = new THREE.Uint32BufferAttribute(coarse, 1);
+const showTerrain = terrainWindow(lg, 448, 352);
 const grass = grain();
 grass.repeat.set(14, 11);
 const land = new THREE.Mesh(
@@ -420,38 +425,29 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const foliage = [];
 let lastView = null,
   cleared = new Set();
+const view = new THREE.Frustum(),
+  viewMatrix = new THREE.Matrix4();
+let blockedPlant;
 function trimFoliage() {
   const low = state.graphics === "low";
-  const radius =
-    Math.hypot(cam.right, cam.top / Math.sin(pitch)) / cam.zoom + 8;
   if (
     lastView &&
     lastView.low === low &&
-    Math.abs(lastView.radius - radius) < 3 &&
-    Math.hypot(lastView.x - target.x, lastView.z - target.z) < 4
+    lastView.yaw === yaw &&
+    lastView.pitch === pitch &&
+    lastView.zoom === cam.zoom &&
+    Math.hypot(lastView.x - target.x, lastView.z - target.z) < 3
   )
     return;
-  lastView = { low, radius, x: target.x, z: target.z };
-  for (const { m, spots, source } of foliage) {
-    let count = 0;
-    const out = m.instanceMatrix.array;
-    for (let i = 0; i < spots.length; i++) {
-      const [x, z] = spots[i];
-      if (cleared.has(spots[i][3] || spots[i])) continue;
-      if (
-        (x - target.x) ** 2 + (z - target.z) ** 2 > radius * radius ||
-        (low && cam.zoom < 0.6 && m.userData.groundCover && i % 2)
-      )
-        continue;
-      if (
-        m.userData.groundCover &&
-        state.objects.some((o) => contains(o, { x, z }, 0.25))
-      )
-        continue;
-      out.set(source.subarray(i * 16, i * 16 + 16), 16 * count++);
-    }
-    m.count = count;
-    m.instanceMatrix.needsUpdate = true;
+  lastView = { low, yaw, pitch, zoom: cam.zoom, x: target.x, z: target.z };
+  cam.updateMatrixWorld();
+  view.setFromProjectionMatrix(
+    viewMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+  );
+  showTerrain(view, low);
+  for (const f of foliage) {
+    f.select ??= indexPlants(f);
+    f.select(view, cleared, low && cam.zoom < 0.6, blockedPlant);
   }
 }
 function scatter(geo, color, spots, lift, sx, sy) {
@@ -1087,29 +1083,30 @@ function draw() {
   factories = state.objects.filter((o) => o.type === "factory");
   lastView = null;
   cleared = clearance(state.objects);
+  blockedPlant = footprintTest(state.objects, 0.25);
   outline();
   waterway.rebuild(state.objects);
   pierLinked = roadToPier(linked(state));
   shadowBases(state.objects);
   pools.rebuild(state.objects);
   drawZones(state);
-  world.traverse((m) => {
-    if (m.userData.own) m.geometry.dispose();
-    if (m.isInstancedMesh) m.dispose();
-  });
-  world.clear();
   const h = state.objects.find((o) => o.highway);
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
   const profiles = roadProfiles(state.objects);
-  for (const o of state.objects) {
-    const root = batch(model(o, o === h ? exits : [], profiles.get(o)));
+  retainModels(world, state.objects, (o, old) => {
+    const profile = profiles.get(o),
+      ramps = o === h ? exits : undefined;
+    const key = modelKey(o, profile, ramps);
+    if (old?.userData.key === key) return old;
+    const root = batch(model(o, ramps, profile), o.highway);
+    root.userData.key = key;
     if (venues[o.type]) {
       castShow(root, o);
       root.userData.venue = o;
     }
     root.userData.property = !o.len && !o.fixed && !venues[o.type];
-    world.add(root);
-  }
+    return root;
+  });
   if (feel.active)
     feel.rebind(
       new Map(state.objects.map((o, i) => [o.id, world.children[i]])),
@@ -1121,10 +1118,10 @@ let resolutionScale = 1,
   frameSamples = 0,
   frameSeconds = 0;
 function adaptResolution(seconds) {
-  if (seconds <= 0 || seconds > 0.4) return;
+  if (seconds <= 0 || seconds > 1) return;
   frameSeconds += seconds;
   frameSamples++;
-  if (frameSamples < 90) return;
+  if (frameSamples < 90 && (frameSamples < 18 || frameSeconds < 1.2)) return;
   const avg = frameSeconds / frameSamples;
   frameSamples = frameSeconds = 0;
   const targetFps =
@@ -1145,7 +1142,7 @@ function resize() {
   renderer.shadowMap.enabled = sun.castShadow;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
-  lg.setIndex(state.graphics === "low" ? lowIndex : fullIndex);
+  lastView = null;
 
   renderer.setPixelRatio(
     resolutionScale *
@@ -1734,19 +1731,6 @@ const corners = (o) => {
     o.x + ((i * w) / 2) * c + ((j * d) / 2) * n,
     o.z - ((i * w) / 2) * n + ((j * d) / 2) * c,
   ]);
-};
-const hit = (a, b) => {
-  const A = corners(a),
-    B = corners(b);
-  return [a.a, a.a + Math.PI / 2, b.a, b.a + Math.PI / 2].every((t) => {
-    const f = (P) => P.map(([x, z]) => x * Math.cos(t) - z * Math.sin(t)),
-      p = f(A),
-      q = f(B);
-    return (
-      Math.max(...p) > Math.min(...q) + 0.05 &&
-      Math.max(...q) > Math.min(...p) + 0.05
-    );
-  });
 };
 function allowsJunction(o, b) {
   const special = o.type === "road" ? b : o,
@@ -4954,7 +4938,10 @@ function tap(x, y) {
       return profile(m.userData.p);
     }
   }
-  const hits = ray.intersectObjects(world.children, true);
+  const hits = ray.intersectObjects(
+    world.children.filter((g) => g.visible),
+    true,
+  );
   if (build?.lineTool) {
     const here = pickTerrain();
     let stop;
@@ -5736,11 +5723,14 @@ renderer.setAnimationLoop((now) => {
       state.objects.at(-1) === completed
     ) {
       const root = batch(model(completed));
+      root.userData.owner = completed;
+      root.userData.key = modelKey(completed);
       root.userData.property = !completed.len;
       world.add(root);
       if (completed.type === "factory") factories.push(completed);
       lastView = null;
       cleared = clearance(state.objects);
+      blockedPlant = footprintTest(state.objects, 0.25);
       shadowBases(state.objects);
       drawZones(state);
       sync();

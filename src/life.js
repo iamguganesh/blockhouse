@@ -1,3 +1,4 @@
+import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
 import { totals } from "./census.js";
 import { walkingCost, waitForCrossing } from "./footways.js";
@@ -179,44 +180,55 @@ export function settle(s) {
 }
 // A long walking route tests thousands of candidate positions. Restrict
 // exact rotated footprint checks to the buildings near each position.
-function obstacleTest(objects, pad) {
-  const barriers = objects.filter((o) => !o.len);
-  if (barriers.length < 24)
-    return (p) => barriers.some((o) => contains(o, p, pad));
-  const bins = new Map();
-  const cell = (x) => Math.floor(x / 8);
-  for (const o of barriers) {
+export function footprintTest(barriers, pad) {
+  const candidates = nearby(barriers, (o) => {
     const { w, d } = box2(o),
-      r = Math.hypot(w / 2 + pad, d / 2 + pad);
-    for (let x = cell(o.x - r); x <= cell(o.x + r); x++)
-      for (let z = cell(o.z - r); z <= cell(o.z + r); z++) {
-        const key = x * 1024 + z;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(o);
-      }
-  }
-  return (p) =>
-    bins.get(cell(p.x) * 1024 + cell(p.z))?.some((o) => contains(o, p, pad));
+      c = Math.abs(Math.cos(o.a)),
+      s = Math.abs(Math.sin(o.a)),
+      rx = c * (w / 2 + pad) + s * (d / 2 + pad),
+      rz = s * (w / 2 + pad) + c * (d / 2 + pad);
+    return { x: o.x, z: o.z, rx, rz };
+  });
+  return (p) => candidates(p).some((o) => contains(o, p, pad));
 }
 // A* with integer half-metre coordinates and a binary min heap.
-export function route(objects, start, end, pad = 0.12, budget = Infinity) {
+function routeMap(objects, pad) {
   const lanes = objects.filter(
     (o) =>
       o.cond !== 0 && (o.type === "road" || (pad < 0.5 && o.type === "path")),
   );
   const walkCost = pad < 0.5 ? walkNetwork(objects, lanes) : null;
-  const blockedAt = obstacleTest(objects, pad);
-  const frontages = objects.filter((o) => o.zoned || o.investor);
+  const blockedAt = footprintTest(
+    objects.filter((o) => !o.len),
+    pad,
+  );
+  const nearLot = footprintTest(
+    objects.filter((o) => o.zoned || o.investor),
+    0.85,
+  );
+  const nearLane = footprintTest(lanes, 0.35);
+  const onLane = footprintTest(lanes, 0);
 
   const ok = (p) =>
     Math.abs(p.x) < 199 &&
     p.z >= -80 &&
     p.z < 199 &&
-    (bankDistance(p.x, p.z) >= 0 || lanes.some((o) => contains(o, p))) &&
+    (bankDistance(p.x, p.z) >= 0 || onLane(p)) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
-      lanes.some((o) => contains(o, p, 0.35)) ||
-      frontages.some((o) => contains(o, p, 0.85))) &&
+      nearLane(p) ||
+      nearLot(p)) &&
     !blockedAt(p);
+  return { lanes, ok, walkCost };
+}
+export function route(
+  objects,
+  start,
+  end,
+  pad = 0.12,
+  budget = Infinity,
+  map = routeMap(objects, pad),
+) {
+  const { lanes, ok, walkCost } = map;
   if (!ok(end)) return null;
 
   const heap = [],
@@ -672,6 +684,10 @@ export function toss(s, p, b, seconds) {
   return true;
 }
 export function routines(s) {
+  // All walkers choosing a destination this hour share the same obstacle map.
+  let map;
+  const pathTo = (a, b) =>
+    route(s.objects, a, b, 0.12, Infinity, (map ??= routeMap(s.objects, 0.12)));
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
@@ -773,12 +789,12 @@ export function routines(s) {
         for (const end of targets) {
           if (path) break;
           const key = [start.x, start.z, end.x, end.z].join("/");
-          if (!trips.has(key)) trips.set(key, route(s.objects, start, end));
+          if (!trips.has(key)) trips.set(key, pathTo(start, end));
           path = trips.get(key)?.slice();
         }
         if (!path && action !== "Home" && action !== "Sheltering") continue;
         if (!same && finish) {
-          const next = route(s.objects, point, finish);
+          const next = pathTo(point, finish);
           if (!next) continue;
           path.unshift(...next);
         }

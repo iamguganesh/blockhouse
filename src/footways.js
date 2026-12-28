@@ -1,3 +1,4 @@
+import { nearby } from "./nearby.js";
 // Project onto the actual pavement edge in street coordinates.
 export function curbSnap(objects, point, radius = 1.45) {
   let best = point,
@@ -128,10 +129,22 @@ export function walkingCost(lanes, bands) {
     c: Math.cos(b.a),
     s: Math.sin(b.a),
   }));
+  const streets = nearby(segments, ({ o, c, s, half }) => ({
+    x: o.x,
+    z: o.z,
+    rx: Math.abs(c) * (half + 0.04) + 2.85,
+    rz: Math.abs(s) * (half + 0.04) + 2.85,
+  }));
+  const crossings = nearby(stripes, (b) => ({
+    x: b.x,
+    z: b.z,
+    rx: 3.25,
+    rz: 3.25,
+  }));
   return (p) => {
     let cost = 0.9,
       traffic = false;
-    for (const { o, c, s, half } of segments) {
+    for (const { o, c, s, half } of streets(p)) {
       const x = p.x - o.x,
         z = p.z - o.z;
       if (Math.abs(x * c - z * s) > half + 0.04) continue;
@@ -147,7 +160,7 @@ export function walkingCost(lanes, bands) {
       else cost = Math.min(cost, 0.5);
     }
     if (!traffic) return cost;
-    for (const b of stripes) {
+    for (const b of crossings(p)) {
       const x = p.x - b.x,
         z = p.z - b.z;
       if (
