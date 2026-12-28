@@ -2,6 +2,7 @@ import { miniature } from "./miniatures.js";
 import { seatsAt, chair } from "./shows.js";
 
 export function stage(o) {
+  if (o.type === "nightmarket") return market(o);
   const cinema = o.type === "cinema",
     club = o.type === "comedy",
     w = club ? 5 : 6,
@@ -101,6 +102,63 @@ export function stage(o) {
       box(ink, x, 0.25, z, 0.39, 0.32, 0.35);
       p("soft", accent, x, 0.45, z, 0.65, 0.18, 0.53);
       p("soft", accent, x, 0.65, z + 0.25, 0.65, 0.61, 0.13);
+    }
+  });
+}
+
+// Two food stalls, a string of lanterns and shared outdoor seating.
+function market(o) {
+  return miniature("night-market-" + seatsAt(o), (p) => {
+    const box = (...a) => p("block", ...a);
+    const wood = 0x9b5739,
+      gold = 0xffbd55,
+      cream = 0xffedc7;
+    box(0x65737a, 0, -0.31, 0, 6, 0.82, 5);
+    for (const side of [-1, 1]) {
+      const x = side * 1.43,
+        paint = side < 0 ? 0xc44337 : 0x168782;
+      box(wood, x, 1.05, -2.09, 2.56, 1.94, 0.16);
+      box(paint, x, 0.51, -0.53, 2.54, 0.82, 0.45);
+      box(cream, x, 0.95, -0.53, 2.68, 0.1, 0.59);
+      for (const sign of [-1, 1]) {
+        box(wood, x + sign * 1.21, 1.15, -0.81, 0.11, 2.16, 0.11);
+        box(gold, x + sign * 0.89, 0.58, -0.292, 0.44, 0.42, 0.04);
+      }
+      for (let i = -4; i <= 4; i++) {
+        const c = i % 2 ? cream : paint;
+        box(c, x + i * 0.3, 2.31, -1.54, 0.303, 0.12, 1.55, 0.19);
+        box(c, x + i * 0.3, 2.08, -0.79, 0.303, 0.24, 0.11);
+        if (i % 2) {
+          p("taper", cream, x + i * 0.24, 1.085, -0.49, 0.32, 0.17, 0.32);
+          p(
+            "stone",
+            side < 0 ? 0xe3943c : 0x68a542,
+            x + i * 0.24,
+            1.18,
+            -0.49,
+            0.25,
+            0.15,
+            0.25,
+          );
+        }
+      }
+      box(wood, side * 2.89, 1.51, -0.12, 0.085, 2.99, 0.085);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const y = 2.46 + 0.07 * i * i;
+      p("tube", i % 2 ? 0xff7246 : gold, i * 1.16, y, -0.12, 0.27, 0.39, 0.27);
+      box(wood, i * 1.16, y + 0.208, -0.12, 0.22, 0.048, 0.22);
+      box(wood, i * 1.16, y + 0.25, -0.12, 1.18, 0.035, 0.035, 0, 0, 0.12 * i);
+    }
+    for (let i = 0; i < seatsAt(o); i++) {
+      const [x, z] = chair(o, i);
+      if (i % 2 === 0) {
+        p("tube", wood, x + 0.55, 0.455, z, 0.1, 0.71, 0.1);
+        p("tube", cream, x + 0.55, 0.825, z, 0.59, 0.06, 0.59);
+        p("tube", 0xe2543b, x + 0.55, 0.943, z - 0.13, 0.1, 0.19, 0.1);
+      }
+      p("tube", wood, x, 0.3, z, 0.13, 0.4, 0.13);
+      p("tube", gold, x, 0.52, z, 0.44, 0.09, 0.44);
     }
   });
 }

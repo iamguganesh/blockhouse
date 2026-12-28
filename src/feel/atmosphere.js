@@ -3,9 +3,15 @@ import * as T from "three";
 // Shared uniforms, including for InstancedMesh. No per-object update loop.
 const time = { value: 0 },
   dusk = { value: 0 };
-export function skyMotion(seconds, light) {
+export function skyMotion(seconds, light, hour = 20) {
   time.value = seconds;
-  dusk.value = T.MathUtils.clamp(1 - light, 0, 1);
+  // Let different windows go dark as households settle in. The curve
+  // crosses midnight continuously and rises again before sunrise.
+  const late = hour < 12 ? hour + 24 : hour;
+  const asleep =
+    T.MathUtils.smoothstep(late, 21, 26) *
+    (1 - T.MathUtils.smoothstep(late, 28, 31));
+  dusk.value = T.MathUtils.clamp(1 - light, 0, 1) * (1 - 0.64 * asleep);
 }
 const origin = `
  vec4 cityOrigin=vec4(0.,0.,0.,1.);

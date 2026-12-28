@@ -9,6 +9,7 @@ const I = (name, w, d, cost, upkeep, line) => ({
 });
 export const ITEMS = {
   farm: I("Farm", 6, 5, 0, 0),
+  nightmarket: I("Night market", 6, 5, 2600, 60),
   theatre: I("Theatre", 6, 5, 5800, 130),
   cinema: I("Cinema", 6, 5, 6500, 155),
   comedy: I("Comedy club", 5, 4, 3400, 85),

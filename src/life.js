@@ -405,8 +405,12 @@ function choices(s, p, home, u, open, crowd) {
     if (venues[t]) {
       const show = showing(s, b);
       if (!show || show.audience.length >= seatsAt(b) || seed < 0.28) continue;
-      action = "Watching " + show.title;
-      why = "Show at the " + ITEMS[t].name.toLowerCase();
+      action =
+        t === "nightmarket" ? "Eating " + show.title : "Watching " + show.title;
+      why =
+        t === "nightmarket"
+          ? "Dinner at the night market"
+          : "Show at the " + ITEMS[t].name.toLowerCase();
       score += 32;
     } else if (t === "store") {
       if (

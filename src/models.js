@@ -2020,7 +2020,13 @@ export function gesture(m, p, partner, time, moving) {
       ? 0.06 * stride
       : 0.18 * Math.sin(time * 1.3 + p.id);
   food.visible = Boolean(giving && partner && p.id < partner.id && !moving);
-  if (food.visible)
+  if (seated && p.activity?.startsWith("Eating ")) {
+    food.visible = true;
+    const bite = 0.5 + 0.5 * Math.sin(time * 2.5 + p.id);
+    food.position.set(0.14, 0.92 + bite * 0.31, 0.38 - 0.15 * bite);
+    b.rotation.x = -1.08 - bite * 0.45;
+    elbows[1].rotation.x = -0.65 - bite * 0.65;
+  } else if (food.visible)
     food.position.set(
       0,
       0.88 + 0.16 * Math.cos(time * 4),
@@ -2324,7 +2330,8 @@ export function castShow(root, o) {
   const group = new THREE.Group();
   root.children[0].add(group);
   const film = o.type === "cinema",
-    comic = o.type === "comedy";
+    comic = o.type === "comedy",
+    market = o.type === "nightmarket";
   if (film) {
     group.add(
       miniature("screen-ship", (p) => {
@@ -2351,14 +2358,31 @@ export function castShow(root, o) {
     }
     group.children.forEach((actor, i) => {
       const sign = i ? 1 : -1;
-      actor.position.set(comic ? 0 : sign * 0.72, 0.43, comic ? -0.95 : -0.78);
+      if (market)
+        actor.position.set(
+          sign * 1.43 + 0.16 * Math.sin(time + i),
+          0.11,
+          -1.02,
+        );
+      else
+        actor.position.set(
+          comic ? 0 : sign * 0.72,
+          0.43,
+          comic ? -0.95 : -0.78,
+        );
       const p = {
         id: i + 1,
         x: actor.position.x,
         z: actor.position.z,
-        activity: comic || Math.cos(time) > 0.1 ? "Talking" : "Party",
+        activity: market || comic || Math.cos(time) > 0.1 ? "Talking" : "Party",
       };
-      gesture(actor, p, { id: 3, x: 0, z: comic ? 2 : 0.6 }, time, false);
+      gesture(
+        actor,
+        p,
+        { id: 3, x: market ? sign * 1.43 : 0, z: comic ? 2 : 0.6 },
+        time,
+        false,
+      );
     });
   };
   group.visible = false;

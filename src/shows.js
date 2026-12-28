@@ -1,5 +1,17 @@
 import { receipt } from "./commerce.js";
 export const venues = {
+  nightmarket: {
+    hours: [18, 19, 20, 21],
+    capacity: 8,
+    fee: 5,
+    plays: [
+      "Masala dosa",
+      "Mango kulfi",
+      "Chilli noodles",
+      "Grilled corn",
+      "Pani puri",
+    ],
+  },
   theatre: {
     hours: [17, 20],
     capacity: 8,
@@ -65,6 +77,14 @@ export function admit(s, o, p) {
 }
 export function chair(o, i) {
   const cols = Math.ceil(seatsAt(o) / 2);
+  if (o.type === "nightmarket") {
+    const tables = Math.ceil(cols / 2);
+    return [
+      ((Math.floor(i / 2) % tables) - (tables - 1) / 2) * (5.5 / tables) +
+        (i % 2 ? 0.55 : -0.55),
+      i >= tables * 2 ? 1.92 : 0.68,
+    ];
+  }
   return [
     ((i % cols) - (cols - 1) / 2) * 0.78,
     (o.type === "comedy" ? 0.54 : 0.86) + Math.floor(i / cols) * 0.94,

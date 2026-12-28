@@ -14,7 +14,7 @@ export const revenueNames = {
   fares: "Transit",
   ferries: "Ferries",
   tolls: "Tolls",
-  shows: "Shows",
+  shows: "Entertainment",
   festival: "Festival permits",
 };
 export function journal(s) {

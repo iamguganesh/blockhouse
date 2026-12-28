@@ -1,3 +1,4 @@
+import { lampRadius, nightLights } from "./night.js";
 import {
   terrainWindow,
   indexPlants,
@@ -110,7 +111,7 @@ import { gameAudio } from "./audio.js";
 import { forestIndex, plantedInWay } from "./forest.js";
 import { owns, borders, tileAt } from "./land.js";
 import { atlas } from "./atlas.js";
-import { grain, riverView, footprints, lampPools } from "./scenery.js";
+import { grain, riverView, footprints } from "./scenery.js";
 const pictures = import.meta.glob("./icons/*.webp", {
   eager: true,
   query: "?url",
@@ -123,6 +124,7 @@ const icons = Object.fromEntries(
   ]),
 );
 icons.bin = new URL("./bin.svg", import.meta.url).href;
+icons.nightmarket = new URL("./nightmarket.svg", import.meta.url).href;
 icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
   activeIncident,
@@ -346,6 +348,9 @@ function animatePlacement(o, privateBuild = false) {
   const root = world.children[state.objects.indexOf(o)];
   if (root) feel.attach(o.id, root, foot, privateBuild ? 1.65 : 1.15);
 }
+const snowSky = new THREE.Color(0xf7fbff),
+  clearSky = new THREE.Color(0xd5e6ff),
+  daySun = new THREE.Color(0xffefda);
 const hemi = new THREE.HemisphereLight(0xe1f4ff, 0x726349, 1.6),
   sun = new THREE.DirectionalLight(0xffedd3, 2);
 sun.position.set(-12, 24, 14);
@@ -418,7 +423,7 @@ function resetLines() {
 }
 scene.add(land, world, sun.target);
 const waterway = riverView(scene),
-  pools = lampPools(scene),
+  pools = nightLights(scene),
   shadowBases = footprints(scene);
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -1088,7 +1093,7 @@ function draw() {
   waterway.rebuild(state.objects);
   pierLinked = roadToPier(linked(state));
   shadowBases(state.objects);
-  pools.rebuild(state.objects);
+  pools.invalidate();
   drawZones(state);
   const h = state.objects.find((o) => o.highway);
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
@@ -3923,7 +3928,7 @@ function entertainmentDesk() {
   panel(
     "<b>Entertainment</b><strong>" +
       cash(state.showIncome || 0) +
-      "</strong><small>Paid this month · Each show earns a fee plus ₹3 per guest.</small>",
+      "</strong><small>Paid this month · Venue fees plus ₹3 per guest.</small>",
     [
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
       ...built.map((o) => [
@@ -3950,7 +3955,7 @@ function entertainmentDesk() {
       v.hours.join(" · ") +
       " h</small><small>" +
       cash(v.fee) +
-      "/show</small>";
+      (type === "nightmarket" ? "/hour</small>" : "/show</small>");
     lockCard(btn, type);
   });
 }
@@ -4391,6 +4396,18 @@ function refresh() {
       cost = expansion(o);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (f.capacity) html += " · Capacity " + f.capacity;
+    if (o.type === "lamp")
+      html +=
+        "<small>" +
+        (o.cond
+          ? "Light radius " + lampRadius(o).toFixed(1) + " m"
+          : "Dark · repair lamp") +
+        (o.level < 3
+          ? " · Extend to " +
+            lampRadius({ level: o.level + 1 }).toFixed(1) +
+            " m"
+          : "") +
+        "</small>";
     if (venues[o.type]) {
       const v = venues[o.type],
         show = o.show;
@@ -4399,11 +4416,17 @@ function refresh() {
         v.hours.map((h) => h + ":00").join(" · ") +
         " · " +
         cash(v.fee + 2 * (o.level - 1)) +
-        "/show + ₹3/guest</small>";
+        (o.type === "nightmarket"
+          ? "/hour + ₹3/guest</small>"
+          : "/show + ₹3/guest</small>");
       if (show)
         html +=
           '<section class="standing">' +
-          (showing(state, o) ? "Live" : "Last show") +
+          (showing(state, o)
+            ? "Live"
+            : o.type === "nightmarket"
+              ? "Last menu"
+              : "Last show") +
           " · " +
           show.title +
           " · " +
@@ -4414,7 +4437,11 @@ function refresh() {
       html +=
         "<small>" +
         (o.performances || 0) +
-        (o.performances === 1 ? " show · " : " shows · ") +
+        (o.type === "nightmarket"
+          ? " hours open · "
+          : o.performances === 1
+            ? " show · "
+            : " shows · ") +
         cash(o.boxOffice || 0) +
         " lifetime</small>";
     }
@@ -4776,7 +4803,7 @@ function bar() {
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
         buttons[0].className = buttons[1].className = "serviceGroup";
-        ["busstop", "school", "theatre", "signal", "landfill"].forEach(
+        ["busstop", "school", "nightmarket", "signal", "landfill"].forEach(
           (type, i) => {
             if (i !== 3 && !(type === "landfill" && collectionEnabled(state)))
               lockCard(buttons[catalog.length + 2 + i], type);
@@ -5582,7 +5609,7 @@ function hour() {
     );
   }
   const receipts = curtains(state);
-  if (receipts) note("Show fees · +" + cash(receipts));
+  if (receipts) note("Venue fees · +" + cash(receipts));
   updateFestival();
   updateRoads();
   schedule(state);
@@ -5884,7 +5911,12 @@ renderer.setAnimationLoop((now) => {
       const point = b.type === "parking" ? state.vehicles?.[p.id]?.bay : b;
       if (point) m.rotation.y = Math.atan2(point.x - p.x, point.z - p.z);
     }
-    if (!moving && p.seat && venues[b?.type]) m.rotation.y = b.a + Math.PI;
+    if (!moving && p.seat && venues[b?.type]) {
+      m.rotation.y = b.a + Math.PI;
+      if (b.type === "nightmarket")
+        m.rotation.y =
+          b.a + ((b.show?.audience.indexOf(p.id) % 2 ? -1 : 1) * Math.PI) / 2;
+    }
     if (p.meeting && p.seat && b?.type !== "bench") m.position.y -= 0.13;
     p.simple =
       (state.graphics === "low" && cam.zoom < 1) ||
@@ -5969,7 +6001,6 @@ renderer.setAnimationLoop((now) => {
     dt,
   );
   mist = THREE.MathUtils.damp(mist, haze ? 1 : 0, 0.5, dt);
-  pools.update(light);
   waterway.update(
     state,
     light,
@@ -5984,10 +6015,16 @@ renderer.setAnimationLoop((now) => {
   scene.fog.near = 258 - 36 * mist;
   scene.fog.far = 379 - 77 * mist;
   hemi.intensity = 0.71 + light * (0.88 - 0.24 * cloudCover);
-  hemi.color.setHex(snow ? 0xf7fbff : 0xd5e6ff).lerp(gold, warm * 0.32);
-  sun.color.setHex(0xffefda).lerp(gold, warm * 0.95);
+  hemi.color
+    .setHex(0x829feb)
+    .lerp(snow ? snowSky : clearSky, light)
+    .lerp(gold, warm * 0.32);
+  sun.color
+    .setHex(0x9bbcff)
+    .lerp(daySun, light)
+    .lerp(gold, warm * 0.95);
   sun.intensity = 0.22 + light * (1.95 - 1.31 * cloudCover);
-  for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 0.9;
+  for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 1.18;
   cam.position.set(
     target.x + 250 * Math.sin(yaw) * Math.cos(pitch),
     250 * Math.sin(pitch),
@@ -6012,6 +6049,7 @@ renderer.setAnimationLoop((now) => {
     : [];
   renderDispatch(dt * speed);
   traffic(dt * speed);
+  pools.update(state, light, cam, through);
   sound.update(
     now,
     state,
@@ -6024,7 +6062,7 @@ renderer.setAnimationLoop((now) => {
   );
   trimFoliage();
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
-  skyMotion(reduced ? 0 : now * 0.001, light);
+  skyMotion(reduced ? 0 : now * 0.001, light, clock);
   const ghost = previewMotion();
   feel.render(
     dt,

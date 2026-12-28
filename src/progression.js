@@ -18,8 +18,8 @@ export const stages = [
     1500,
     "Tiny Town",
     22000,
-    "Schools, police, fire response and traffic lights",
-    ["school", "security", "firehouse", "signal"],
+    "Night market, schools, police, fire response and traffic lights",
+    ["school", "security", "firehouse", "signal", "nightmarket"],
   ],
   [
     4000,
