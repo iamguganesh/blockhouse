@@ -1,7 +1,7 @@
 import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
 import { home } from "./homes.js";
-import { passenger } from "./fleet.js";
+import { passenger, bodyProfile } from "./fleet.js";
 import { pavement } from "./roadmesh.js";
 import { stage } from "./stages.js";
 import { venues } from "./shows.js";
@@ -432,15 +432,15 @@ export function car(g, x, z, c, r, id = 5) {
   const s = sub(g, x, 0, z, r);
   s.add(passenger(id, c));
   const tail = [];
-  const short = id % 6 === 0;
+  const { length, belt } = bodyProfile(id);
   for (const side of [-1, 1]) {
     tail.push(
       add(
         s,
         0xd33428,
         side * 0.34,
-        id % 6 === 2 ? 0.36 : id % 6 === 5 ? 0.55 : 0.45,
-        short ? -0.883 : -1.023,
+        belt - 0.13,
+        -length / 2 - 0.023,
         0.19,
         0.127,
         0.02,
@@ -450,8 +450,8 @@ export function car(g, x, z, c, r, id = 5) {
       s,
       0xffedb4,
       side * 0.325,
-      id % 6 === 2 ? 0.37 : id % 6 === 5 ? 0.56 : 0.46,
-      short ? 0.887 : 1.027,
+      belt - 0.12,
+      length / 2 + 0.027,
       0.217,
       0.1,
       0.014,

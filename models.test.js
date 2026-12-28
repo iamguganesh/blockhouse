@@ -88,7 +88,7 @@ test("each passenger body shares a mesh with its own repeats and fits a parking 
     const { min, max } = m.geometry.boundingBox;
     assert.ok(min.z >= -1.06 && max.z <= 1.06 && min.x >= -0.6 && max.x <= 0.6);
   }
-  assert.equal(geometry.size, 6);
+  assert.equal(geometry.size, 12);
 });
 test("new streets avoid duplicate neighbors and roofs survive floor upgrades", () => {
   const state = {
@@ -113,5 +113,18 @@ test("new streets avoid duplicate neighbors and roofs survive floor upgrades", (
     addFloor(o);
     o.units[1].quality = 3;
     check(model(o), "upgraded " + style);
+  }
+});
+
+test("new wardrobe and headwear reuse geometry and retain independent poses", () => {
+  for (let id = 0; id < 12; id++) {
+    const a = person(id, 28),
+      b = person(id, 28);
+    gesture(a, { id, activity: "Walking" }, null, 0.8, true);
+    check(a, "outfit " + id);
+    for (const k of ["top", "head"]) {
+      assert.equal(a.userData[k].geometry, b.userData[k].geometry);
+      assert.notEqual(a.userData[k], b.userData[k]);
+    }
   }
 });
