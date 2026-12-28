@@ -1365,3 +1365,27 @@ header button:hover,
 #panel .catalog .tile:has(b):not(.plant) img {
   height: 46px;
 }
+#panel .capacity {
+  margin: 8px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#panel .capacity b {
+  font-size: 13px;
+  margin-right: 6px;
+}
+#panel .capacity meter {
+  display: block;
+  width: 100%;
+  height: 14px;
+}
+#panel button.siteLoad {
+  width: 100%;
+  background: #e3eef0;
+  text-align: left;
+  color: #28485a;
+  padding: 6px 12px;
+}
+#panel button.siteLoad .capacity {
+  margin: 2px 0;
+}

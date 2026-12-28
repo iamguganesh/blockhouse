@@ -1,3 +1,4 @@
+import { queueLocal } from "./capacity.js";
 // Named households retain their own stories. Other leases store a headcount
 // per unit (per wing in larger apartment blocks), never a population multiplier.
 export const namedLimit = 96;
@@ -107,6 +108,7 @@ export function migrate(s, random = Math.random) {
         if (random() < 0.00035 * u.locals) {
           u.locals--;
           record(s, "deaths");
+          queueLocal(s);
         }
         if (u.locals && (!viable || u.rent > fair * 1.4) && random() < 0.2) {
           const n = Math.min(u.locals, 1 + Math.floor(random() * 4));

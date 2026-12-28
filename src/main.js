@@ -1,3 +1,12 @@
+import {
+  plotCount,
+  plotLimit,
+  wallCount,
+  wallLimit,
+  waiting,
+  serveBurials,
+  inUse,
+} from "./capacity.js";
 import { report, reportView } from "./reports.js";
 import { precipitation } from "./precipitation.js";
 import { neighbourhoodWalkers } from "./neighbours.js";
@@ -113,6 +122,7 @@ import {
   serviceStep,
   tripStatus,
   baseStatus,
+  recyclerFor,
   vehicleName,
   units,
 } from "./dispatch.js";
@@ -695,7 +705,11 @@ function sync() {
   properties = new Map(
     state.objects.map((o, i) => [
       o.id,
-      { o, base: world.children[i].children[0]?.position.y || 0 },
+      {
+        o,
+        base: world.children[i].children[0]?.position.y || 0,
+        updateLoad: world.children[i].userData.updateLoad,
+      },
     ]),
   );
   assignCars(state);
@@ -731,20 +745,40 @@ const binShape = new THREE.BoxGeometry(0.58, 0.69, 0.55),
   lidShape = new THREE.BoxGeometry(0.66, 0.11, 0.62);
 const binBase = new THREE.MeshLambertMaterial({ color: 0x235748 });
 const binLid = new THREE.MeshLambertMaterial({ color: 0xf9b743 });
+let binBodies, binLids;
+const binTransform = new THREE.Object3D();
 function bins() {
-  binLayer.clear();
+  let n = 0;
+  for (const o of state.objects) if (o.units && o.waste) n++;
+  if (n && (!binBodies || n > binBodies.instanceMatrix.count)) {
+    binBodies?.dispose();
+    binLids?.dispose();
+    binLayer.clear();
+    const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(n)));
+    binBodies = new THREE.InstancedMesh(binShape, binBase, capacity);
+    binLids = new THREE.InstancedMesh(lidShape, binLid, capacity);
+    binLayer.add(binBodies, binLids);
+  }
+  if (!binBodies) return;
+  let i = 0;
   for (const o of state.objects)
     if (o.units && o.waste) {
       const x = o.x + 1.88 * Math.cos(o.a) + 2.7 * Math.sin(o.a),
         z = o.z - 1.88 * Math.sin(o.a) + 2.7 * Math.cos(o.a);
-      const body = new THREE.Mesh(binShape, binBase),
-        lid = new THREE.Mesh(lidShape, binLid);
-      body.rotation.y = lid.rotation.y = o.a;
-      body.position.set(x, height(x, z) + 0.38, z);
-      lid.position.copy(body.position);
-      lid.position.y += 0.37;
-      binLayer.add(body, lid);
+      binTransform.rotation.y = o.a;
+      binTransform.position.set(x, height(x, z) + 0.38, z);
+      binTransform.updateMatrix();
+      binBodies.setMatrixAt(i, binTransform.matrix);
+      binTransform.position.y += 0.37;
+      binTransform.updateMatrix();
+      binLids.setMatrixAt(i++, binTransform.matrix);
     }
+  for (const mesh of [binBodies, binLids]) {
+    mesh.count = n;
+    mesh.visible = n > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.boundingSphere = null;
+  }
 }
 const serviceModels = new Map();
 let tracking = null;
@@ -1061,7 +1095,7 @@ function draw() {
       castShow(root, o);
       root.userData.venue = o;
     }
-    root.userData.property = !!o.units;
+    root.userData.property = !o.len && !o.fixed && !venues[o.type];
     world.add(root);
   }
   if (feel.active)
@@ -1551,6 +1585,25 @@ function hud() {
   displayedShows = state.showIncome;
   checkGoals();
   bins();
+  for (const o of state.objects)
+    if (o.type === "landfill" || o.type === "graveyard") {
+      const full =
+        o.type === "landfill"
+          ? (o.stored || 0) / landfillLimit(o)
+          : plotCount(o) / plotLimit(o);
+      properties.get(o.id)?.updateLoad?.(full);
+      const stage = full >= 1 ? 2 : full >= 0.85 ? 1 : 0;
+      if (stage > (o.capacityAlert || 0))
+        note(
+          label(o) +
+            (stage === 2 ? " full" : " almost full") +
+            " · Reports → Capacity",
+        );
+      o.capacityAlert = stage;
+    }
+  if (waiting(state) && needed("graveyard") === 0 && !state.funeralWarning)
+    note("Burials waiting · Reports → Capacity");
+  state.funeralWarning = !!waiting(state);
   alertCard();
   nextRequest(state);
   const req = $("requests");
@@ -1778,9 +1831,51 @@ function focus(o) {
   target.set(o.x, 0, o.z);
   refresh();
 }
+function capacityDesk() {
+  close();
+  screen = capacityDesk;
+  const sites = state.objects.filter((o) =>
+    ["landfill", "graveyard", "recycling"].includes(o.type),
+  );
+  panel(
+    "<b>Capacity</b><small>" +
+      waiting(state) +
+      " awaiting burial · Select a site to manage it</small>",
+    [
+      ...sites.map((o) => [label(o), () => focus(o)]),
+      ["Garbage collection", garbageDesk],
+      ["Graveyard", () => placeService("graveyard")],
+      ["Close", close],
+    ],
+  );
+  const buttons = $("panel").querySelectorAll("button");
+  sites.forEach((o, i) => {
+    const waste = o.type === "landfill",
+      grave = o.type === "graveyard";
+    buttons[i].className = "siteLoad";
+    buttons[i].innerHTML =
+      capacityBar(
+        grave ? plotCount(o) : waste ? o.stored || 0 : o.used || 0,
+        grave
+          ? plotLimit(o)
+          : waste
+            ? landfillLimit(o)
+            : Math.max(1, o.capacity),
+        label(o) + (grave ? "" : " · kg" + (waste ? "" : "/day")),
+      ) +
+      (o.wall ? capacityBar(wallCount(o), wallLimit(o), "Wall") : "") +
+      (o.cond
+        ? grave || (waste && o.stored >= landfillLimit(o) && !o.emptying)
+          ? ""
+          : baseStatus(state, o)
+        : "Repair");
+  });
+  lockCard(buttons[sites.length + 1], "graveyard");
+}
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
+    ["Capacity", capacityDesk],
     ["Population", populationReport],
     ["Finances", finances],
     ["Pending zones", zoningQueue, !state.zones?.some((z) => z.grid)],
@@ -1903,6 +1998,7 @@ function profile(p) {
 }
 function changed() {
   settle(state);
+  serveBurials(state);
   for (const p of people(state)) {
     if (p.ride) continue;
     const b = state.objects.find((o) => o.id === p.dest);
@@ -2322,12 +2418,13 @@ function propertyMenu(o) {
       },
     ],
     [
-      "Remove",
+      inUse(state, o) ? "In use · Empty first" : "Remove",
       () =>
         panel("<b data-submenu>Remove</b> " + label(o) + " without refund?", [
           [
             "Confirm",
             () => {
+              if (inUse(state, o)) return note("Facility in use");
               if (o.units && o.population)
                 record(state, "departures", o.population);
               state.objects.splice(state.objects.indexOf(o), 1);
@@ -2337,6 +2434,7 @@ function propertyMenu(o) {
           ],
           ["Cancel", refresh],
         ]),
+      inUse(state, o),
     ],
     ["Back", refresh],
   ]);
@@ -3016,6 +3114,28 @@ function progressHint() {
         "</small>"
     : "";
 }
+function capacityBar(n, max, title) {
+  const percent = Math.round((n * 100) / max);
+  return (
+    '<div class="capacity"><b>' +
+    title +
+    "</b> " +
+    n.toLocaleString() +
+    " / " +
+    max.toLocaleString() +
+    " · " +
+    (n >= max ? "Full" : percent + "%") +
+    '<meter min="0" max="' +
+    max +
+    '" low="' +
+    max * 0.8 +
+    '" high="' +
+    max * 0.95 +
+    '" optimum="0" value="' +
+    n +
+    '"></meter></div>'
+  );
+}
 function garbageDesk() {
   close();
   screen = garbageDesk;
@@ -3033,7 +3153,12 @@ function garbageDesk() {
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
       ...bases.map((o) => [
-        label(o) + " · " + baseStatus(state, o),
+        label(o) +
+          " · " +
+          baseStatus(state, o) +
+          (o.type === "landfill"
+            ? " · " + (o.stored || 0) + "/" + landfillLimit(o) + " kg"
+            : ""),
         () => focus(o),
       ]),
       ["Fleet", fleetDesk],
@@ -3085,7 +3210,12 @@ function fleetDesk() {
     [
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
       ...bases.map((o) => [
-        label(o) + " · " + baseStatus(state, o),
+        label(o) +
+          " · " +
+          baseStatus(state, o) +
+          (o.type === "landfill"
+            ? " · " + (o.stored || 0) + "/" + landfillLimit(o) + " kg"
+            : ""),
         () => focus(o),
       ]),
       ["Garbage collection", garbageDesk],
@@ -4213,32 +4343,69 @@ function refresh() {
         (resource === utilities.recycling ? "by truck" : "Road network") +
         "</div>";
       if (o.type === "landfill") {
+        html += "<small>" + impact(o) + "</small>";
+        const linked = !!o.stored && recyclerFor(state, o);
+        html += capacityBar(o.stored || 0, landfillLimit(o), "Stored · kg");
+        if (o.stored)
+          html +=
+            "<small>" +
+            (linked
+              ? o.emptying
+                ? "Incoming waste paused · Trucks collect 06:00–21:00"
+                : "Recycle stored waste by truck, or expand capacity."
+              : "Connect a recycling centre by road or expand capacity.") +
+            "</small>";
+        actions.push(
+          [
+            o.emptying ? "Resume collection" : "Send to recycling",
+            () => {
+              o.emptying = !o.emptying;
+              settle(state);
+              schedule(state);
+              save(state);
+              hud();
+              refresh();
+            },
+            !o.emptying && (!linked || !o.cond),
+          ],
+          ["Garbage collection", garbageDesk],
+        );
+      } else if (o.type === "recycling") {
         html +=
           "<small>" +
-          (o.stored || 0) +
-          "/" +
-          landfillLimit(o) +
-          " kg buried · " +
-          impact(o) +
-          "</small>";
-        actions.push([
-          "Haul away ₹950",
-          pay(950, () => (o.stored = 0)),
-          !o.stored,
-        ]);
+          (o.recovered || 0).toLocaleString() +
+          " kg recycled to date</small>";
+        actions.push(["Landfills", garbageDesk]);
       }
     }
-    if (o.type === "graveyard")
+    if (o.type === "graveyard") {
       html +=
-        "<details><summary>Memorials · " +
-        (o.memorials?.length || 0) +
-        "/" +
-        o.level * 30 +
-        "</summary>" +
-        (o.memorials || [])
+        capacityBar(plotCount(o), plotLimit(o), "Burial plots") +
+        (o.wall
+          ? capacityBar(wallCount(o), wallLimit(o), "Memorial wall")
+          : "<small>A memorial wall relocates existing memorials, preserving names and family visits. Adds 120 spaces per level.</small>") +
+        "<small>" +
+        waiting(state) +
+        " waiting citywide</small><details><summary>Memorial register</summary>" +
+        [...(o.wallNames || []), ...(o.memorials || [])]
           .map((m) => "<small>" + m.name + " · Day " + m.day + "</small>")
           .join("") +
         "</details>";
+      if (!o.wall)
+        actions.push([
+          "Build memorial wall ₹1,800",
+          pay(1800, () => {
+            o.wall = true;
+            o.capital = (o.capital ?? capitalCost(o)) + 1800;
+          }),
+          !o.cond || state.money < 1800,
+        ]);
+      actions.push([
+        "Another graveyard",
+        () => placeService("graveyard"),
+        !!needed("graveyard"),
+      ]);
+    }
     if (o.type === "clinic" || o.type === "school")
       highlight(o, o.type === "clinic" ? 22 : 24);
     const service = protections.find((r) => r.type === o.type);
@@ -5369,7 +5536,7 @@ renderer.setAnimationLoop((now) => {
       state.objects.at(-1) === completed
     ) {
       const root = batch(model(completed));
-      root.userData.property = !!completed.units;
+      root.userData.property = !completed.len;
       world.add(root);
       if (completed.type === "factory") factories.push(completed);
       lastView = null;
@@ -5561,34 +5728,30 @@ renderer.setAnimationLoop((now) => {
   }
   const extent = (Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
   for (const g of world.children) {
-    g.visible =
-      !g.userData.property ||
-      Math.hypot(g.position.x - target.x, g.position.z - target.z) < extent;
+    const d2 = (g.position.x - target.x) ** 2 + (g.position.z - target.z) ** 2;
+    g.visible = !g.userData.property || d2 < extent * extent;
     if (!g.visible) continue;
-    const far =
-      Math.hypot(g.position.x - target.x, g.position.z - target.z) > 25 ||
-      cam.zoom < 0.65 ||
-      state.graphics === "low";
+    const far = d2 > 625 || cam.zoom < 0.65 || state.graphics === "low";
     if (far !== g.userData.far) {
       g.userData.far = far;
       g.traverse((m) => {
-        if (m.isMesh && !m.userData.own)
+        if (m.isMesh && !m.userData.own && !m.userData.load)
           m.visible =
             !far ||
-            (!m.userData.small && Math.max(...m.scale.toArray()) > 0.65);
+            (!m.userData.small &&
+              Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65);
       });
     }
     if (g.userData.animateShow)
       g.userData.animateShow(
-        cam.zoom > 0.6 &&
-          Math.hypot(g.position.x - target.x, g.position.z - target.z) < 35 &&
-          showing(state, g.userData.venue),
+        cam.zoom > 0.6 && d2 < 1225 && showing(state, g.userData.venue),
         motionTime,
       );
   }
-  $("debug").textContent = debug
-    ? `Day ${state.day} · ${state.census.population} residents · ${renderer.info.render.calls} draws · D skips day`
-    : "";
+  if (debug || $("debug").textContent)
+    $("debug").textContent = debug
+      ? `Day ${state.day} · ${state.census.population} residents · ${renderer.info.render.calls} draws · D skips day`
+      : "";
   const { light, warm, angle } = sky(state.day, clock, state.weather);
   const haze = state.weather === "Fog";
   cloudCover = THREE.MathUtils.damp(

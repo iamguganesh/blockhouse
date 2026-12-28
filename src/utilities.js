@@ -1,3 +1,4 @@
+import { plotCount, plotLimit, serveBurials } from "./capacity.js";
 import { indexPower, falloff, strength } from "./noise.js";
 import { countUnit, record } from "./census.js";
 import { routeUtilities } from "./grid.js";
@@ -76,35 +77,14 @@ export function distribute(s) {
   }
   for (const [type, u] of Object.entries(utilities)) {
     if (s.economy && type !== "recycling") continue;
-    const plants = s.objects.filter(
-      (o) => o.type === type || (type === "recycling" && o.type === "landfill"),
-    );
-    for (const plant of plants) {
-      if (type === "recycling")
-        plant.collectionScale =
-          s.peak >= 35000 ? 50 : s.peak >= 4000 ? 15 : s.peak >= 500 ? 5 : 1;
-      plant.used = 0;
-      plant.capacity =
-        plant.cond > 0
-          ? plant.type === "landfill"
-            ? Math.min(
-                100 * plant.level * plant.collectionScale,
-                landfillLimit(plant) - (plant.stored || 0),
-              )
-            : u.capacity * plant.level * (plant.collectionScale || 1)
-          : 0;
-    }
     if (type === "recycling") {
-      for (const plant of plants) plant.used = plant.processed || 0;
-      for (const h of homes) {
-        const need = (h.waste || 0) + (h.picked || 0);
-        h.supplies[type] = {
-          need,
-          received: h.picked || 0,
-          available: plants.some((b) => b.capacity > b.used) ? 1 : 0,
-        };
-      }
+      refreshWaste(s, homes);
       continue;
+    }
+    const plants = s.objects.filter((o) => o.type === type);
+    for (const plant of plants) {
+      plant.used = 0;
+      plant.capacity = plant.cond > 0 ? u.capacity * plant.level : 0;
     }
     const pairs = [];
     for (const home of homes) {
@@ -164,6 +144,7 @@ export const publicBuildings = [
 ];
 export function neighbourhoodDay(s, random) {
   if (!s.community) return;
+  serveBurials(s);
   const cemeteries = s.objects.filter(
     (o) => o.type === "graveyard" && o.cond > 0,
   );
@@ -188,10 +169,20 @@ export function neighbourhoodDay(s, random) {
       const elder = u.family.find((p) => p.age >= 78);
       if (!elder || (s.day - 1) % 30 || random() > 0.12) continue;
       const cemetery = cemeteries
-        .filter((c) => (c.memorials?.length || 0) < 30 * c.level)
+        .filter((c) => plotCount(c) < plotLimit(c))
         .sort((a, b) => distance(o, a) - distance(o, b))[0];
       if (cemetery)
         (cemetery.memorials ??= []).push({ name: elder.name, day: s.day });
+      else if (
+        cemeteries.length ||
+        s.peak >= 7500 ||
+        s.objects.some((b) => b.type === "graveyard")
+      )
+        (s.funeralQueue ??= []).push({
+          name: elder.name,
+          day: s.day,
+          kin: u.family.map((p) => p.id),
+        });
       if (s.economy) record(s, "deaths");
       u.family = u.family.filter((p) => p !== elder);
       for (const p of u.family) {
@@ -205,5 +196,33 @@ export function neighbourhoodDay(s, random) {
       s.notice =
         elder.name + " passed away" + (cemetery ? " · Memorial placed" : "");
     }
+  }
+}
+
+// Truck stops only change bin and depot loads, never road or utility connectivity.
+export function refreshWaste(s, homes = s.objects.filter((o) => o.units)) {
+  let space = false;
+  for (const plant of s.objects) {
+    if (plant.type !== "landfill" && plant.type !== "recycling") continue;
+    plant.collectionScale =
+      s.peak >= 35000 ? 50 : s.peak >= 4000 ? 15 : s.peak >= 500 ? 5 : 1;
+    plant.used = plant.processed || 0;
+    plant.capacity =
+      plant.cond > 0 && !plant.emptying
+        ? plant.type === "landfill"
+          ? Math.min(
+              100 * plant.level * plant.collectionScale,
+              Math.max(0, landfillLimit(plant) - (plant.stored || 0)),
+            )
+          : utilities.recycling.capacity * plant.level * plant.collectionScale
+        : 0;
+    if (plant.capacity > plant.used) space = true;
+  }
+  for (const h of homes) {
+    (h.supplies ??= {}).recycling = {
+      need: (h.waste || 0) + (h.picked || 0),
+      received: h.picked || 0,
+      available: space ? 1 : 0,
+    };
   }
 }

@@ -2,7 +2,7 @@ import { collectionEnabled } from "./progression.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
 import { serviceMap, dist, elevation } from "./roads.js";
-import { distribute, landfillLimit } from "./utilities.js";
+import { refreshWaste, landfillLimit } from "./utilities.js";
 
 export const units = {
   security: "Police",
@@ -126,11 +126,13 @@ export function vehicleName(s, t) {
 export function tripStatus(s, t) {
   const phase = t.returning
     ? "Returning"
-    : t.wait > 0
-      ? t.kind === "waste"
-        ? "Lifting bin"
-        : "On scene"
-      : "En route";
+    : t.transfer
+      ? "Landfill pickup"
+      : t.wait > 0
+        ? t.kind === "waste"
+          ? "Lifting bin"
+          : "On scene"
+        : "En route";
   return (
     vehicleName(s, t) +
     " · " +
@@ -141,7 +143,7 @@ export function tripStatus(s, t) {
   );
 }
 function weight(t) {
-  return Object.values(t.cargo).reduce((n, v) => n + v, 0);
+  return t.bulk || Object.values(t.cargo).reduce((n, v) => n + v, 0);
 }
 function available(b) {
   const room =
@@ -156,6 +158,8 @@ export function baseStatus(s, base) {
   if (!base.cond) return "Repair";
   if (s.trips?.some((t) => t.base === base.id)) return "Dispatched";
   if (!depot(base)) return "Standby";
+  if (base.emptying)
+    return recyclerFor(s, base) ? "Recycling queued" : "No linked recycler";
   if (base.type === "landfill" && base.stored >= landfillLimit(base))
     return "Full";
   if (s.clock < 6 || s.clock >= 21) return "Starts 06:00";
@@ -195,6 +199,30 @@ function stop(s, base, from, t) {
   }
   return false;
 }
+export function recyclerFor(s, site) {
+  return s.objects.find(
+    (o) => o.type === "recycling" && o.cond && routes(s)(o, site),
+  );
+}
+function transfer(s, base) {
+  if (base.type !== "recycling" || available(base) <= 0) return false;
+  for (const site of s.objects) {
+    if (
+      site.type !== "landfill" ||
+      !site.emptying ||
+      !site.cond ||
+      !site.stored ||
+      s.trips?.some((t) => t.transfer === site.id)
+    )
+      continue;
+    const path = routes(s)(base, site);
+    if (!path) continue;
+    const trip = launch(s, "waste", base, site, path);
+    trip.transfer = site.id;
+    return true;
+  }
+  return false;
+}
 export function schedule(s) {
   const e = activeIncident(s);
   if (
@@ -206,7 +234,8 @@ export function schedule(s) {
   )
     dispatch(s, true);
   if (s.clock < 6 || s.clock >= 21 || !collectionEnabled(s)) return;
-  if (s.collectionDay !== s.day) {
+  let updated = s.collectionDay !== s.day;
+  if (updated) {
     s.collectionDay = s.day;
     for (const o of s.objects) {
       if (depot(o)) o.processed = 0;
@@ -216,21 +245,30 @@ export function schedule(s) {
       }
     }
   }
-  let updated = false;
+
   for (const o of s.objects)
     if (o.units && o.population > (o.generated || 0)) {
       o.waste = (o.waste || 0) + o.population - (o.generated || 0);
       o.generated = o.population;
       updated = true;
     }
-  if (updated) distribute(s);
+  if (updated) refreshWaste(s);
   const bases = s.objects
     .filter((o) => depot(o) && o.cond > 0)
     .sort(
       (a, b) => Number(a.type === "landfill") - Number(b.type === "landfill"),
     );
   for (const base of bases)
-    if (!s.trips?.some((t) => t.base === base.id)) stop(s, base, base);
+    if (!base.emptying && !s.trips?.some((t) => t.base === base.id)) {
+      // Reserve half the shift for household pickups if bins are waiting.
+      if (
+        base.type === "recycling" &&
+        base.processed >= base.capacity / 2 &&
+        stop(s, base, base)
+      )
+        continue;
+      if (!transfer(s, base)) stop(s, base, base);
+    }
 }
 function arrive(s, t) {
   const base = lookup(s, t.base),
@@ -239,12 +277,46 @@ function arrive(s, t) {
     t.done = true;
     return;
   }
+  if (t.transfer) {
+    const site = lookup(s, t.transfer);
+    if (!site?.cond || !base.cond) {
+      t.done = true;
+      return;
+    }
+    if (t.returning) {
+      // Commit on delivery so route cancellation cannot lose or duplicate waste.
+      const kg = Math.min(t.bulk, site.stored, Math.max(0, available(base)));
+      site.stored -= kg;
+      base.processed = (base.processed || 0) + kg;
+      base.recovered = (base.recovered || 0) + kg;
+      if (!site.stored) site.emptying = false;
+      t.done = true;
+      refreshWaste(s);
+      return;
+    }
+    t.bulk = Math.min(
+      site.stored,
+      Math.max(0, available(base)),
+      s.objects.some((o) => o.units && o.waste > 0)
+        ? Math.ceil(base.capacity / 2)
+        : base.capacity,
+    );
+    const path = routes(s)(site, base);
+    if (!path || !t.bulk) {
+      t.done = true;
+      return;
+    }
+    t.returning = true;
+    depart(t, site, base, path);
+    return;
+  }
   if (t.returning) {
     if (t.kind === "waste") {
       base.processed = (base.processed || 0) + weight(t);
       if (base.type === "landfill")
         base.stored = (base.stored || 0) + weight(t);
-      distribute(s);
+      else base.recovered = (base.recovered || 0) + weight(t);
+      refreshWaste(s);
     }
     t.done = true;
     return;
@@ -264,7 +336,7 @@ function arrive(s, t) {
     target.picked = (target.picked || 0) + amount;
     target.collected = s.day;
     t.cargo[target.id] = (t.cargo[target.id] || 0) + amount;
-    distribute(s);
+    refreshWaste(s);
     if (stop(s, base, target, t)) return;
   } else {
     const e = s.incident;

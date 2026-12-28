@@ -1126,31 +1126,91 @@ export function model(o, exits = [], profile) {
       );
       if (!waste) tree(b, side * 2.06, -1.84, true);
     }
-    if (waste) {
-      for (let i = 0; i < 18; i++) {
-        const x = ((i % 6) - 2.5) * 0.91,
-          z = (Math.floor(i / 6) - 1) * 1.3;
-        add(
-          b,
-          [0x68574b, 0xa99576, 0x697e76, 0x9b624c][i % 4],
-          x,
-          0.3,
-          z,
-          1.35,
-          0.64 + (i % 5) * 0.21,
-          1.5,
-          ball,
-        );
+    const chunks = [];
+    function instances(geo, color, prepare) {
+      const mesh = new THREE.InstancedMesh(geo, mat(color), waste ? 18 : 12);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.load = true;
+      const marker = new THREE.Object3D();
+      for (let i = 0; i < mesh.count; i++) {
+        prepare(marker, i, mesh);
+        marker.updateMatrix();
+        mesh.setMatrixAt(i, marker.matrix);
       }
-      add(b, 0xf6b231, -2.35, 0.68, 2.25, 1.1, 1.34, 0.2);
+      mesh.computeBoundingSphere();
+      b.add(mesh);
+      chunks.push(mesh);
+    }
+    if (waste) {
+      instances(ball, 0xffffff, (p, i, m) => {
+        const k = (i * 7) % 18,
+          h = 0.64 + (k % 5) * 0.21;
+        p.position.set(
+          ((k % 6) - 2.5) * 0.91,
+          h * 0.37,
+          (Math.floor(k / 6) - 1) * 1.3,
+        );
+        p.scale.set(1.35, h, 1.5);
+        m.setColorAt(
+          i,
+          new THREE.Color([0x68574b, 0xa99576, 0x697e76, 0x9b624c][i % 4]),
+        );
+      });
+      // Weighbridge, striped gate and a small attended booth.
+      add(b, 0x455762, 0, 0.09, 2.37, 3.2, 0.1, 0.96);
+      add(b, 0xf6b231, -2.35, 0.74, 2.22, 1.24, 1.42, 1.14);
+      add(b, 0x254658, -2.35, 0.98, 2.81, 1.04, 0.48, 0.06);
+      add(b, 0x34434b, -2.35, 1.5, 2.22, 1.45, 0.18, 1.36);
+      add(b, TRIM, 0, 0.82, 2.73, 3.35, 0.15, 0.13);
+      for (const x of [-1.25, -0.4, 0.4, 1.25])
+        add(b, 0xe34b31, x, 0.82, 2.73, 0.44, 0.16, 0.15);
     } else {
       add(b, 0xdad0b1, 0, 0.08, 0, 0.88, 0.06, d);
-      for (const x of [-1.9, -0.96, 0.96, 1.9])
-        for (const z of [-0.65, 0.55, 1.75]) {
-          add(b, 0xc9cbc1, x, 0.41, z, 0.5, 0.8, 0.2);
-          add(b, 0x7b858e, x, 0.14, z + 0.1, 0.68, 0.22, 0.49);
-        }
+      for (const x of [-0.62, 0.62])
+        add(b, 0x38734b, x, 0.22, 0.4, 0.17, 0.37, 4.1);
+      const markers = (p, i) =>
+        p.position.set(
+          [-1.9, -0.99, 0.99, 1.9][i % 4],
+          0.45,
+          Math.floor(i / 4) * 1.15 - 0.68,
+        );
+      instances(bevel, 0xd8d6cc, (p, i) => {
+        markers(p, i);
+        p.scale.set(0.54, 0.78, 0.21);
+      });
+      instances(box, 0x767e80, (p, i) => {
+        markers(p, i);
+        p.position.y = 0.15;
+        p.position.z += 0.1;
+        p.scale.set(0.69, 0.2, 0.5);
+      });
+      instances(ball, 0xf9bd50, (p, i) => {
+        markers(p, i);
+        p.position.y = 0.32;
+        p.position.z += 0.27;
+        p.scale.set(0.2, 0.24, 0.17);
+      });
+      if (o.wall) {
+        add(b, 0x7b817f, 0, 0.89, -1.96, 3.5, 1.7, 0.34);
+        add(b, 0xded7c0, 0, 1.79, -1.96, 3.76, 0.18, 0.58);
+        for (let i = -3; i <= 3; i++)
+          for (const y of [0.49, 0.98, 1.47])
+            add(b, 0xbfa474, i * 0.46, y, -1.77, 0.37, 0.35, 0.06);
+      }
     }
+    g.userData.updateLoad = (f) => {
+      for (const mesh of chunks)
+        mesh.count = Math.min(
+          mesh.instanceMatrix.count,
+          Math.ceil(f * mesh.instanceMatrix.count),
+        );
+    };
+    g.userData.updateLoad(
+      waste
+        ? (o.stored || 0) / (6000 * (o.level || 1) * (o.collectionScale || 1))
+        : ((o.memorials?.length || 0) + (o.localPlots || 0)) /
+            (30 * (o.level || 1)),
+    );
     return g;
   }
   if (["busstop", "busstand", "metro", "rail"].includes(t)) {
@@ -1608,7 +1668,7 @@ export function batch(root) {
   const groups = new Map(),
     inv = root.matrixWorld.clone().invert();
   root.traverse((m) => {
-    if (!m.isMesh || m.userData.own) return;
+    if (!m.isMesh || m.userData.own || m.userData.load) return;
     const key = [
       m.geometry.id,
       m.material.id,

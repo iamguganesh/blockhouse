@@ -1,3 +1,4 @@
+import { inUse } from "./capacity.js";
 import { requirement } from "./progression.js";
 import { closeLedger } from "./economy.js";
 import { quote, recordPurchase, reversePurchase } from "./purchases.js";
@@ -189,6 +190,7 @@ export function refundable(s) {
   if (
     !o ||
     o.fixed ||
+    inUse(s, o) ||
     o.performances ||
     o.visits ||
     o.sales ||
