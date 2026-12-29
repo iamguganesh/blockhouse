@@ -1672,3 +1672,23 @@ header button:hover,
   box-shadow: 0 4px 16px #16334438;
   pointer-events: none;
 }
+
+#bar {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+#bar #demolish {
+  color: #ffcfaa;
+  background: #663934;
+}
+#bar #demolish svg {
+  display: block;
+  margin: auto;
+  width: 46px;
+  height: 32px;
+}
+#bar #demolish[aria-pressed="true"],
+#panel button.confirmDemolition {
+  color: white;
+  background: #b33d28;
+  box-shadow: inset 0 -3px #79281b;
+}

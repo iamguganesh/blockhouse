@@ -1,3 +1,4 @@
+import { demolitionPlan, demolish } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
 import {
   terrainWindow,
@@ -18,7 +19,6 @@ import {
   wallLimit,
   waiting,
   serveBurials,
-  inUse,
 } from "./capacity.js";
 import { report, reportView, demandLevel } from "./reports.js";
 import { precipitation } from "./precipitation.js";
@@ -26,7 +26,6 @@ import { neighbourhoodWalkers } from "./neighbours.js";
 import {
   beds,
   leased,
-  record,
   totals as censusTotals,
   changes,
 } from "./census.js";
@@ -1929,7 +1928,9 @@ function panel(html, actions = []) {
   }
   p.append(row);
 }
+let demolishing = false;
 function close() {
+  demolishing = false;
   hover = null;
   preview.show(null);
   document.body.classList.remove("zoning");
@@ -2677,7 +2678,7 @@ function propertyMenu(o) {
     state.zones?.some((q) => q.grid && q.plots.some((p) => p[5] === o.id))
   )
     return panel(
-      "<b>Pending construction</b><small>Keep this road until its reserved lots are built.</small>",
+      "<b>Pending construction</b><small>Moving this road is locked during construction. Demolishing it cancels its unbuilt lots.</small>",
       [["Back", refresh]],
     );
   panel("<b data-submenu>" + label(o) + "</b>", [
@@ -2716,25 +2717,6 @@ function propertyMenu(o) {
         bar();
         refresh();
       },
-    ],
-    [
-      inUse(state, o) ? "In use · Empty first" : "Remove",
-      () =>
-        panel("<b data-submenu>Remove</b> " + label(o) + " without refund?", [
-          [
-            "Confirm",
-            () => {
-              if (inUse(state, o)) return note("Facility in use");
-              if (o.units && o.population)
-                record(state, "departures", o.population);
-              state.objects.splice(state.objects.indexOf(o), 1);
-              close();
-              changed();
-            },
-          ],
-          ["Cancel", refresh],
-        ]),
-      inUse(state, o),
     ],
     ["Back", refresh],
   ]);
@@ -4254,7 +4236,7 @@ function manageToll(o) {
         g.rate === rate,
       ]),
       [
-        "Remove",
+        "Remove toll",
         () =>
           panel("Remove this toll without a refund?", [
             [
@@ -4911,6 +4893,42 @@ function startCatalogBuild(name, spec) {
   bar();
   refresh();
 }
+function demolitionPanel(o) {
+  mark.visible = false;
+  const done = ["Done", close];
+  if (!o) {
+    panel("<b>Demolish</b><small>Tap a road or building to select it. Confirm to clear the space.</small>", [done]);
+    return;
+  }
+  const plan = demolitionPlan(state, o);
+  showMark(o, plan.reason ? 0xffb449 : 0xff493b);
+  if (plan.reason) {
+    panel("<b>" + label(o) + "</b><small>" + plan.reason + "</small>", [done]);
+    return;
+  }
+  const warnings = ["No refund for demolition."];
+  if (plan.residents) warnings.push(plan.residents === 1
+    ? "1 resident will move out." : plan.residents + " residents will move out.");
+  if (o.type === "road") warnings.push("Nearby buildings may lose access to services.");
+  if (plan.plots.length) warnings.push("Unbuilt lots released along this road · " + plan.plots.length);
+  panel("<b>Demolish " + label(o) + "?</b><small>" + warnings.join(" ") + "</small>", [
+    ["Demolish", () => {
+      if (!demolishing) return;
+      if (!demolish(state, o, plan)) {
+        demolitionPanel(o);
+        return note("Selection changed. Check the details again.");
+      }
+      mark.visible = false;
+      changed();
+      demolitionPanel();
+      note(label(o) + " demolished");
+    }],
+    ["Cancel", () => demolitionPanel()],
+    done,
+  ]);
+  $("panel").querySelector("button").classList.add("confirmDemolition");
+}
+
 function bar() {
   $("bar").replaceChildren();
   for (const [name, icon, items] of groups) {
@@ -5077,6 +5095,26 @@ function bar() {
     };
     $("bar").append(b);
   }
+  const hammer = document.createElement("button");
+  hammer.id = "demolish";
+  hammer.setAttribute("aria-pressed", String(demolishing));
+  hammer.innerHTML = `<svg aria-hidden="true" viewBox="0 0 46 32">
+    <g transform="rotate(38 23 16)" stroke="#132635" stroke-linejoin="round">
+      <rect x="20" y="9" width="6" height="25" rx="2" fill="#e19b47"/>
+      <path d="M20 20h6v11q0 2-2 2h-2q-2 0-2-2z" fill="#dc5d38"/>
+      <path d="M9 5h5l3 2 3-3h8q7 1 9 9l-7-3-4 4h-7l-3-3-2 2H9z" fill="#bccbd3"/>
+      <path d="M10 6h4m6 0h8" stroke="#fff" stroke-width="1.6"/>
+    </g>
+  </svg>Demolish`;
+  hammer.onclick = () => {
+    const enable = !demolishing;
+    close();
+    if (!enable) return;
+    demolishing = true;
+    bar();
+    demolitionPanel();
+  };
+  $("bar").append(hammer);
 }
 $("speed").onclick = (e) => {
   speed = { 1: 3, 3: 0, 0: 1 }[speed];
@@ -5159,7 +5197,7 @@ function tap(x, y) {
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
   );
-  if (!build) {
+  if (!build && !demolishing) {
     const hit = ray
       .intersectObjects(
         actors.children.filter((m) => m.visible),
@@ -5179,6 +5217,11 @@ function tap(x, y) {
     world.children.filter((g) => g.visible),
     true,
   );
+  if (demolishing) {
+    let root = hits[0]?.object;
+    while (root && root.parent !== world) root = root.parent;
+    return demolitionPanel(root?.userData.owner);
+  }
   if (build?.lineTool) {
     const here = pickTerrain();
     let stop;
@@ -5857,6 +5900,7 @@ function hour() {
   else if (screen) screen();
 }
 addEventListener("keydown", (e) => {
+  if (demolishing && e.key === "Escape") return close();
   if (
     linearTool() &&
     !build.original &&

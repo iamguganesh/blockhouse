@@ -328,12 +328,22 @@ export function refundFor(zone) {
   return zone.plots.reduce((total, p) => total + (p[6] || 0), 0);
 }
 export function cancelZone(s, zone) {
+  return releasePlots(s, zone, () => true);
+}
+export function releasePlots(s, zone, matches) {
   const index = s.zones?.indexOf(zone) ?? -1;
   if (index < 0 || !zone.grid) return false;
-  s.zones.splice(index, 1);
-  s.money += refundFor(zone);
+  const removed = zone.plots.filter(matches);
+  if (!removed.length) return false;
+  const refund = refundFor({ plots: removed });
+  if (removed.length === zone.plots.length) s.zones.splice(index, 1);
+  else {
+    if (matches(zone.plots[0])) zone.time = 0;
+    zone.plots = zone.plots.filter(p => !matches(p));
+  }
+  s.money += refund;
   const key = zone.kind === "house" ? "flat" : zone.kind;
-  if ((!s.economy || refundFor(zone)) && s.purchases?.[key])
-    s.purchases[key] = Math.max(0, s.purchases[key] - zone.plots.length);
+  if ((!s.economy || refund) && s.purchases?.[key])
+    s.purchases[key] = Math.max(0, s.purchases[key] - removed.length);
   return true;
 }
