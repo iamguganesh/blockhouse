@@ -369,7 +369,7 @@ export function cottage(g, o, d, glass) {
   const height = [0.64, 0.76, 0.71, 0.8, 0.7, 0.65, 0.74][style];
   const roofLine = 0.095 + height * o.floors;
   const body = miniature(
-    "cottage:" + [style, d, o.floors].join("/"),
+    "cottage:" + [style, d, o.floors, o.level || 1].join("/"),
     (part) => {
       const box = (...a) => part("block", ...a);
       box(0xb9ac92, 0, 0.071, mid, width + 0.04, 0.1, length + 0.04);
@@ -424,6 +424,19 @@ export function cottage(g, o, d, glass) {
             box(slate, sign * (width / 2 + 0.022), y, z, 0.016, 0.265, 0.208);
           }
       }
+      // Timber entrance screen at level two, planted balconies at three.
+      if (o.level >= 2) {
+        for (const x of [-0.31, -0.275, -0.24])
+          box(0x825941, x, 0.34, front + 0.125, 0.019, 0.49, 0.026);
+        box(slate, 0.17, 0.57, front + 0.079, 0.32, 0.027, 0.15);
+      }
+      if (o.level >= 3)
+        for (let i = 0; i < o.floors; i++) {
+          const y = 0.095 + (i + 0.52) * height - 0.17;
+          const x = i ? 0 : 0.17, span = i ? 0.68 : 0.31;
+          box(0x695b52, x, y, front + 0.118, span, 0.08, 0.128);
+          box(0x496d43, x, y + 0.06, front + 0.125, span * 0.93, 0.075, 0.095);
+        }
       if (style === 3 || style === 6) {
         const tilt = style === 6 ? 0.18 : 0;
         box(

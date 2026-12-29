@@ -1167,7 +1167,7 @@ export function model(o, exits = [], profile) {
     const length = Math.min(d * 0.72, bays * 1.05);
     const front = d / 2 - Math.min(0.48, d * 0.17);
     const mid = front - length / 2;
-    const levels = office ? Math.min(5, 2 + Math.floor(d / 4)) : 1;
+    const levels = office ? Math.min(5, 2 + Math.floor(d / 4)) + (o.level || 1) - 1 : 1;
     const floor = office ? 0.61 : 0.92;
     const top = 0.08 + levels * floor;
     const frame = 0x37434a;
@@ -1196,6 +1196,10 @@ export function model(o, exits = [], profile) {
     if (office) {
       panel(frame, 0, 0.62, front + 0.07, 0.81, 0.04, 0.16);
     } else {
+      if (o.level >= 2)
+        panel(frame, 0, 0.81, front + 0.075, 0.78, 0.045, 0.15);
+      if (o.filters)
+        add(b, 0xb0bdbb, 0.25, top + 0.32, mid, 0.26, 0.38, 0.26, pole);
       panel(frame, 0, 0.41, front, 0.67, 0.67, 0.05);
       for (let i = 0; i < 6; i++)
         panel(0xabb2b0, 0, 0.14 + i * 0.1, front + 0.03, 0.58, 0.09, 0.02);

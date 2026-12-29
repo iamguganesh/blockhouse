@@ -47,6 +47,7 @@ import {
   extend,
   privateLot,
   taxes,
+  utilization,
   department,
   departments,
   policies,
@@ -2561,12 +2562,23 @@ function propertyStatus(o) {
   );
 }
 function improve(o) {
+  const used = Math.round(utilization(o) * 100);
+  const days = Math.min(7, o.growth || 0);
+  const tower = o.roomsPerFloor && o.floors < 10 && state.peak >= 35000;
+  const goal = o.level < 3 ? "Next level" : tower ? "Extra floor" : "";
+  const progress = goal
+    ? `<small>${goal} · ${days}/7 days</small><progress max="7" value="${days}"></progress>
+       <small>${o.units ? "Occupancy" : "Staffing"} · ${used}% / 60% required<br>
+       Keep city and property satisfaction at 60% or higher for seven consecutive days.
+       ${o.level >= 3 ? "Extra floors also require access to jobs and 65% city satisfaction." : ""}</small>`
+    : "<small>Maximum development level reached.</small>";
   panel(
     "<b>Private development · Level " +
       o.level +
       "</b><small>" +
       propertyStatus(o) +
-      "</small><small>Owners upgrade after 7 days at 60% occupancy. Missing services for 7 days leads to abandonment.</small>",
+      "</small>" + progress +
+      "<small>Seven days without services or with low satisfaction can cause abandonment.</small>",
     [["Back", refresh]],
   );
 }
