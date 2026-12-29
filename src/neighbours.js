@@ -1,5 +1,6 @@
-import { localSale, walkRange } from "./shops.js";
-// Short local trips represent statistical households. No extra census entries,
+import { localSale } from "./shops.js";
+import { errandPlanner } from "./errands.js";
+// Local trips represent statistical households. No extra census entries,
 // wages or personal records. Only request a route for a nearby occupied block.
 import { facility, route, walk } from "./life.js";
 import { person, gesture } from "./models.js";
@@ -10,13 +11,16 @@ export function neighbourhoodWalkers(scene) {
   let last = -Infinity,
     index = 0,
     elapsed = 0;
+  let travel;
   function clear() {
+    travel = null;
     for (const entry of pool) {
       entry.mesh.visible = false;
       entry.home = null;
+      delete entry.shopCar;
     }
   }
-  function update(s, target, now, dt, lights) {
+  function update(s, target, now, dt, lights, cars = false) {
     if (!s.census?.locals || s.clock < 6 || s.clock > 22) {
       clear();
       return;
@@ -35,8 +39,7 @@ export function neighbourhoodWalkers(scene) {
       const home = homes[index++ % homes.length];
       const slot = pool.find((e) => !e.home);
       if (home && !pool.some(p => p.home === home) && (slot || pool.length < limit)) {
-        const local = s.objects.filter((b) => b.len || distance(home, b) <= walkRange + 5);
-        const places = local.filter(
+        const places = s.objects.filter(
           (o) =>
             o !== home &&
             o.cond > 0 &&
@@ -47,13 +50,18 @@ export function neighbourhoodWalkers(scene) {
               )),
         );
         const stamp = s.day * 24 + Math.floor(s.clock);
-        const shop = local.find(o => localSale(home,o,stamp) &&
-          distance(o,home) <= walkRange && !pool.some(p => p.home && p.dest === o));
+        const shop = s.objects.filter(o => localSale(home,o,stamp) &&
+          !pool.some(p => p.home && p.dest === o))
+          .sort((a,b)=>distance(home,a)-distance(home,b))[0];
         const dest = shop || places[Math.floor(Math.random() * places.length)];
         if (dest) {
           const start = facility(home).entrance;
-          const path = route(local, start, facility(dest).entrance, 0.12, 2400);
-          if (path?.length > 2) {
+          const foot = (a,b) => route(s.objects,a,b,0.12,3600);
+          if (shop && cars) travel ??= errandPlanner(s.objects,foot,b=>facility(b).entrance);
+          const trip = shop && cars && travel(start,home,shop);
+          const path = trip?.path || foot(start,facility(dest).entrance);
+          const back = trip?.car && travel(facility(shop).entrance,shop,home);
+          if (path?.length && (!trip?.car || back)) {
             if (shop) {
               home.lastErrand = s.day;
               shop.unshownSales--;
@@ -73,7 +81,9 @@ export function neighbourhoodWalkers(scene) {
               home,
               dest: shop,
               // Paths are stacks. Retrace the actual walk without another search.
-              back: [start, ...path.slice(1).reverse()],
+              shopCar: trip?.car,
+              returnCar: back?.car,
+              back: back?.path || [start, ...path.slice(1).reverse()],
               checkout: 0,
               carryBag: false,
               activity: "Walking",
@@ -87,6 +97,10 @@ export function neighbourhoodWalkers(scene) {
     for (const p of pool) {
       if (!p.home) continue;
       const m = p.mesh;
+      if (p.shopCar && !p.path.length) {
+        m.visible=p.shopCar.queued;
+        continue;
+      }
       if (
         !p.path.length &&
         p.dest &&
@@ -98,6 +112,7 @@ export function neighbourhoodWalkers(scene) {
         m.position.y = height(p.x, p.z) + 0.15;
         gesture(m, p, null, elapsed, false);
         if (p.checkout >= 1) {
+          p.shopCar = p.returnCar;
           p.path = p.back;
           p.back = null;
           p.activity = "Walking";
@@ -122,5 +137,5 @@ export function neighbourhoodWalkers(scene) {
       gesture(m, p, null, elapsed, !waiting);
     }
   }
-  return { update, clear };
+  return { update, clear, riders: () => pool.filter(p=>p.home && p.shopCar) };
 }

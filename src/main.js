@@ -1082,7 +1082,7 @@ function bankPanel(bank, page = 0) {
 const errandFleet = [];
 function shoppingTraffic(dt) {
   const net=through.net();
-  const riders=active.filter(p=>p.shopCar);
+  const riders=active.filter(p=>p.shopCar).concat(neighbourhood.riders());
   const cars=riders.map(p=>p.shopCar);
   net.shoppingCars=cars;
   let shown=0;
@@ -4421,7 +4421,7 @@ function refresh() {
       ok && build.type === "parking" && !driveway(layout, build, 0);
     const home = build.type === state.request?.type && requester(state)?.home;
     const guidance = build.type === "store"
-      ? "Walk-in customers within 48 m · Needs staff, water and power"
+      ? "The ring shows nearby homes. Customers can travel farther by car. Needs staff, water and power."
       : build.type === "shelter"
       ? "120 places per level · Keep entrances beside a street within 26 m walking distance of homes"
       : build.type === "landfill"
@@ -5069,7 +5069,7 @@ function bar() {
           "</b>" +
           (name === "Zones"
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
-            : name === "Stores" ? "<small>Tap beside a street. One staffed shop can serve many homes within 48 m. Open 09–13.</small>" : "") +
+            : name === "Stores" ? "<small>Place beside a street. Customers walk or take a car to shops that sell what they need. Open 09–13.</small>" : "") +
           progressHint(),
         [...options, ["Close", close]],
       );
@@ -6184,7 +6184,7 @@ renderer.setAnimationLoop((now) => {
     van.rotation.set(-slope, angle, 0, "YXZ");
     van.scale.setScalar(0.79);
   }
-  neighbourhood.update(state, target, now, dt * speed, through.net().lights);
+  neighbourhood.update(state, target, now, dt * speed, through.net().lights, true);
   const list =
     follow && !active.includes(follow) ? [...active, follow] : active;
   const activeSet = new Set(list);

@@ -212,7 +212,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
 const names = { house: "Homes", store: "Shops", company: "Offices", factory: "Factories", farm: "Farms" };
 const tips = {
   house: ["Paint residential lots along a serviced road.", "Let vacant homes fill before adding more."],
-  store: ["Use Stores to serve homes within 48 m.", "Shops need more customers. Fill homes first."],
+  store: ["Place a shop closer to homes to shorten shopping trips.", "Shops need more customers. Fill homes first."],
   company: ["Build offices near homes to create jobs.", "Wait for more residents and job seekers."],
   factory: ["Create jobs away from homes to reduce pollution.", "Factories need workers and shops."],
   farm: ["Connect farms to shops by road.", "Farms need workers and customers for produce."],

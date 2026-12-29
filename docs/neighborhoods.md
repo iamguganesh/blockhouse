@@ -17,7 +17,7 @@ The grid runs four cells deep on each side. Wider roads take priority, followed 
 
 ## Serve the street
 
-High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The coverage circle shows a 48 m radius. Residents still need a clear walking route. Check the shop for its staff, queue and customers today. Trading hours are 09–13.
+High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The 48 m ring shows nearby homes. Residents can cross streets to find their chosen product. They usually walk short trips and can take a car for longer trips when the road route saves time. They walk between the curb and the shop door. Check the shop for its staff, queue and customers today. Trading hours are 09–13.
 
 The hotel serves breakfast and the repair service handles pickups through the retail system. The decorative cars and driveways on private lots do not count as public parking.
 

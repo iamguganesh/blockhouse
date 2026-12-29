@@ -108,3 +108,23 @@ test("a distant fruit purchase takes a car both ways, including after reload",()
   resolveVisits(s);
   assert.equal(p.activity,"Home");
 });
+
+test("background households can ride to a distant seller and return without another sale",()=>{
+  const home = {...make("flat",0,-5), population:3,marketId:1,cond:100};
+  home.units[0].locals=3;
+  const shop = {...make("store",65,-4),marketId:1,cond:100,checkoutStamp:33,unshownSales:1};
+  const s={objects:[home,shop,make("road",33,0,0,78)],day:1,clock:9,census:{locals:3}};
+  const scene=new Group(), walkers=neighbourhoodWalkers(scene);
+  const cars=new Set();
+  for(let i=1;i<=400;i++){
+    for (const p of walkers.riders()) {
+      cars.add(p.shopCar);
+      advanceErrand(p,0.1,{lights:[]},[p.shopCar],[]);
+    }
+    walkers.update(s,home,i*100,0.1,[],true);
+  }
+  assert.equal(cars.size,2);
+  assert.equal(shop.unshownSales,0);
+  assert.equal(scene.children[0].visible,false);
+  assert.equal(scene.children[0].position.x,facility(home).entrance.x);
+});
