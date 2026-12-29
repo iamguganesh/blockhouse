@@ -40,7 +40,7 @@ function streetRuns(objects) {
   for (const first of roads) {
     if (seen.has(first)) continue;
     seen.add(first);
-    const parts=[first];
+    const parts=[first], bends={};
     let left=0,right=0;
     for (const sign of [-1,1]) {
       let key=end(first,sign);
@@ -54,9 +54,16 @@ function streetRuns(objects) {
         else { parts.unshift(r); left+=r.len; }
         key=end(r,-side);
       }
+      // Signed side of the outgoing street. A T or crossing has no outside edge.
+      const exits = nodes.get(key).filter(({r}) => !parts.includes(r));
+      if (exits.length === 1) {
+        const {r, side} = exits[0];
+        const turn = side * Math.sin(r.a - first.a);
+        if (Math.abs(turn) > 0.5) bends[sign] = Math.sign(turn);
+      }
     }
     const offset=(right-left)/2;
-    runs.push({...first,parts,len:first.len+left+right,
+    runs.push({...first,parts,bends,len:first.len+left+right,
       x:first.x+offset*Math.cos(first.a),z:first.z-offset*Math.sin(first.a)});
   }
   return runs;
@@ -94,7 +101,21 @@ export function frontage(objects, fits) {
         s = Math.sin(a);
       const parts = side > 0 ? road.parts.slice().reverse() : road.parts;
       let part=0, boundary=parts[0].len;
-      for (let col = 0; col < count; col++)
+      // A single extra column wraps the outside of an elbow. The adjoining
+      // street-facing column must be present, even when painting manually.
+      const firstCol = road.bends[side] === -side ? -1 : 0;
+      const lastCol = road.bends[-side] === -side ? count : count-1;
+      const curb = new Set();
+      const columns = Array.from({length: count}, (_,i)=>i);
+      if (firstCol < 0) columns.push(-1);
+      if (lastCol === count) columns.push(count);
+      for (const col of columns) {
+        const corner = col < 0 || col >= count;
+        if (corner && !curb.has(col < 0 ? 0 : count-1)) continue;
+        if (col < 0) {
+          part = 0;
+          boundary = parts[0].len;
+        }
         for (let row = 0; row < 4; row++) {
           const u = (col - (count - 1) / 2) * cell,
             v = (road.wide ? 3.9 : 2.8) + row * cell;
@@ -104,16 +125,19 @@ export function frontage(objects, fits) {
             z = road.z - s * u - c * v;
           const tile = { type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 };
           if (!fits(tile) || !reserve(tile)) break;
+          if (!row) curb.add(col);
           cells.push({
             x,
             z,
             a,
             col,
+            ...(corner ? {corner: true} : {}),
             row,
             road: parts[part].id,
             strip: road.id + ":" + side,
           });
         }
+      }
     }
   }
   return cells;
@@ -230,12 +254,14 @@ export function lots(cells, apartment = false, fits = () => true, kind = "") {
         limit = Math.min(limit, depth(start + w - 1));
         if (limit < min) break;
         if (w < min) continue;
+        const middle = cols.get(start+Math.floor((w-1)/2))[0];
+        if (middle.corner && cols.get(start+w-1)[0].corner) continue;
         for (let h = limit; h >= min; h--) {
           const end = cols.get(start + w - 1)[h - 1];
           const plot = [(anchor.x + end.x)/2, (anchor.z + end.z)/2,
             anchor.a, useFrontage && w===1 ? 1.8 : w*cell-1,
             useFrontage && h===1 ? 1.8 : h*cell-1,
-            cols.get(start+Math.floor((w-1)/2))[0].road];
+            (middle.corner ? cols.get(start+1)[0] : middle).road];
           // A one-column step should not split off a whole rowhouse when
           // a wider rectangle uses at least as much of the available land.
           const score = (h === d && w <= target && (w > 1 || run > 1) ? 20 : 0)
@@ -264,7 +290,7 @@ export function suggestedParcel(cells, at, width = 4, minimum = 1) {
       const columns = strip.filter(q => q.col >= lo && q.col < lo+w);
       const d = Math.min(...Array.from({length:w}, (_,i) =>
         columns.filter(q => q.col === lo+i).length));
-      if (d < minimum || d <= at.row) continue;
+      if (d < minimum || d <= at.row || columns.every(q=>q.corner)) continue;
       const value = w*d*10 - Math.abs(lo+(w-1)/2-at.col);
       if (value > score) {
         best = columns.filter(q => q.row < d);

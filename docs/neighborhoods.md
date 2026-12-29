@@ -10,20 +10,20 @@ Build a local road and connect it to the highway. Add water and power to the sam
 
 - Tap beside a street to preview one lot. A house takes up to 3×4 cells by default. Offices, factories and apartments can take 4×4.
 - Drag to mark a block or use **Fill** for the whole street frontage. Check the lot sizes and the ready count before confirming.
-- Use **Paint** for precise footprints. Paint from the curb outwards. An apartment needs at least 3×3 cells.
+- Use **Paint** for precise footprints. Paint from the curb outwards. A house needs at least 2×2 cells and an apartment needs 3×3. At a bend, tap the outside corner to include the end of the street in your lot. The corner cell needs an adjoining street-facing cell.
 - Open **Zones → Pending zones** to see what is holding up construction.
 
 The grid runs four cells deep on each side. Wider roads take priority, followed by longer streets. Each building fronts one street. Land behind a gap stays clear. A growing building keeps its original address and footprint. High land value speeds upgrades when at least 85% of the property is in use and satisfaction permits growth.
 
 ## Fit a narrow street
 
-Each group below runs from **1×1 to 1×4**, left to right. The first four lots are homes, the middle four are offices, and the last four are factories. These are staged renders of the game models from the same camera.
+The first group shows earlier homes retained in saved cities. Each group below runs from **1×1 to 1×4**, left to right. The first four lots are homes, the middle four are offices, and the last four are factories. These are staged renders of the game models from the same camera.
 
 ![Earlier narrow lots with short houses and half-width workplaces](compact-before.png)
 
 ![Revised narrow lots with extended homes, offices and workshops](compact.png)
 
-New one-cell offices and factories get 1.8 units of a 2-unit street frontage, matching houses. Existing plots keep their boundaries. Deeper homes gain a rear wing and garden. Offices add window bays and factories add roof sections behind the loading door. For a house with its own commuter parking space, zone at least **3×3**.
+New one-cell offices and factories get 1.8 units of a 2-unit street frontage, while new houses need two cells of frontage. Existing plots keep their boundaries. Deeper homes gain a rear wing and garden. Offices add window bays and factories add roof sections behind the loading door. For a house with its own commuter parking space, zone at least **3×3**.
 
 ## Serve the street
 

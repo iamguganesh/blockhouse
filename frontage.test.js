@@ -171,3 +171,41 @@ test("houses require two curb cells and two rows in every selection mode", () =>
   assert.ok(filled.every(p=>p[3]>=3 && p[4]>=3));
   assert.equal(filled.reduce((sum,p)=>sum+(p[3]+1)/2,0),9);
 });
+
+test("outside corners join a real frontage on mirrored and rotated bends", () => {
+  for (const a of [0, Math.PI/4, Math.PI]) for (const sign of [-1,1]) {
+    const arm=(angle,len)=>make("road",len/2*Math.cos(angle),-len/2*Math.sin(angle),angle,len);
+    const roads=[arm(a,16),arm(a+sign*Math.PI/2,12)];
+    const fits=q=>!roads.some(r=>footprintsOverlap(r,q));
+    const grid=frontage(roads,fits);
+    const corner=grid.find(q=>q.corner && q.row===0);
+    assert.ok(corner);
+    assert.equal(lots([corner]).length,0);
+    const chosen=suggestedParcel(grid,corner,3,2);
+    assert.ok(chosen.includes(corner));
+    const plots=lots(chosen,false,undefined,"house");
+    assert.equal(plots.length,1);
+    const [x,z,angle,lotW,lotD,id]=plots[0];
+    assert.equal(id,roads[0].id);
+    assert.ok(fits({type:"flat",x,z,a:angle,lotW,lotD}));
+    assert.ok(lotW>=3 && lotD>=3);
+    const occupied=grid.map(q=>({...q,lotW:1.96,lotD:1.96}));
+    occupied.forEach((b,i)=>assert.ok(!occupied.slice(i+1).some(q=>footprintsOverlap(b,q))));
+  }
+});
+test("dead ends and straight road joins have no corner extensions",()=>{
+  const roads=[make("road",0,0,0,8),make("road",8,0,0,8)];
+  assert.ok(!frontage(roads,()=>true).some(q=>q.corner));
+});
+test("all four inside corners at a crossing can fit a street-facing home",()=>{
+  const roads=[make("road",0,0,0,24),make("road",0,0,Math.PI/2,24)];
+  const fits=q=>!roads.some(r=>footprintsOverlap(r,q));
+  const cells=frontage(roads,fits);
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const first=cells.find(q=>Math.abs(q.x-3*sx)<.01 && Math.abs(q.z-2.8*sz)<.01);
+    const plots=lots(suggestedParcel(cells,first,3,2),false,undefined,"house");
+    assert.equal(plots.length,1);
+    const [x,z,a,lotW,lotD]=plots[0];
+    assert.ok(fits({type:"flat",x,z,a,lotW,lotD}));
+  }
+});
