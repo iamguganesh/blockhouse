@@ -1164,11 +1164,24 @@ export function model(o, exits = [], profile) {
   }
   if (o.lotD >= 5 && o.lotW >= (t === "flat" && !o.roomsPerFloor ? 3 : 5)
       && ["flat", "company", "factory"].includes(t)) {
-    const { yard,x,z,span,depth } = estate(o);
+    const { yard,x,z,span,depth,scaleY,drive,path,factory } = estate(o);
     b.add(yard);
     const shell = model({...o, lotW:undefined, lotD:undefined, shell:true}).children[0];
     shell.position.set(x,0.06,z);
-    shell.scale.set(span/ITEMS[t].w, Math.min(1,0.57+span/12), depth/ITEMS[t].d);
+    shell.scale.set(span/ITEMS[t].w, scaleY, depth/ITEMS[t].d);
+    // Bridge the setback between the reserved lot and the sidewalk, even
+    // when the level foundation sits above a sloping street.
+    if (o.roadId) {
+      const apron = (u,width,color) => {
+        const run=0.72, v=d/2+run;
+        const delta=height(o.x+c*u+s*v,o.z-s*u+c*v)+0.18-b.position.y-0.07;
+        const slab=add(b,color,u,0.047+delta/2,d/2+run/2,
+          width,0.05,Math.hypot(run,delta));
+        slab.rotation.x=-Math.atan2(delta,run);
+      };
+      apron(drive,factory ? 1.55 : 1.09,factory ? 0x666b6e : 0xbcb8ab);
+      if (!factory) apron(path,0.44,0xbcb8ab);
+    }
     b.add(shell);
     return g;
   }
@@ -1241,7 +1254,7 @@ export function model(o, exits = [], profile) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
     const color = {
       company: 0x266482,
-      factory: 0xb56342,
+      factory: [0x985941,0x88867c,0x58727b,0x845148][Math.floor(Math.abs(o.x*0.37+o.z*0.23))%4],
       firehouse: 0xc33735,
       pump: 0x338acc,
     }[t];

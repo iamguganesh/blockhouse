@@ -2,11 +2,11 @@ import { miniature } from "./miniatures.js";
 
 // Street is local +Z. Keep a continuous pedestrian route to the curb,
 // and reserve a full car-length beside or in front of the building.
-export function estate(o) {
+export function estatePlan(o) {
   const w = o.lotW, d = o.lotD;
   const factory = o.type === "factory";
   const house = o.type === "flat" && !o.roomsPerFloor;
-  const variant = Math.abs(Math.round(o.x * 13 + o.z * 37)) % 4;
+  const variant = Math.floor(Math.abs(Math.sin(o.x*12.9898+o.z*78.233)*43758.5453)) % 4;
   const side = house && w >= 5;
   const lane = side ? 1.55 : 0;
   const front = house ? (side ? 0.82 : 2.05) : factory ? 2.35 : 2;
@@ -15,6 +15,14 @@ export function estate(o) {
   const x = -lane / 2, z = d/2 - front - depth/2;
   const name = house ? "Detached garden" : factory ? "Loading yard" :
     o.roomsPerFloor ? "Apartment court" : "Office plaza";
+  const scaleY = Math.min(1,0.57+span/12);
+  const path = house ? x-span*0.16 : factory ? 0 : -0.4;
+  const drive = house ? w/2-0.69 : factory ? 0 : 0.87;
+  return {w,d,house,factory,variant,side,front,span,depth,x,z,name,scaleY,path,drive};
+}
+export function estate(o) {
+  const layout = estatePlan(o);
+  const {name,w,d,house,factory,variant,side,front,span,depth,x,z,drive,path} = layout;
   const yard = miniature([name,w,d,variant].join(":"), p => {
     const box = (...args) => p("block", ...args);
     const stone = 0xbcb8ab, asphalt = 0x666b6e;
@@ -41,10 +49,10 @@ export function estate(o) {
     };
     const curb = d/2;
     if (house) {
-      const drive = w/2 - 0.69;
+
       box(stone,drive,0.052,curb-1,1.21,0.035,2);
       bay(drive,curb-1,variant !== 1);
-      box(stone,x-span*0.16,0.065,curb-front/2-0.14,0.44,0.06,front+0.28);
+      box(stone,path,0.065,curb-front/2-0.14,0.44,0.06,front+0.28);
       box(variant%2 ? 0x84735f : 0x49683d,0,0.27,-curb+0.08,w,0.46,0.13);
       if (side) {
         tree(drive,curb-2.97,0.83);
@@ -60,7 +68,7 @@ export function estate(o) {
       for (const i of [-1,1]) {
         box(0xe4bd57,i*0.74,0.06,curb-1.1,0.05,0.03,2.2);
         const bx = i*(w/2-0.65);
-        box(i===1 ? 0x933f29 : 0x375e72,bx,0.53,curb-1.15,0.93,0.96,1.92);
+        box(i===1 ? [0x933f29,0xb28141,0x26525e,0x8a4335][variant] : 0x375e72,bx,0.53,curb-1.15,0.93,0.96,1.92);
         for (let j=-3;j<=3;j++)
           box(0x4d4b47,bx+j*0.115,0.54,curb-0.18,0.025,0.86,0.03);
       }
@@ -78,5 +86,5 @@ export function estate(o) {
     }
   });
   yard.name = name;
-  return { yard, x, z, span, depth };
+  return { yard, ...layout };
 }

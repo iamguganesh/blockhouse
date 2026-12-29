@@ -107,6 +107,7 @@ export function modelKey(o, profile, exits) {
     o.len,
     o.lotW,
     o.lotD,
+    !!o.roadId,
     o.style,
     o.shopStyle,
     o.special,

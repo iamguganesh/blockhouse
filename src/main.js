@@ -1,3 +1,4 @@
+import { estatePlan } from "./estates.js";
 import { streetlights, lampView, patterns } from "./streetlights.js";
 import { shops, walkRange } from "./shops.js";
 import { demolitionPlan, demolish } from "./demolition.js";
@@ -1146,17 +1147,19 @@ function smoke(time) {
   let n = 0;
   for (const o of factories) {
     if (o.cond === 0 || n >= 240) continue;
-    const y = properties.get(o.id).base;
+    const plan = o.lotW >= 5 && o.lotD >= 5 ? estatePlan(o) : null;
+    const y = properties.get(o.id).base + (plan ? 0.06 + 6.2*plan.scaleY : 6);
+    const stackZ = (plan?.z || 0) - 1.55 * (plan?.depth || o.lotD || 6) / 6;
     for (let i = 0; i < 12; i++) {
-      const x = (((i % 3) * 2 - 2) * (o.lotW || 8)) / 8,
+      const x = (((i % 3) * 2 - 2) * (plan?.span || o.lotW || 8)) / 8,
         t = (time * 0.24 + i / 12) % 1;
       puff.position.set(
         o.x +
-          x * Math.cos(o.a) -
-          ((1.55 * (o.lotD || 6)) / 6) * Math.sin(o.a) +
+          x * Math.cos(o.a) +
+          stackZ * Math.sin(o.a) +
           t * t * 3,
-        y + 6 + t * 4,
-        o.z - x * Math.sin(o.a) - ((1.55 * (o.lotD || 6)) / 6) * Math.cos(o.a),
+        y + t * 4,
+        o.z - x * Math.sin(o.a) + stackZ * Math.cos(o.a),
       );
       puff.scale.setScalar((o.filters ? 0.26 : 0.68) * (0.45 + t));
       puff.updateMatrix();
