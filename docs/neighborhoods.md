@@ -17,11 +17,17 @@ The grid runs four cells deep on each side. Wider roads take priority, followed 
 
 ## Serve the street
 
-High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The 48 m ring shows nearby homes. Residents can cross streets to find their chosen product. They usually walk short trips and can take a car for longer trips when the road route saves time. They walk between the curb and the shop door. Check the shop for its staff, queue and customers today. Trading hours are 09–13.
+High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The 48 m ring shows nearby homes. Residents can cross streets to find their chosen product. They usually walk short trips and can take a car for longer trips when the road route saves time. They walk between the curb and the shop door. Check the shop for its staff, queue and customers today. Residents shop from 09:00 to 13:00.
 
 ![Ten storefronts showing their signs and street displays](storefronts.png)
 
 Match the signs in **Stores** to the shops on the street. Residents can collect medicine, buy books, pick up flowers or get coffee. The hotel serves breakfast and the repair service handles pickups. The pharmacy sells medicine through the retail system and provides no hospital coverage.
+
+## Earn money from stores
+
+Tap the treasury and choose **Daily income** to compare customer spending with the city's 5% sales tax. A ₹16 restaurant meal adds ₹0.80 to city funds. Fractional rupees carry forward until the wallet can show a whole rupee. Tap an individual store to check sales, worker shortages and service problems.
+
+Hotels serve breakfast for ₹12. Restaurants serve daytime meals for ₹16. For evening trade, place them within 8 m of a local street used by highway visitors. A passing visitor can pay for one dinner from 17:00 to 22:00 and one hotel room from 15:00 to midnight. Each worker can serve eight evening meals. A hotel has six rooms per level at ₹80 per night. Rooms become available again at 10:00 the following morning.
 
 ## Park at home
 

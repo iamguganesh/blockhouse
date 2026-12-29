@@ -1,4 +1,5 @@
-import { journal, sector, revenueNames } from "./commerce.js";
+import { spendAt } from "./shops.js";
+import { journal, sector, revenueNames, roomRate, rooms, occupiedRooms } from "./commerce.js";
 const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -12,6 +13,16 @@ const line = (label, value) =>
   "</span><b>" +
   money(value) +
   "</b></section>";
+const countLabel = (n, label) => (n || 0) + " " + label + (n === 1 ? "" : "s");
+export function retailSummary(d, title = "Store income") {
+  // Old daily journals kept the 5% tax but did not record the order totals.
+  const spending = d?.spending ?? Math.round((d?.retail || 0) * 20);
+  return '<section class="tradeToday"><b>' + title + '</b>' +
+    line("Customers spent", spending) +
+    line("Your city earned · 5%", d?.retail) +
+    "<small>" + countLabel(d?.units?.retail, "purchase") +
+    " · Includes meals and room bookings. Fractional rupees carry forward.</small></section>";
+}
 export function dailyReport(s, selected) {
   const today = journal(s);
   const days = s.economy.days;
@@ -61,6 +72,7 @@ export function dailyReport(s, selected) {
     '</small><small>Tap a day to compare income and costs.</small><section class="dayGraph">' +
     bars +
     "</section>" +
+    retailSummary(d) +
     Object.entries(revenueNames)
       .filter(([k]) => d[k] || k === "tax")
       .map(([k, label]) =>
@@ -80,7 +92,19 @@ export function businessReport(s, o) {
   let activity;
   switch (o.type) {
     case "store":
-      activity = (b.customers || 0) + " purchases · 5% sales tax";
+      activity = countLabel(b.customers, "daytime purchase") + " · " + money(spendAt(o)) + " each";
+      if (o.special === "Hotel") {
+        const used = occupiedRooms(s,o), capacity = rooms(o);
+        activity += "<br>Breakfast 09–13 · Check-in 15–24 · Checkout 10:00" +
+          "<br>" + countLabel(b.bookings, "booking") + " today · " + money(roomRate) + " per night" +
+          "<br><b>" + used + "/" + capacity + " rooms occupied" +
+          (used >= capacity ? " · Full" : "") + "</b>";
+      } else if (o.special === "Restaurant") {
+        activity += "<br>Day meals 09–13 · Visitor dinners 17–22" +
+          "<br>" + countLabel(b.dinners, "dinner") + " today · " + money(spendAt(o)) + " each";
+      } else activity += " · Open 09–13";
+      activity += "<br>City earns 5% at checkout";
+
       break;
     case "company":
       activity =
@@ -127,7 +151,7 @@ export function businessReport(s, o) {
     money(b.gross) +
     " sales</b><small>" +
     activity +
-    "</small><small>City share " +
+    "</small><small>City earned " +
     money(b.city) +
     (issue ? " · " + issue : "") +
     "</small></section>"

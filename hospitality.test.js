@@ -67,3 +67,17 @@ test("only shops along the actual highway visitor route receive evening trade", 
   assert.ok(!remote.trade);
   assert.equal(journal(s).spending,hotel.trade.gross+meal.trade.gross);
 });
+
+import { dailyReport, businessReport } from "./src/dailyReport.js";
+test("reports separate store spending from city income and retain yesterday's bookings", () => {
+  const s = createCity(), hotel = venue("Hotel",0,0);
+  s.clock = 18;
+  visitorPurchase(s,hotel);
+  assert.match(businessReport(s,hotel), /1\/6 rooms occupied/);
+  assert.match(dailyReport(s), /Customers spent.*₹80\.00.*Your city earned.*₹4\.00/);
+  const day = s.day++;
+  s.clock = 9;
+  assert.match(businessReport(s,hotel), /0 bookings today.*1\/6 rooms occupied/);
+  assert.match(dailyReport(s,day), /Customers spent.*₹80\.00/);
+  assert.match(dailyReport(s), /Customers spent.*₹0\.00/);
+});

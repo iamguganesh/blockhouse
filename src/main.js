@@ -2,7 +2,7 @@ import { signIcon } from "./shopSigns.js";
 import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
 import { streetlights, lampView, patterns } from "./streetlights.js";
-import { shops, walkRange } from "./shops.js";
+import { shops, walkRange, spendAt } from "./shops.js";
 import { demolitionPlan, demolish } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
 import {
@@ -14,7 +14,7 @@ import {
 import { footprintTest } from "./life.js";
 import { evacuate, bunkerCapacity, isQuake } from "./bunkers.js";
 import { quakeDust } from "./quakeView.js";
-import { dailyReport, businessReport } from "./dailyReport.js";
+import { dailyReport, businessReport, retailSummary } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
 import { loadSack, cargoMotion } from "./models.js";
 import {
@@ -1651,6 +1651,7 @@ function finances() {
         "Transit fares this month",
         e.month.fares + (state.ferryIncome || 0),
       ) +
+      retailSummary(e.days?.find(d => d.day === state.day), "Store income today") +
       row("Capital spent since adoption", e.capital) +
       (state.statements || [])
         .map((m) => row("Month " + m.month + " · operating result", m.net))
@@ -4419,7 +4420,11 @@ function refresh() {
     const layout = [...state.objects.filter((o) => o !== move), build];
     const home = build.type === state.request?.type && requester(state)?.home;
     const guidance = build.type === "store"
-      ? "The ring shows nearby homes. Customers can travel farther by car. Needs staff, water and power."
+      ? (build.special === "Hotel" || build.special === "Restaurant"
+          ? "Build within 8 m of a street used by highway visitors for " +
+            (build.special === "Hotel" ? "overnight bookings." : "evening diners.")
+          : "The ring shows nearby homes. Customers can travel farther by car.") +
+          " Needs staff, water and power."
       : build.type === "shelter"
       ? "120 places per level · Keep entrances beside a street within 26 m walking distance of homes"
       : build.type === "landfill"
@@ -4852,7 +4857,6 @@ function refresh() {
     }
     if (o.type === "store")
       html +=
-        "Open 09–13 · " + (o.trade?.day === state.day ? o.trade.customers : 0) + " customers today · " +
         people(state).filter((p) => p.dest === o.id && p.activity === "Queuing")
           .length +
         " waiting";
@@ -5066,7 +5070,7 @@ function bar() {
           "</b>" +
           (name === "Zones"
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
-            : name === "Stores" ? "<small>Place beside a street. Customers walk or take a car to shops that sell what they need. Open 09–13.</small>" : "") +
+            : name === "Stores" ? "<small>Customers walk or drive here from 09–13. Your city gets 5% of every sale. Hotels and restaurants also earn from evening highway visitors.</small>" : "") +
           progressHint(),
         [...options, ["Close", close]],
       );
@@ -5109,6 +5113,11 @@ function bar() {
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
           );
+        if (name === "Stores") {
+          const unit = "₹" + spendAt(props) + (props.special === "Hotel" ? " breakfast" : " / sale");
+          card.querySelector("span").textContent = unit;
+          card.setAttribute("aria-label", card.title + " · " + unit);
+        }
         if (type === "shelter" && !needed(type))
           card.querySelector("span").textContent += " · 120 places";
         if (props?.special === "Clocktower Square")
