@@ -86,7 +86,11 @@ export function laneGap(car, traffic, angle = car.angle) {
     const lateral = Math.abs(x * dz - z * dx);
     if (lateral > 3) continue;
     const alignment = Math.cos(other.angle - angle);
-    if (alignment < -0.65) continue;
+    // At the end of a diagonal slip lane, opposing headings can be only
+    // 110 degrees apart. The tangent looks like a crossing even though the
+    // lanes separate. Keep the actual next-footprint test in obstructed().
+    const atFork = Boolean(car.onRamp) !== Boolean(other.onRamp);
+    if (alignment < (atFork ? -0.35 : -0.65)) continue;
     const length = half(other);
     if (alignment > 0.65 && lateral < 0.96) {
       limit = Math.min(limit, ahead - nose - length - 0.38);
