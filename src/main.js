@@ -1,3 +1,4 @@
+import { workshopStack } from "./compact.js";
 import { sewerView } from "./sewerView.js";
 import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
@@ -1151,10 +1152,11 @@ function smoke(time) {
   for (const o of factories) {
     if (o.cond === 0 || n >= 240) continue;
     const plan = o.lotW >= 5 && o.lotD >= 5 ? estatePlan(o) : null;
-    const y = properties.get(o.id).base + (plan ? 0.06 + 6.2*plan.scaleY : 6);
-    const stackZ = (plan?.z || 0) - 1.55 * (plan?.depth || o.lotD || 6) / 6;
+    const outlet = o.lotW < 2 ? workshopStack(o) : null;
+    const y = properties.get(o.id).base + (outlet?.y ?? (plan ? 0.06 + 6.2*plan.scaleY : 6));
+    const stackZ = outlet?.z ?? (plan?.z || 0) - 1.55 * (plan?.depth || o.lotD || 6) / 6;
     for (let i = 0; i < 12; i++) {
-      const x = (((i % 3) * 2 - 2) * (plan?.span || o.lotW || 8)) / 8,
+      const x = outlet?.x ?? (((i % 3) * 2 - 2) * (plan?.span || o.lotW || 8)) / 8,
         t = (time * 0.24 + i / 12) % 1;
       puff.position.set(
         o.x +
@@ -1164,7 +1166,7 @@ function smoke(time) {
         y + t * 4,
         o.z - x * Math.sin(o.a) + stackZ * Math.cos(o.a),
       );
-      puff.scale.setScalar((o.filters ? 0.26 : 0.68) * (0.45 + t));
+      puff.scale.setScalar((outlet ? 0.31 : 1) * (o.filters ? 0.26 : 0.68) * (0.45 + t));
       puff.updateMatrix();
       puffs.setMatrixAt(n++, puff.matrix);
     }
@@ -2963,7 +2965,7 @@ function zonePanel() {
         )
       );
     },
-    kind === "house",
+    ["house", "company", "factory"].includes(kind),
   );
   drawZones(state, plots);
   showCells(cells, chosen, kind);

@@ -199,3 +199,211 @@ export function compactHome(parent, o, glass) {
     }
   });
 }
+
+// Share the outlet with the smoke animation, including on old one-unit plots.
+export function workshopStack({ lotW: w, lotD: d }) {
+  return { x: 0.29 * w, y: 2.04, z: -d / 2 + Math.min(0.49, 0.26 * d) };
+}
+
+export function compactWorkplace(parent, o, glass) {
+  const { lotW: w, lotD: d } = o;
+  const office = o.type === "company";
+  const style = Math.abs(Math.round(o.x * 17 + o.z * 31) + (o.style || 0)) % 4;
+  const levels = office ? 2 + Math.floor(d / 3) + (o.level || 1) - 1 : 1;
+  const top = office ? 0.09 + 0.76 * levels : 1.08;
+  const apron = Math.min(office ? 0.27 : 0.52, d * 0.21);
+  const front = d / 2 - apron,
+    back = -d / 2 + Math.min(0.23, d * 0.09);
+  const run = front - back,
+    mid = (front + back) / 2;
+  const bays = Math.ceil(run / 1.2),
+    step = run / bays;
+  const facade = [0xc3baac, 0x835c4b, 0x666c70, 0xd3d2c9][style];
+  const span = w * 0.87;
+  assembly(parent, "Forecourt", [w, d, office], (box, p) => {
+    box(0x8d8d85, 0, -0.47, 0, w, 1.04, d);
+    for (const s of [-1, 1]) {
+      if (office) {
+        box(
+          stone,
+          s * 0.34 * w,
+          0.116,
+          front + apron * 0.55,
+          0.24 * w,
+          0.14,
+          apron * 0.58,
+        );
+        box(
+          0x466342,
+          s * 0.34 * w,
+          0.206,
+          front + apron * 0.55,
+          0.207 * w,
+          0.15,
+          apron * 0.52,
+        );
+      } else {
+        box(
+          0xdcb869,
+          s * 0.3 * w,
+          0.055,
+          front + apron * 0.5,
+          0.024,
+          0.008,
+          apron * 0.91,
+        );
+        p(
+          "tube",
+          0xe6ae45,
+          s * 0.327 * w,
+          0.178,
+          front + 0.121,
+          0.05,
+          0.25,
+          0.05,
+        );
+        p(
+          "tube",
+          steel,
+          s * 0.327 * w,
+          0.24,
+          front + 0.121,
+          0.052,
+          0.04,
+          0.052,
+        );
+      }
+    }
+  });
+  assembly(
+    parent,
+    office ? "Office" : "Workshop",
+    [w, d, style, levels],
+    (box, p) => {
+      box(facade, 0, (top + 0.05) / 2, mid, span, top - 0.05, run);
+      if (office) {
+        for (let i = 0; i < levels; i++) {
+          const y = 0.09 + 0.76 * i;
+          box(trim, 0, y + 0.735, mid, span + 0.09, 0.065, run + 0.08);
+          for (const s of [-1, 1]) {
+            box(steel, s * 0.437 * w, y + 0.39, mid, 0.026, 0.53, run * 0.96);
+            for (let j = 0; j < bays; j++) {
+              const z = back + step * (j + 0.5);
+              box(
+                0x4e727e,
+                s * 0.45 * w,
+                y + 0.39,
+                z,
+                0.02,
+                0.476,
+                step * 0.86,
+              );
+              box(
+                facade,
+                s * 0.46 * w,
+                y + 0.38,
+                z - step * 0.45,
+                0.047,
+                0.695,
+                0.065,
+              );
+            }
+          }
+          for (const x of [-0.36, -0.12, 0.12, 0.36])
+            box(steel, x * w, y + 0.36, front + 0.036, 0.029, 0.7, 0.04);
+        }
+        box(steel, 0, 0.78, front + 0.08, 0.69 * w, 0.045, 0.198);
+        box(trim, 0, 0.78, front + 0.176, 0.69 * w, 0.023, 0.018);
+        box(steel, 0, 0.394, front + 0.04, 0.025, 0.61, 0.025);
+        box(0x746f68, 0, top + 0.027, mid, span, 0.053, run);
+        for (const s of [-1, 1]) {
+          box(stone, s * 0.43 * w, top + 0.075, mid, 0.048, 0.15, run);
+          box(
+            stone,
+            0,
+            top + 0.075,
+            mid + s * (run / 2 - 0.02),
+            span,
+            0.15,
+            0.045,
+          );
+        }
+        box(facade, -0.16 * w, top + 0.195, back + 0.32, 0.394 * w, 0.37, 0.45);
+        box(trim, -0.16 * w, top + 0.39, back + 0.32, 0.42 * w, 0.034, 0.49);
+        for (let j = 0; j < Math.ceil(run / 2); j++) {
+          const z = back + 0.35 + j * 1.35;
+          box(0xb4b7b1, 0.21 * w, top + 0.155, z, 0.29 * w, 0.21, 0.38);
+          p("tube", steel, 0.21 * w, top + 0.265, z, 0.21, 0.022, 0.21);
+          for (let k = -1; k <= 1; k++)
+            box(stone, 0.21 * w, top + 0.28, z + 0.052 * k, 0.18, 0.013, 0.014);
+        }
+        return;
+      }
+      // Repeated north-light bays with a raised glazed edge facing the street.
+      for (let j = 0; j < bays; j++) {
+        const z = back + step * (j + 0.5);
+        box(
+          0x797e7d,
+          0,
+          top + 0.082,
+          z,
+          span + 0.056,
+          0.05,
+          step,
+          -Math.atan(0.16 / step),
+        );
+        box(steel, 0, top + 0.075, z + step * 0.48, span, 0.175, 0.04);
+        box(
+          0x80a4ac,
+          0,
+          top + 0.082,
+          z + step * 0.48 + 0.024,
+          span * 0.9,
+          0.113,
+          0.02,
+        );
+        for (const s of [-1, 1]) {
+          box(0x4c636a, s * 0.438 * w, 0.806, z, 0.028, 0.28, 0.88 * step);
+          for (let k = -2; k <= 2; k++)
+            box(
+              0x8c918d,
+              s * 0.448 * w,
+              0.572,
+              z + 0.179 * step * k,
+              0.031,
+              1.01,
+              0.023,
+            );
+        }
+      }
+      box(steel, 0, 0.46, front + 0.014, 0.591 * w, 0.84, 0.045);
+      for (let i = 0; i < 9; i++)
+        box(
+          0xb3b6b3,
+          0,
+          0.104 + i * 0.083,
+          front + 0.042,
+          0.52 * w,
+          0.076,
+          0.023,
+        );
+      box(steel, 0, 0.924, front + 0.08, 0.77 * w, 0.048, 0.2);
+      const { x, y, z } = workshopStack(o);
+      p("tube", 0x747979, x, 1.535, z, 0.149, 1.01, 0.149);
+      p("tube", 0x97513d, x, y - 0.11, z, 0.158, 0.15, 0.158);
+      p("tube", steel, x, y - 0.022, z, 0.181, 0.044, 0.181);
+      box(0xa5a9a7, -0.19 * w, 1.24, z, 0.27 * w, 0.29, 0.31);
+      box(0xb8b8b3, 0.04 * w, 1.34, z, 0.49 * w, 0.108, 0.11);
+    },
+  );
+  if (office)
+    for (let i = 0; i < levels; i++)
+      glass(
+        0,
+        0.46 + 0.76 * i,
+        front + 0.014,
+        0.74 * w,
+        i ? 0.53 : 0.68,
+        0.022,
+      ).userData.essential = true;
+}

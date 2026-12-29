@@ -1,4 +1,4 @@
-import { compactHome } from "./compact.js";
+import { compactHome, compactWorkplace } from "./compact.js";
 import { tree } from "./trees.js";
 export { tree, treeSeason } from "./trees.js";
 import { storefront } from "./storefronts.js";
@@ -1117,53 +1117,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   if (w < 2 && (t === "factory" || t === "company")) {
-    // Build in bays along the lot, keeping doors and floors at street scale.
-    const office = t === "company";
-    const bays = Math.max(1, Math.floor(d * 0.8));
-    const length = Math.min(d * 0.72, bays * 1.05);
-    const front = d / 2 - Math.min(0.48, d * 0.17);
-    const mid = front - length / 2;
-    const levels = office ? Math.min(5, 2 + Math.floor(d / 4)) + (o.level || 1) - 1 : 1;
-    const floor = office ? 0.61 : 0.92;
-    const top = 0.08 + levels * floor;
-    const frame = 0x37434a;
-    const panel = (color, x, y, z, width, height, depth) =>
-      add(b, color, x, y, z, width, height, depth, box, color === GLASS);
-    panel(0x969691, 0, -0.15, 0, w, 0.46, d);
-    panel(office ? 0x77888d : 0x986851, 0, (top + 0.08) / 2, mid, 0.84, top - 0.08, length);
-    for (let i = 0; i < levels; i++) {
-      const y = 0.08 + floor * (i + 1);
-      panel(office ? 0xd2cfc4 : frame, 0, y, mid, 0.91, 0.065, length + 0.06);
-      for (let j = 0; j < bays; j++) {
-        const span = length / bays;
-        const z = front - (j + 0.5) * span;
-        panel(GLASS, 0, y - 0.26, z, 0.854, office ? 0.39 : 0.2, span * 0.83);
-        panel(frame, 0, y - floor / 2, z - span * 0.46, 0.88, floor, 0.035);
-      }
-      if (office) {
-        panel(GLASS, 0, y - 0.29, front, 0.74, i ? 0.4 : 0.56, 0.026);
-        for (const x of [-0.14, 0.14])
-          panel(frame, x, y - 0.3, front + 0.019, 0.025, 0.56, 0.028);
-      }
-    }
-    panel(frame, 0, top + 0.039, mid, 0.84, 0.024, length);
-    panel(0xadb3af, -0.16, top + 0.13, mid, 0.33, 0.16, 0.37);
-    panel(frame, -0.16, top + 0.22, mid, 0.25, 0.024, 0.28);
-    if (office) {
-      panel(frame, 0, 0.62, front + 0.07, 0.81, 0.04, 0.16);
-    } else {
-      if (o.level >= 2)
-        panel(frame, 0, 0.81, front + 0.075, 0.78, 0.045, 0.15);
-      if (o.filters)
-        add(b, 0xb0bdbb, 0.25, top + 0.32, mid, 0.26, 0.38, 0.26, pole);
-      panel(frame, 0, 0.41, front, 0.67, 0.67, 0.05);
-      for (let i = 0; i < 6; i++)
-        panel(0xabb2b0, 0, 0.14 + i * 0.1, front + 0.03, 0.58, 0.09, 0.02);
-      add(b, frame, 0.25, top + 0.31, mid, 0.13, 0.62, 0.13, pole);
-      add(b, 0xb6b6ae, 0.25, top + 0.6, mid, 0.16, 0.07, 0.16, pole);
-      for (let j = 1; j < bays; j++)
-        panel(0x94afb6, 0, top + 0.074, front - j * length / bays, 0.69, 0.05, 0.24);
-    }
+    compactWorkplace(b, o, (...args) => add(b, GLASS, ...args, box, true));
     return g;
   }
   if (venues[t]) {

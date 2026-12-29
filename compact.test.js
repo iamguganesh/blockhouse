@@ -34,3 +34,7 @@ function checkLots(type, names) {
 }
 test("narrow houses extend into deep lots and fit legacy plots", () =>
   checkLots("flat", ["Cottage", "Rear wing"]));
+test("office floors fill the frontage and follow the street", () =>
+  checkLots("company", ["Office"]));
+test("workshops fit loading bays and roof vents within the lot", () =>
+  checkLots("factory", ["Workshop"]));

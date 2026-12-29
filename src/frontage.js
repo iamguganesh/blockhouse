@@ -200,7 +200,7 @@ function axes(origin) {
     -(q.x - origin.x) * s - (q.z - origin.z) * c,
   ];
 }
-export function lots(cells, apartment = false, fits = () => true, residential = false) {
+export function lots(cells, apartment = false, fits = () => true, useFrontage = false) {
   const plots = [], strips = new Map();
   const min = apartment ? 3 : 1;
   // A column ends at its first gap. Never borrow another road's backyard.
@@ -232,8 +232,8 @@ export function lots(cells, apartment = false, fits = () => true, residential = 
         for (let h = limit; h >= min; h--) {
           const end = cols.get(start + w - 1)[h - 1];
           const plot = [(anchor.x + end.x)/2, (anchor.z + end.z)/2,
-            anchor.a, residential && w===1 ? 1.8 : w*cell-1,
-            residential && h===1 ? 1.8 : h*cell-1,
+            anchor.a, useFrontage && w===1 ? 1.8 : w*cell-1,
+            useFrontage && h===1 ? 1.8 : h*cell-1,
             cols.get(start+Math.floor((w-1)/2))[0].road];
           // A one-column step should not split off a whole rowhouse when
           // a wider rectangle uses at least as much of the available land.
