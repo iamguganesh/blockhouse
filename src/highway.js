@@ -388,6 +388,7 @@ export function highwayTraffic(scene) {
       ...Object.values(state.vehicles || {}).filter((c) =>
         ["Arriving", "Leaving"].includes(c.status),
       ),
+      ...(net.shoppingCars || []),
       ...(state.trips || []),
       ...buses,
       ...(net.van ? [net.van] : []),

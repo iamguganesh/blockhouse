@@ -1,3 +1,4 @@
+import { errandPlanner } from "./errands.js";
 import { shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
 import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
@@ -214,7 +215,7 @@ function routeMap(objects, pad) {
   const ok = (p) =>
     Math.abs(p.x) < 199 &&
     p.z >= -80 &&
-    p.z < 199 &&
+    p.z < 343 &&
     (bankDistance(p.x, p.z) >= 0 || onLane(p)) &&
     (!WOODS.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r) ||
       nearLane(p) ||
@@ -665,7 +666,7 @@ export function activePeople(s) {
   const start = ((s.day - 1) * limit) % all.length;
   return all.filter(
     (p, i) =>
-      p.ride ||
+      p.ride || p.shopCar ||
       p.movingIn ||
       p.id === s.request?.resident ||
       p.id === s.festival?.organizer ||
@@ -728,6 +729,7 @@ export function routines(s) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
+  const travel = errandPlanner(s.objects,pathTo,b => facility(b).entrance);
   const active = new Set(residents);
   const evacuation = evacuationDestinations(s);
   if (s.community && (hour === 19 || hour === 20 || s.cart)) {
@@ -757,6 +759,11 @@ export function routines(s) {
         continue;
       }
       const bunker = evacuation.get(p);
+      if (p.shopCar) {
+        if (!bunker && open.some(b=>b.id===p.dest)) continue;
+        delete p.shopCar;
+        delete p.path;
+      }
       if (bunker) {
         if (p.plan === "Sheltering" && p.dest === bunker.id && p.path) continue;
         const previous = open.find(b => b.id === p.dest);
@@ -861,7 +868,11 @@ export function routines(s) {
         }
 
         const same = p.dest === b.id && p.plan === action && p.path;
-        let path = same ? p.path : null;
+        const errand = !same && (action === "Shopping" ||
+          (action === "Home" && previous?.type === "store"));
+        const trip = errand && travel(start, action === "Shopping" ? o : previous, b);
+        if (errand && !trip && action === "Shopping") continue;
+        let path = same ? p.path : trip?.path;
         for (const end of targets) {
           if (path) break;
           const key = [start.x, start.z, end.x, end.z].join("/");
@@ -877,6 +888,7 @@ export function routines(s) {
         crowd.set(p.dest, (crowd.get(p.dest) || 1) - 1);
         crowd.set(b.id, (crowd.get(b.id) || 0) + 1);
         if (!same) {
+          if (trip?.car) p.shopCar = trip.car;
           p.x = start.x;
           p.z = start.z;
           delete p.partner;
@@ -918,11 +930,16 @@ export function resolveVisits(s) {
         p.activity = "Waiting for a date";
       continue;
     }
-    if (p.ride || p.path?.length || !p.path) continue;
+    if (p.ride || p.shopCar || p.path?.length || !p.path) continue;
     const b =
       open.find((b) => b.id === p.dest) ||
       meetingPlaces.find((v) => v.id === p.dest);
     if (!b) continue;
+    if (p.plan === "Shopping" && (hour >= 13 || !shopOpen(s,b))) {
+      p.activity = "Waiting";
+      p.chosen = p.until = -1;
+      continue;
+    }
     const group = groups.get(b) || [];
     groups.set(b, group);
     group.push(p);

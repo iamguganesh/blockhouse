@@ -163,6 +163,7 @@ export function connectRiders(s, lines, residents = people(s)) {
       delete p.ride;
     }
     if (
+      p.shopCar ||
       p.movingIn ||
       p.meeting ||
       p.rideStart === p.start ||

@@ -261,7 +261,7 @@ export function rendezvous(s, residents) {
     return;
   const ready = residents.filter(
     (p) =>
-      !p.ride &&
+      !p.ride && !p.shopCar &&
       p.plan !== "Ice cream date" &&
       p.warnedNight !== s.day &&
       !s.objects.some(

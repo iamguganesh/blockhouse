@@ -1,3 +1,4 @@
+import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
 import { streetlights, lampView, patterns } from "./streetlights.js";
 import { shops, walkRange } from "./shops.js";
@@ -1077,6 +1078,35 @@ function bankPanel(bank, page = 0) {
       ["Close", close],
     ],
   );
+}
+const errandFleet = [];
+function shoppingTraffic(dt) {
+  const net=through.net();
+  const riders=active.filter(p=>p.shopCar);
+  const cars=riders.map(p=>p.shopCar);
+  net.shoppingCars=cars;
+  let shown=0;
+  if (cars.length) {
+    const traffic=[...cars,...(net.visitors || []),...(net.buses || []),...(state.trips || []),
+      ...Object.values(state.vehicles).filter(c=>["Arriving","Leaving"].includes(c.status))];
+    for (const p of riders) {
+      advanceErrand(p,dt,net,traffic,net.bridges);
+      const c=p.shopCar;
+      if(!c || c.queued) continue;
+      if (!errandFleet[shown]) {
+        const m=new THREE.Group();
+        car(m,0,0,[0x416f85,0xc98137,0xf4f0e3][shown%3],0,shown+1);
+        scene.add(m);
+        errandFleet.push(m);
+      }
+      const m=errandFleet[shown++];
+      m.visible=true;
+      m.scale.setScalar(c.scale);
+      m.rotation.y=c.angle;
+      m.position.set(c.x,height(c.x,c.z)+0.13+(c.lift||0),c.z);
+    }
+  }
+  for(let i=shown;i<errandFleet.length;i++) errandFleet[i].visible=false;
 }
 function traffic(dt) {
   drive(state, dt, through.net());
@@ -2260,6 +2290,8 @@ function doing(p) {
   if (p.ride) return p.activity;
   const b = state.objects.find((o) => o.id === p.dest);
   if (p.movingIn) return "Moving in";
+  if (p.shopCar && b) return (p.shopCar.queued ? "Waiting for a car to " : "Riding to ") + label(b);
+  if (p.plan === "Shopping" && p.path?.length && b) return "Walking to " + label(b);
   if (p.path?.length && b)
     return "Heading to " + ITEMS[b.type].name.toLowerCase() + " · " + p.plan;
   return p.activity;
@@ -2306,7 +2338,7 @@ function changed() {
   settle(state);
   serveBurials(state);
   for (const p of people(state)) {
-    if (p.ride) continue;
+    if (p.ride || p.shopCar) continue;
     const b = state.objects.find((o) => o.id === p.dest);
     if (
       !b ||
@@ -6091,8 +6123,10 @@ renderer.setAnimationLoop((now) => {
   const buses = lines.filter((r) => !r.error && r.mode === "Bus");
   through.net().buses = buses;
   const previousTolls = state.tollIncome;
+  shoppingTraffic(dt*speed);
   through(state, dt * speed, buses, cam);
   through.net().visitors = through.cars().filter((c) => c.route);
+  through.net().visitors.push(...through.net().shoppingCars.filter(c=>!c.done && !c.queued));
   if (through.net().van) through.net().visitors.push(through.net().van);
   if (previousTolls !== state.tollIncome) {
     $("money").textContent = cash(state.money);
@@ -6206,6 +6240,7 @@ renderer.setAnimationLoop((now) => {
       b = property?.o;
     const seated = p.seat;
     m.visible =
+      !(p.shopCar && !p.shopCar.queued) &&
       !p.ride?.on &&
       !["Home", "Sheltering"].includes(p.activity) &&
       (p === follow ||
