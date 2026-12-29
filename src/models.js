@@ -617,7 +617,7 @@ function flat(g, o) {
     q = o.units[0].quality,
     H = 1.7,
     n = o.floors;
-  add(g, 0xb8aea0, 0, 0.12, 0, 4.8, 0.24, 4.6);
+  add(g, 0xb8aea0, 0, 0.12, 0, 3.76, 0.24, 3.78);
   for (let f = 0; f < n; f++) {
     const y = 0.24 + f * H,
       q = o.units[f].quality;
@@ -1588,13 +1588,13 @@ export function model(o, exits = [], profile) {
       compactHome(b, o, (...args) => add(b, GLASS, ...args, box, true));
       return g;
     }
-    if (!o.shell) garden(b, o, w, d);
     if (o.roadId && o.lotW && !o.roomsPerFloor && !o.shell)
       apron(-0.16 * w, 0.44, 0xbcb8ab, 0.06);
     const house = sub(b, 0, 0, 0);
     // A larger plot adds garden space instead of inflating the roof.
     const span = Math.min(w, 5.8 + ((o.style || 0) % 3) * 0.45),
       depth = Math.min(d, 5.4 + ((o.style || 0) % 4) * 0.38);
+    if (!o.shell) garden(b, o, w, d, span, depth);
     house.position.z = (d - depth) / 2;
     house.scale.set(
       span / 5,
@@ -1610,7 +1610,8 @@ export function model(o, exits = [], profile) {
       facade(house, o);
       if (!o.roomsPerFloor) {
         for (let i = 0; i < 3; i++)
-          add(house, 0xd5ccba, -0.89, 0.27, 1.89 + 0.21 * i, 0.81, 0.06, 0.17);
+          add(house, 0xd5ccba, -0.89, 0.12 - i * 0.025, 1.94 + 0.2 * i,
+            0.81, 0.24 - i * 0.05, 0.2);
         for (const x of [-2.04, 2.04])
           for (const z of [-1.48, -0.7, 0.08, 0.86])
             add(house, 0x4a8357, x, 0.37, z, 0.54, 0.58, 0.86, ball);

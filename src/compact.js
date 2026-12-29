@@ -1,3 +1,4 @@
+import { foundationTiles } from "./paving.js";
 import { miniature } from "./miniatures.js";
 import { gardenTree } from "./trees.js";
 
@@ -41,6 +42,7 @@ export function compactHome(parent, o, glass) {
     fenced ? "Picket garden" : "Open garden",
     [w, d],
     (box, p) => {
+      foundationTiles(box, 0, (front + back) / 2, w * 0.98, length + 0.18, 0.047, true);
       box(0x789458, 0, 0, 0, w, 0.016, d);
       box(
         stone,

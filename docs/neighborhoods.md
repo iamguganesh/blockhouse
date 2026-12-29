@@ -25,6 +25,10 @@ These renders show the same four houses on a slope with the same lighting and ca
 
 ![Tiled lawns blend with the hillside between homes](lawns.png)
 
+A narrow stone border now follows each house foundation. It joins the front path and leaves the rest of the garden clear. Existing houses get the paving when the city loads.
+
+![Stone tiles at the base of four houses, with paths to the sidewalk](house-tiles.png)
+
 ## Fit a narrow street
 
 The first group shows earlier homes retained in saved cities. Each group below runs from **1×1 to 1×4**, left to right. The first four lots are homes, the middle four are offices, and the last four are factories. These are staged renders of the game models from the same camera.

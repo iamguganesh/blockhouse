@@ -1,3 +1,4 @@
+import { foundationTiles } from "./paving.js";
 import { miniature } from "./miniatures.js";
 
 const milk = 0xffefd6,
@@ -198,12 +199,12 @@ export function home(g, o, glass) {
 
 // Keep garden geometry independent of the number of storeys. Each lot
 // reuses a small set of baked meshes even when a street has many houses.
-export function garden(g, o, w, d) {
+export function garden(g, o, w, d, span, depth) {
   const seed = Math.abs(Math.round(31 * o.x + 47 * o.z) + 19 * (o.style || 0));
   const fenced = seed % 5 < 2;
   const k = Math.min(1, w / 4, d / 4);
   const yard = miniature(
-    "garden:" + [w, d, fenced, seed % 3].join("/"),
+    "garden:" + [w, d, fenced, seed % 3, span, depth, !!o.roomsPerFloor].join("/"),
     (part) => {
       const box = (...a) => part("block", ...a);
       const bush = (x, z, size) => {
@@ -219,6 +220,8 @@ export function garden(g, o, w, d) {
           0.74 * size,
         );
       };
+      if (!o.roomsPerFloor)
+        foundationTiles(box, 0, (d - depth) / 2, span * 0.98, depth * 0.98, 0.039);
       const edge = w / 2 - 0.11 * k;
       if (fenced) {
         const rail = (x, z, width, depth) =>

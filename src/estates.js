@@ -1,3 +1,4 @@
+import { foundationTiles } from "./paving.js";
 import { gardenTree } from "./trees.js";
 import { homeDrive } from "./driveways.js";
 import { miniature } from "./miniatures.js";
@@ -47,6 +48,7 @@ export function estate(o) {
     const curb = d/2;
     if (house) {
 
+      foundationTiles(box, x, z, span + 0.18, depth + 0.16, 0.063);
       box(stone,drive,0.052,curb-1,1.21,0.035,2);
       bay(drive,curb-1,false);
       const steps = Math.ceil((front + 0.28) / 0.44);
