@@ -126,6 +126,10 @@ export function layout(objects) {
       for (let p = end; p; p = prev.get(p)) line.unshift({ x: p.x, z: p.z });
       const length = line.slice(1).reduce((n, p, i) => n + dist(p, line[i]), 0);
       if (length < 7 || (end.h && line.at(-2).z <= end.z)) continue;
+      // A short stub off a crossing leaves the return stop line inside
+      // the turning circle. Through visitors should choose a longer street.
+      if (!end.h && prev.get(end).links.size >= 3 && dist(end,prev.get(end)) < 7)
+        continue;
       const out = end.h ? end : start;
       const travel = end.h ? line : line.concat(line.slice(0, -1).reverse());
       while (travel.length > 3 && travel[1].z < h.z + 5.8) travel.splice(1, 1);
@@ -254,7 +258,7 @@ export function control(j, cars, dt) {
     if (Math.abs(x) > 14 || Math.abs(z) > 14 || p.lift > 1) continue;
     const dx = Math.sin(p.angle),
       dz = Math.cos(p.angle);
-    if (x * dx + z * dz < 3 || Math.abs(x * dz - z * dx) > (j.wide ? 2.1 : 1.2))
+    if (x * dx + z * dz < 3 || Math.abs(x * dz - z * dx) > (j.wide ? 2.1 : 1.3))
       continue;
     const arm = j.arms.find(
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
@@ -413,7 +417,11 @@ export function step(net, cars, seconds, others = [], state) {
             !freight.some(
               (t) => Math.abs(t.x - entry.x) < 13 && Math.abs(t.z - h.z) < 10,
             ) &&
-            !cars.some((o) => o.entry === entry && o.s < 20)
+            !cars.some((o) => o.entry === entry && o.s < 20) &&
+            // Through traffic stays on the motorway when the local feeder
+            // is already queuing. Let existing drivers finish their trips.
+            (!net.lights.length || (!local.some(o => o.entry === entry && o.v < 0.2 && o.s < 40) &&
+            local.filter(o => o.entry === entry).length < 3))
           ) {
             const choices = entry.routes.filter((r) => r.side === c.side);
             c.route = choices[entry.index++ % choices.length];
@@ -462,15 +470,23 @@ export function step(net, cars, seconds, others = [], state) {
           (j.x - c.x) * dx + (j.z - c.z) * dz <= 0
         )
           continue;
+        // Check the outgoing lane before entering the box, including
+        // turning movements that can't be seen along the current heading.
+        const exit = !j.ped && range <= 5 && gap > 0
+          ? atDistance(r.points, c.s + range + 3.5) : null;
+        if (exit && local.some(o => o !== c && !o.queued && !o.done &&
+          o.status !== "Parked" && Math.abs((o.lift||0)-(c.lift||0)) < 1 &&
+          Math.cos(o.angle-exit.angle) > 0.7 && dist(o,exit)<2.45))
+          gap = Math.min(gap, range - 3.65);
         if (
           local.some(
             (o) =>
-              o !== c &&
+              o !== c && !o.queued && !o.done && o.status !== "Parked" &&
               dist(o, j) < 3.3 &&
               Math.abs((o.lift || 0) - (c.lift || 0)) < 1,
           )
         )
-          gap = Math.min(gap, range - 3.38);
+          gap = Math.min(gap, range - 3.65);
       }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
       const before = c.s;

@@ -206,3 +206,21 @@ test("parking and moving vans follow the signed slip lanes in both directions", 
     }
   }
 });
+
+test("peak visitors clear paired highway entrances and a six-junction grid", () => {
+  for (const complex of [false,true]) {
+    const s = fresh();
+    const feeder = x => make("road",x,-31,Math.PI/2,40);
+    s.objects.push(feeder(0), make("road",0,-30,0,42));
+    if (complex) s.objects.push(make("road",0,-17,0,42),feeder(16),feeder(-16));
+    else s.objects.push(feeder(18));
+    const n=layout(s.objects), cars=spawn(n.h);
+    n.interval=2;
+    for(let i=0;i<160;i++) step(n,cars,1);
+    const local=cars.filter(c=>c.route).map(c=>[c,c.route,c.s]);
+    assert.ok(local.length>0);
+    for(let i=0;i<60;i++) step(n,cars,1);
+    for(const [car,route,s] of local)
+      assert.ok(car.route!==route || car.s!==s, "immobile driver "+car.id);
+  }
+});

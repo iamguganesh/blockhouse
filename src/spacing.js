@@ -79,13 +79,15 @@ export function laneGap(car, traffic, angle = car.angle) {
     const x = other.x - car.x,
       z = other.z - car.z;
     if (Math.abs(x) > 10 || Math.abs(z) > 10) continue;
+    // A returning turn can lie behind its own approach. Never yield to
+    // a following vehicle on the same lane, even when their future bends meet.
+    const ahead = x * dx + z * dz;
+    const lateral = Math.abs(x * dz - z * dx);
+    const alignment = Math.cos(other.angle - angle);
+    if (ahead <= 0 && alignment > 0.65 && lateral < 0.96) continue;
     if (bend && bend.gap > 1.65 && yieldAtTurn(bend, other))
       limit = Math.min(limit, bend.gap - nose - 3.7);
-    const ahead = x * dx + z * dz;
-    if (ahead <= 0) continue;
-    const lateral = Math.abs(x * dz - z * dx);
-    if (lateral > 3) continue;
-    const alignment = Math.cos(other.angle - angle);
+    if (ahead <= 0 || lateral > 3) continue;
     // At the end of a diagonal slip lane, opposing headings can be only
     // 110 degrees apart. The tangent looks like a crossing even though the
     // lanes separate. Keep the actual next-footprint test in obstructed().
