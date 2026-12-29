@@ -52,7 +52,13 @@ export function dailyReport(s, selected) {
     "</b></span><span>Costs<b>" +
     money(d.cost) +
     "</b></span></section>" +
-    '<small>Daily balance · Tap a day</small><section class="dayGraph">' +
+    '<small class="balanceTip">' +
+    (d.net < 0
+      ? "Running costs exceed income by " + money(-d.net) + ". Check your weekly forecast before expanding."
+      : d.net > 0
+        ? "Income covers running costs with " + money(d.net) + " left over."
+        : "Income and running costs are equal.") +
+    '</small><small>Tap a day to compare income and costs.</small><section class="dayGraph">' +
     bars +
     "</section>" +
     Object.entries(revenueNames)

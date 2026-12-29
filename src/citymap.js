@@ -10,7 +10,7 @@ const colors = {
   factory: "#ffc667",
   company: "#c7a2ff",
 };
-export function citymap(jump) {
+export function citymap(jump, showReports) {
   const block = document.createElement("aside");
   block.id = "district";
   block.innerHTML = `
@@ -23,16 +23,16 @@ export function citymap(jump) {
   const demand = document.createElement("button");
   demand.id = "pulse";
   demand.innerHTML =
-    '<strong></strong><b title="Citizen satisfaction"></b><section></section>';
+    '<strong></strong><b title="Citizen satisfaction"></b><section>Demand</section>';
   for (const [i, c] of Object.values(colors).entries())
     demand.lastChild.insertAdjacentHTML(
       "beforeend",
-      '<span style="--color:' + c + '">' + "RCIO"[i] + "<i></i></span>",
+      '<span style="--color:' + c + '">' + "<i></i></span>",
     );
   demand.title =
-    "Weekly balance and demand · Residential, commercial, industry, offices";
+    "Open city reports and see what to build next";
   document.body.append(demand);
-  demand.onclick = () => document.getElementById("money").click();
+  demand.onclick = showReports;
   let layer = 0,
     last = -Infinity,
     scale = 1,
@@ -82,7 +82,7 @@ export function citymap(jump) {
     demand.querySelectorAll("i").forEach((el, i) => {
       const val = pressure[["house", "store", "factory", "company"][i]];
       el.style.setProperty("--pressure", val + "%");
-      el.parentNode.title = val + "% demand";
+      el.parentNode.title = ["Homes", "Shops", "Factories", "Offices"][i] + " · " + val + "% demand";
     });
     if (!expanded && canvas.offsetWidth === 0) return;
     const owned = tiles.filter((t) => s.tiles.includes(t.id));

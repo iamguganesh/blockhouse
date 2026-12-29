@@ -18,7 +18,7 @@ import {
   serveBurials,
   inUse,
 } from "./capacity.js";
-import { report, reportView } from "./reports.js";
+import { report, reportView, demandLevel } from "./reports.js";
 import { precipitation } from "./precipitation.js";
 import { neighbourhoodWalkers } from "./neighbours.js";
 import {
@@ -2057,13 +2057,32 @@ function cityReports(page = 0) {
   ]);
   const box = $("reports"),
     cursor = new Map();
-  let data;
+  let data, previous;
   const render = () => {
     data = report(state, pressure);
-    box.innerHTML = reportView(data, page);
+    const html = reportView(data, page, icons);
+    if (html !== previous) box.innerHTML = previous = html;
   };
   box.onclick = (e) => {
-    const { page: section, find } = e.target.dataset;
+    const { guide, page: section, find } = e.target.dataset;
+    if (guide === "lots" || guide === "services") {
+      page = guide === "lots" ? 2 : 1;
+      render();
+      $("panel").scrollTop = 0;
+      return;
+    }
+    if (guide === "locate" && data.next.target) return focus(data.next.target);
+    if (guide === "waste") return garbageDesk();
+    if (guide === "finances") return finances();
+    if (guide === "school") return educationDesk();
+    if (["solar", "water", "clinic"].includes(guide)) return placeService(guide);
+    if (guide) {
+      const group = guide === "road" ? "Roads" : "Zones";
+      const type = guide === "house" ? "flat" : guide;
+      const item = groups.find(([name]) => name === group)[2].find(([key]) => key === type);
+      if (item) startCatalogBuild(group, { type, ...item[1] });
+      return;
+    }
     if (section != null) {
       page = Number(section);
       render();
@@ -2081,6 +2100,7 @@ function cityReports(page = 0) {
     e.target.textContent = i + 1 + " / " + group.plots.length;
   };
   render();
+  $("panel").scrollTop = 0;
   screen = render;
 }
 function overview(tab = "Homes") {
@@ -2850,7 +2870,8 @@ function zonePanel() {
       label(build) +
       "</b> · " +
       hint +
-      "<small>Demand " +
+      "<small>" +
+      demandLevel(pressure[kind]) + " demand · " +
       pressure[kind] +
       "% · " +
       (kind === "factory"
@@ -2858,7 +2879,7 @@ function zonePanel() {
           ? "Private industry · Keep away from homes"
           : "Waiting for workers · Pollutes nearby homes"
         : !pressure[kind]
-          ? "Waiting for demand"
+          ? "Lots will wait until demand rises"
           : "Requires a linked road with water and power") +
       "</small>",
     [
@@ -4763,6 +4784,15 @@ const groups = [
   ["Services", "◆", [["bank"], ["security"], ["lamp"]]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"]]],
 ];
+function startCatalogBuild(name, spec) {
+  if (needed(spec)) return milestones();
+  close();
+  build = { ...spec, group: name, a: 0, points: [] };
+  if (spec.type === "road" && !state.objects.some(o => o.type === "road" && !o.highway))
+    highwayStart();
+  bar();
+  refresh();
+}
 function bar() {
   $("bar").replaceChildren();
   for (const [name, icon, items] of groups) {
@@ -4806,16 +4836,7 @@ function bar() {
                   ? " · 50 rooms"
                   : " · 10 rooms"
                 : ""),
-          () => {
-            build = { ...spec, group: name, a: 0, points: [] };
-            if (
-              type === "road" &&
-              !state.objects.some((o) => o.type === "road" && !o.highway)
-            )
-              highwayStart();
-            bar();
-            refresh();
-          },
+          () => startCatalogBuild(name, spec),
         ];
       });
       if (name === "Zones" && state.zones?.some((z) => z.grid))
@@ -4846,15 +4867,7 @@ function bar() {
           name +
           "</b>" +
           (name === "Zones"
-            ? ' <span class="demand">Demand · R ' +
-              pressure.house +
-              "% · C " +
-              pressure.store +
-              "% · I " +
-              pressure.factory +
-              "% · O " +
-              pressure.company +
-              "%</span>"
+            ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
             : "") +
           progressHint(),
         [...options, ["Close", close]],
@@ -4901,7 +4914,13 @@ function bar() {
         if (type === "path")
           card.querySelector("span").textContent = "Pavement";
         if (name === "Zones" && props?.special && !props.unlock) {
+          const n = pressure[type === "flat" ? "house" : type];
           card.querySelector("span").textContent = props.special;
+          if (!needed({ type, ...props })) {
+            const level = demandLevel(n) + " · " + n + "%";
+            card.insertAdjacentHTML("beforeend", '<small class="zoneLevel">' + level + '</small>');
+            card.setAttribute("aria-label", card.title + " · Demand " + level);
+          }
           card.style.borderBottom =
             "4px solid " +
             {
@@ -4922,6 +4941,13 @@ function bar() {
       $("panel").lastElementChild.classList.add("catalog");
       if (name === "Zones")
         $("panel").lastElementChild.classList.add("districts");
+      if (name === "Zones") {
+        const help = document.createElement("button");
+        help.textContent = "What should I build? →";
+        help.className = "zoneHelp";
+        help.onclick = () => cityReports();
+        $("panel").prepend(help);
+      }
       buttons[buttons.length - 1].textContent = "×";
       buttons[buttons.length - 1].setAttribute("aria-label", "Close");
     };
@@ -5745,7 +5771,7 @@ const updateAtlas = citymap((x, z) => {
   target.set(x, 0, z);
   cam.zoom = 0.78;
   zoom(1);
-});
+}, () => cityReports());
 renderer.setAnimationLoop((now) => {
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);

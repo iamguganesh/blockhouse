@@ -89,6 +89,8 @@ export function report(s, pressure = zoneDemand(s)) {
           : "";
     rows.push({
       name,
+      key,
+      action,
       need: Math.round(need),
       max: Math.round(max),
       ratio,
@@ -129,113 +131,119 @@ export function report(s, pressure = zoneDemand(s)) {
       Number(!!b.reason) - Number(!!a.reason) ||
       b.plots.length - a.plots.length,
   );
-  const high = rows.find((r) => r.tip && !r.locked);
   const demand = Object.entries(pressure)
-    .filter(([k]) => k !== "apartment")
+    .filter(([kind]) => kind !== "apartment")
     .sort((a, b) => b[1] - a[1]);
-  const advice = !roads
-    ? "Connect a local road to the highway"
-    : blocked
-      ? groups[0].reason
-      : !power.max
-        ? "Connect a solar array"
-        : !water.max
-          ? "Connect a water tower"
-          : s.satisfaction < 40
-            ? "Raise satisfaction above 40%"
-            : busy
-              ? "Upgrade overloaded roads or add transit"
-              : high?.tip ||
-                (c.seeking > 0 && c.unemployment > 15
-                  ? "Zone more workplaces"
-                  : demand[0][1] > 65
-                    ? "Zone more " +
-                      zoneNames[demand[0][0]].toLowerCase() +
-                      " land"
-                    : "Capacity looks healthy");
-  return { rows, groups, plots, blocked, advice, demand, busy, roads, backlog };
+  const peak = s.peak || 0;
+  const ready = plots - blocked;
+  const seeking = c.seeking || 0;
+  const plan = (title, why, action, button) => ({ title, why, action, button });
+  const utility = (type, title) => plan(title,
+    "Place it within 7 m of a street connected to the highway.",
+    type, type === "solar" ? "Place solar array" : "Place water tower");
+  function recommend() {
+    if (!roads)
+      return plan("Connect your first street", "Start at the highway. Buildings need a connected street before they can grow.", "road", "Draw a road");
+    const detached = s.objects.find(o => o.cond && o.attached === false &&
+      ((o.type === "solar" && !power.max) || (o.type === "water" && !water.max)));
+    if (detached)
+      return { ...plan("Connect your " + (detached.type === "solar" ? "solar array" : "water tower"),
+        "A local road linked to the highway must pass within 7 m of this building.",
+        "locate", "Show building"), target: detached };
+    if (!power.max) return utility("solar", "Bring power to town");
+    if (!water.max) return utility("water", "Bring water to town");
+    if (power.need > power.max) return utility("solar", "Add power capacity");
+    if (water.need > water.max) return utility("water", "Add water capacity");
+    if (s.satisfaction < 40)
+      return plan("Raise satisfaction to 40%", "Growth pauses below 40%. Check for missing services, then review taxes and fees.", "finances", "Review finances");
+    const issue = groups.find(g => g.reason && /road|street|network|highway/i.test(g.reason));
+    if (issue)
+      return plan("Help stalled construction", issue.reason + ". Use Locate to see the affected lots.", "lots", "Check lots");
+    const shortage = rows.find(r => !r.locked && r.short && ["Healthcare", "School seats"].includes(r.name));
+    if (shortage)
+      return plan(shortage.action, shortage.short + " residents are waiting for this service.", shortage.key, shortage.key === "clinic" ? "Place clinic" : "Open education");
+    const wasteRow = rows.find(r => r.key === "landfill");
+    if (!wasteRow.locked && wasteRow.ratio > 1)
+      return plan("Expand waste collection", "Your town produces more waste than it can collect each day.", "waste", "Manage waste");
+    if (ready)
+      return plan("Let construction finish", ready + (ready === 1 ? " lot is" : " lots are") + " ready. Run the clock and watch your town grow.", "lots", "See lots");
+    const choices = demand.filter(([kind, n]) => n > 0 &&
+      (kind !== "farm" || peak >= 500) &&
+      !groups.some(g => g.kind === kind || (kind === "house" && g.kind === "apartment")));
+    const work = seeking && choices.find(([kind, n]) =>
+      n >= 30 && (kind === "company" || kind === "factory"));
+    const pick = work || choices[0];
+    if (pick && pick[1] < 30 && !blocked && c.population)
+      return plan("Let demand grow", "Only low demand remains. Give homes time to fill and check your services.", "services", "See services");
+    if (pick) {
+      const [kind, n] = pick;
+      return plan("Zone " + names[kind].toLowerCase(),
+        (work ? seeking + (seeking === 1 ? " resident needs work. " : " residents need work. ") : "") + n + "% demand. " + tips[kind][0],
+        kind, "Zone " + names[kind].toLowerCase());
+    }
+    if (blocked) return plan("Check waiting lots", groups[0].reason, "lots", "See lots");
+    if (busy) return plan("Ease traffic", "Add another route around overloaded streets.", "road", "Draw a road");
+    return plan("Give the town time", "Demand is quiet. Let residents move in and check service capacity before expanding.", "services", "See services");
+  }
+  const next = recommend();
+  return { rows, groups, plots, blocked, next, advice: next.title, demand,
+    busy, roads, backlog, peak, seeking, population: c.population };
 }
 
-const format = (n) => n.toLocaleString();
-export function reportView(data, page) {
-  const bar = (label, value, ratio, color, tip = "") =>
-    `<article><label>${label}<b>${value}</b></label><span class="track"><i style="width:${Math.min(100, Math.round(ratio * 100))}%;background:${color}"></i></span>${tip ? "<small>" + tip + "</small>" : ""}</article>`;
-  const colors = {
-    house: "#129668",
-    store: "#2687c3",
-    factory: "#e9a320",
-    farm: "#91ae27",
-    company: "#8962c9",
-  };
-  let body = "";
+const names = { house: "Homes", store: "Shops", company: "Offices", factory: "Factories", farm: "Farms" };
+const tips = {
+  house: ["Paint residential lots along a serviced road.", "Let vacant homes fill before adding more."],
+  store: ["Place shops near homes for customers.", "Shops need more customers. Fill homes first."],
+  company: ["Build offices near homes to create jobs.", "Wait for more residents and job seekers."],
+  factory: ["Create jobs away from homes to reduce pollution.", "Factories need workers and shops."],
+  farm: ["Connect farms to shops by road.", "Farms need workers and customers for produce."],
+};
+const colors = { house: "#129668", store: "#2687c3", factory: "#de9115", farm: "#859e24", company: "#8962c9" };
+export const demandLevel = n => n >= 65 ? "High" : n >= 30 ? "Medium" : n > 0 ? "Low" : "None";
+const format = (n = 0) => n.toLocaleString("en-IN");
+const meter = (n, color) =>
+  `<span class="track"><i style="width:${Math.min(100, Math.round(n))}%;background:${color}"></i></span>`;
+
+export function reportView(data, page = 0, icons = {}) {
+  const { next, plots, blocked } = data;
+  let body;
   if (page === 0) {
-    body =
-      "<strong>Zone demand</strong>" +
-      data.demand
-        .map(([kind, n]) =>
-          bar(zoneNames[kind], n + "%", n / 100, colors[kind]),
-        )
-        .join("") +
-      "<small>" +
-      data.busy +
-      " of " +
-      data.roads +
-      " streets overloaded · " +
-      format(data.backlog) +
-      " kg awaiting pickup</small>";
+    body = `<section class="townStats"><span>${format(data.population)} residents</span><span>${format(data.seeking)} seeking work</span></section><small>Higher demand usually means faster construction. At 0%, new lots wait. Every lot needs a highway link, water and power.</small>` +
+      data.demand.map(([kind, n]) => {
+        const locked = kind === "farm" && data.peak < 500;
+        const icon = icons[kind === "house" ? "flat" : kind];
+        const waiting = data.groups.filter(g => g.kind === kind || (kind === "house" && g.kind === "apartment"))
+          .reduce((sum, g) => sum + g.plots.length, 0);
+        const control = locked ? "" : waiting
+          ? `<button data-page="2">Lots · ${waiting}</button>`
+          : n ? `<button data-guide="${kind}">Zone</button>` : "";
+        return `<article class="zoneNeed">
+          ${icon ? `<img src="${icon}" alt="">` : ""}
+          <section><label>${names[kind]}<b>${locked ? "Locked" : demandLevel(n) + " · " + n + "%"}</b></label>
+          ${meter(n, colors[kind])}</section>${control}
+          <small>${locked ? "Reach 500 residents to unlock farms." : tips[kind][n ? 0 : 1]}</small></article>`;
+      }).join("");
   } else if (page === 1) {
-    body =
-      "<strong>Demand / capacity</strong>" +
-      data.rows
-        .map((r) =>
-          bar(
-            r.name,
-            format(r.need) + " / " + format(r.max),
-            r.ratio,
-            r.locked
-              ? "#98a6aa"
-              : r.short || r.ratio > 1
-                ? "#c54d35"
-                : r.ratio >= 0.85
-                  ? "#df9227"
-                  : "#169477",
-            r.tip,
-          ),
-        )
-        .join("");
+    body = "<small>Needed / available. Orange means nearly full. Red means someone is going without or demand exceeds supply.</small>" +
+      data.rows.map(r => {
+        const urgent = r.short || r.ratio > 1;
+        const status = r.locked ? "Locked" : urgent ? "Shortage" : r.ratio >= 1 ? "Full" : r.ratio >= 0.85 ? "Nearly full" : r.max ? "Room left" : "No demand";
+        return `<article><label>${r.name}<b>${format(r.need)} / ${format(r.max)}</b></label>
+          ${meter(r.ratio * 100, r.locked ? "#98a6aa" : urgent ? "#c54d35" : r.ratio >= 0.85 ? "#df9227" : "#169477")}
+          <small>${status}${r.tip ? " · " + r.tip : ""}</small></article>`;
+      }).join("") +
+      `<small>${data.busy} of ${data.roads} streets overloaded · ${format(data.backlog)} kg awaiting pickup</small>`;
   } else {
-    body =
-      "<strong>" +
-      data.blocked +
-      " waiting · " +
-      (data.plots - data.blocked) +
-      " eligible</strong>" +
-      (data.groups.length
-        ? data.groups
-            .map(
-              ({ kind, reason, plots }, i) =>
-                `<article><button data-find="${i}">Locate</button><b>${zoneNames[kind]} · ${plots.length}</b><small>${reason || "Ready · builds in turn while time runs"}</small></article>`,
-            )
-            .join("")
-        : "<small>No unbuilt lots. Use Zones beside a connected street.</small>");
+    body = `<strong>${blocked} waiting · ${plots - blocked} ready</strong>` +
+      (plots ? data.groups.map(({ kind, reason, plots }, i) =>
+        `<article><button data-find="${i}">Locate</button><b>${zoneNames[kind]} · ${plots.length}</b>
+        <small>${reason || "Ready to build. Keep the clock running."}</small></article>`).join("")
+        : "<small>No empty lots. Use Zones to paint land beside a connected street.</small>");
   }
-  return (
-    "<b>City reports</b><p>" +
-    data.advice +
-    '</p><section class="rTabs">' +
-    ["Demand", "Services", "Zones · " + data.plots]
-      .map(
-        (t, i) =>
-          '<button data-page="' +
-          i +
-          '" aria-pressed="' +
-          (page === i) +
-          '">' +
-          t +
-          "</button>",
-      )
-      .join("") +
-    "</section>" +
-    body
-  );
+  return `<section class="mission"><h3>City reports · Next move</h3>
+    <b>${next.title}</b><small>${next.why}</small>
+    <button data-guide="${next.action}">${next.button} →</button></section>
+    <section class="rTabs">${["Demand", "Services", "Lots · " + plots].map((t, i) =>
+      `<button data-page="${i}" aria-pressed="${page === i}">${t}</button>`).join("")}</section>
+    ${body}`;
 }

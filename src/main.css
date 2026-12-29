@@ -1481,3 +1481,104 @@ header button:hover,
   border-radius: 3px;
   background: #168565;
 }
+
+/* City guide */
+#pulse section {
+  align-items: center;
+  font-size: 11px;
+  gap: 4px;
+}
+#panel .zoneHelp {
+  float: right;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+#panel .zoneLevel {
+  background: #eaf7f3;
+  color: #173a50;
+  margin: 0;
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 750;
+}
+#panel #reports .mission {
+  padding: 14px;
+  text-align: left;
+  border-radius: 14px;
+  background: linear-gradient(125deg, #102e42, #145854);
+  box-shadow: 0 3px 0 #0c2934;
+}
+#reports .mission h3 {
+  color: #89e6c4;
+  margin: 0 0 5px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#panel #reports .mission b {
+  color: white;
+  font-size: 19px;
+}
+#panel #reports .mission small {
+  color: #e2f2f8;
+  line-height: 1.4;
+  margin: 4px 0 10px;
+}
+#panel #reports .mission button {
+  background: #ffda78;
+  color: #273b42;
+  font-weight: 800;
+  box-shadow: 0 2px 0 #bc883b;
+}
+#panel #reports .rTabs { margin-top: 14px; }
+#panel #reports button { min-height: 40px; }
+#panel #reports article {
+  padding: 10px;
+  background: white;
+  border: 1px solid #d8e7e8;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+#reports .zoneNeed {
+  display: flex;
+  align-items: center;
+  gap: 4px 9px;
+  flex-wrap: wrap;
+}
+#reports .zoneNeed img {
+  width: 37px;
+  height: 37px;
+  object-fit: contain;
+}
+#reports .zoneNeed section { flex: 1 1 120px; }
+#panel #reports article small {
+  flex-basis: 100%;
+  line-height: 1.4;
+  margin: 4px 0 0;
+}
+#panel #reports label { flex-wrap: wrap; gap: 3px; }
+#panel #reports label b { font-size: 13px; }
+#panel #reports .zoneNeed button { font-size: 12px; padding: 7px 10px; }
+
+#reports .townStats {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#reports .townStats span {
+  flex: 1 1 auto;
+  padding: 6px;
+  color: #1d5361;
+  background: #e0efef;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+#panel #dailyBook .balanceTip {
+  background: #e2eff1;
+  color: #194459;
+  border-radius: 10px;
+  padding: 10px;
+  line-height: 1.45;
+}
