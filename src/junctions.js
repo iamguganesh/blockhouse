@@ -461,6 +461,14 @@ export function step(net, cars, seconds, others = [], state) {
         dz = Math.cos(c.angle);
       const remaining = r.len - c.s;
       let gap = c.lift > 1 ? Infinity : stopGap(net, c, dx, dz);
+      // A long truck swings across the lane boundary as its rear leaves
+      // the ramp. Let it straighten before the outbound car reaches the fork.
+      const toFork = remaining - r.exitLength;
+      if (toFork > 3.6 && toFork < 11 && freight.length) {
+        const throat = atDistance(r.points, r.len-r.exitLength);
+        if (freight.some(t => t.onRamp && t.order === "incoming" && dist(t,throat)<7))
+          gap = Math.min(gap,toFork-3.6);
+      }
       if (!c.merging && remaining <= 7.25) {
         const eta = remaining / 7;
         // Project the adjacent lane forward, wait off the motorway for a slot.
