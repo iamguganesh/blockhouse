@@ -49,3 +49,24 @@ test("no zoning shortcut when demand is zero or growth is paused", () => {
   s.satisfaction = 35;
   assert.equal(report(s, quiet).next.action, "finances");
 });
+
+test("first town tracks connections and hands off to existing grants", () => {
+  const s = town();
+  s.awards = { link: { paid: false } };
+  const disconnected = report(s, pressure, false);
+  assert.equal(disconnected.next.action, "road");
+  assert.equal(disconnected.steps[0][1], false);
+  assert.match(reportView(disconnected), /Grant ready/);
+  s.awards.link.paid = true;
+  const home = { type: "flat", cond: 100, connected: true, units: [{}] };
+  s.objects.push(home);
+  const built = report(s, pressure, true);
+  assert.equal(built.next.target, home);
+  assert.match(reportView(built), /First town · 4 of 5/);
+  s.awards.lease = { paid: false };
+  s.census.population = 2;
+  s.peak = 2;
+  assert.match(reportView(report(s, pressure, true)), /First town · 5 of 5/);
+  s.awards.lease.paid = true;
+  assert.doesNotMatch(reportView(report(s, pressure, true)), /First town|Grant ready/);
+});

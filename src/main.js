@@ -656,7 +656,7 @@ let pressure,
 let hasStreet = false;
 function sync() {
   hasStreet =
-    !!state.awards?.link ||
+    !!state.awards?.lease ||
     [...linked(state)].some(
       (o) =>
         o.type === "road" &&
@@ -2059,9 +2059,13 @@ function cityReports(page = 0) {
     cursor = new Map();
   let data, previous;
   const render = () => {
-    data = report(state, pressure);
+    data = report(state, pressure, hasStreet);
     const html = reportView(data, page, icons);
-    if (html !== previous) box.innerHTML = previous = html;
+    if (html === previous) return;
+    const expanded = box.querySelector(".starter")?.open;
+    box.innerHTML = previous = html;
+    const checklist = box.querySelector(".starter");
+    if (expanded && checklist) checklist.open = true;
   };
   box.onclick = (e) => {
     const { guide, page: section, find } = e.target.dataset;
@@ -2071,6 +2075,7 @@ function cityReports(page = 0) {
       $("panel").scrollTop = 0;
       return;
     }
+    if (guide === "goals") return goalPanel();
     if (guide === "locate" && data.next.target) return focus(data.next.target);
     if (guide === "waste") return garbageDesk();
     if (guide === "finances") return finances();
@@ -3621,6 +3626,7 @@ function goToGoal(g) {
     case "Housing": {
       const home = state.objects.find((o) => o.units);
       if (home) return focus(home);
+      if (!state.awards?.lease) return cityReports();
       if (
         !hasStreet ||
         !state.objects.some((o) => o.type === "road" && !o.fixed)

@@ -2,7 +2,7 @@ import { inspectPlots, zoneNames, zoneDemand } from "./zone.js";
 import { seats } from "./stories.js";
 import { requirement } from "./progression.js";
 
-export function report(s, pressure = zoneDemand(s)) {
+export function report(s, pressure = zoneDemand(s), linkedStreet) {
   const c = s.census,
     inspect = inspectPlots(s, pressure);
   const pending = new Map();
@@ -137,12 +137,24 @@ export function report(s, pressure = zoneDemand(s)) {
   const peak = s.peak || 0;
   const ready = plots - blocked;
   const seeking = c.seeking || 0;
+  const street = roads > 0 && (linkedStreet ?? true);
+  const starter = !s.awards?.lease?.paid && (peak === 0 || !!s.awards?.lease);
+  const home = starter && s.objects.find(o => o.units?.length && o.cond && !o.abandoned);
+  const movedIn = !!s.awards?.lease || c.population > 0;
+  const steps = starter ? [
+    ["Connect a street to the highway", street],
+    ["Connect a solar array", power.max > 0],
+    ["Connect a water tower", water.max > 0],
+    ["Build a home on residential land", !!home || movedIn],
+    ["Welcome your first household", movedIn],
+  ] : [];
+  const grant = ["link", "lease"].some(id => s.awards?.[id] && !s.awards[id].paid);
   const plan = (title, why, action, button) => ({ title, why, action, button });
   const utility = (type, title) => plan(title,
     "Place it within 7 m of a street connected to the highway.",
     type, type === "solar" ? "Place solar array" : "Place water tower");
   function recommend() {
-    if (!roads)
+    if (!street)
       return plan("Connect your first street", "Start at the highway. Buildings need a connected street before they can grow.", "road", "Draw a road");
     const detached = s.objects.find(o => o.cond && o.attached === false &&
       ((o.type === "solar" && !power.max) || (o.type === "water" && !water.max)));
@@ -167,6 +179,12 @@ export function report(s, pressure = zoneDemand(s)) {
       return plan("Expand waste collection", "Your town produces more waste than it can collect each day.", "waste", "Manage waste");
     if (ready)
       return plan("Let construction finish", ready + (ready === 1 ? " lot is" : " lots are") + " ready. Run the clock and watch your town grow.", "lots", "See lots");
+    if (home && !movedIn && !seeking)
+      return { ...plan("Welcome your first household",
+        home.connected
+          ? "Your home is built. Keep the clock running and check the listing while you wait for residents."
+          : "Check the home's road, water and power connections before zoning more land.",
+        "locate", "Show home"), target: home };
     const choices = demand.filter(([kind, n]) => n > 0 &&
       (kind !== "farm" || peak >= 500) &&
       !groups.some(g => g.kind === kind || (kind === "house" && g.kind === "apartment")));
@@ -186,7 +204,7 @@ export function report(s, pressure = zoneDemand(s)) {
     return plan("Give the town time", "Demand is quiet. Let residents move in and check service capacity before expanding.", "services", "See services");
   }
   const next = recommend();
-  return { rows, groups, plots, blocked, next, advice: next.title, demand,
+  return { rows, groups, plots, blocked, next, steps, grant, advice: next.title, demand,
     busy, roads, backlog, peak, seeking, population: c.population };
 }
 
@@ -240,9 +258,20 @@ export function reportView(data, page = 0, icons = {}) {
         <small>${reason || "Ready to build. Keep the clock running."}</small></article>`).join("")
         : "<small>No empty lots. Use Zones to paint land beside a connected street.</small>");
   }
+  const done = data.steps.filter(([, completed]) => completed).length;
+  const checklist = data.steps.length ? `
+    <details class="starter">
+      <summary>First town · ${done} of ${data.steps.length}
+        <progress max="${data.steps.length}" value="${done}"></progress>
+      </summary>
+      <ol>${data.steps.map(([label, complete]) =>
+        `<li class="${complete ? "built" : ""}"><span>${complete ? "✓" : "○"}</span>${label}</li>`).join("")}</ol>
+    </details>` : "";
   return `<section class="mission"><h3>City reports · Next move</h3>
     <b>${next.title}</b><small>${next.why}</small>
     <button data-guide="${next.action}">${next.button} →</button></section>
+    ${checklist}
+    ${data.grant ? '<button class="starterGrant" data-guide="goals">★ Grant ready · Open city goals →</button>' : ""}
     <section class="rTabs">${["Demand", "Services", "Lots · " + plots].map((t, i) =>
       `<button data-page="${i}" aria-pressed="${page === i}">${t}</button>`).join("")}</section>
     ${body}`;
