@@ -11,10 +11,61 @@ const half = (v) =>
             ? 1.39
             : 1.59
         : v.scale || 0.97;
+// Index the seven samples emitted by curved() once per immutable path.
+// Distances along the lane keep priority stable while headings rotate.
+const turnCache = new WeakMap();
+function nearbyTurn(car) {
+  const path = car.route?.points ??
+    (car.status === "Arriving" ? car.road?.arrival :
+      car.status === "Leaving" ? car.road?.departure : null);
+  if (!path || car.onRamp) return;
+  let data = turnCache.get(path);
+  if (!data) {
+    const distances = [0], turns = [];
+    for (let i = 1; i < path.length; i++) {
+      const p = path[i], q = path[i - 1];
+      distances.push(distances[i - 1] + Math.hypot(p.x - q.x, p.z - q.z));
+    }
+    for (let i = 0; i + 6 < path.length; i++) {
+      const a = path[i], b = path[i + 3], c = path[i + 6];
+      if (!a.slow || a.reverse || !b.slow || !c.slow) continue;
+      const incoming = Math.atan2(b.x - a.x, b.z - a.z);
+      const outgoing = Math.atan2(c.x - b.x, c.z - b.z);
+      if (Math.cos(incoming - outgoing) < 0.94)
+        turns.push({ x: b.x, z: b.z, at: distances[i + 3],
+          angle: Math.atan2(c.x - a.x, c.z - a.z) });
+      i += 6;
+    }
+    data = { distances, turns };
+    turnCache.set(path, data);
+  }
+  const goal = path[car.index];
+  const position = car.route?.points ? car.s : goal && !goal.reverse
+    ? data.distances[car.index] - Math.hypot(goal.x - car.x, goal.z - car.z)
+    : NaN;
+  for (const turn of data.turns) {
+    const gap = turn.at - position;
+    if (gap > 8) break;
+    if (gap >= -1.65) return { turn, gap };
+  }
+}
+
+// At a narrow bend the closer vehicle clears the turn first.
+// Resolve simultaneous arrivals by direction, independent of update order.
+function yieldAtTurn(mine, other) {
+  const theirs = nearbyTurn(other);
+  if (!theirs) return false;
+  const a = mine.turn, b = theirs.turn;
+  if (Math.hypot(a.x - b.x, a.z - b.z) > 2.5 ||
+      Math.cos(a.angle - b.angle) > -0.85) return false;
+  return mine.gap > theirs.gap + 0.05 ||
+    (Math.abs(mine.gap - theirs.gap) <= 0.05 && a.angle > b.angle);
+}
 export function laneGap(car, traffic, angle = car.angle) {
   const dx = Math.sin(angle),
     dz = Math.cos(angle),
     nose = half(car);
+  const bend = nearbyTurn(car);
   let limit = Infinity;
   for (const other of traffic) {
     if (
@@ -28,6 +79,8 @@ export function laneGap(car, traffic, angle = car.angle) {
     const x = other.x - car.x,
       z = other.z - car.z;
     if (Math.abs(x) > 10 || Math.abs(z) > 10) continue;
+    if (bend && bend.gap > 1.65 && yieldAtTurn(bend, other))
+      limit = Math.min(limit, bend.gap - nose - 3.7);
     const ahead = x * dx + z * dz;
     if (ahead <= 0) continue;
     const lateral = Math.abs(x * dz - z * dx);

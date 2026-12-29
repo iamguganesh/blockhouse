@@ -244,7 +244,7 @@ export function parallelLane(travel) {
     const dot =
       ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) /
       (dist(a, b) * dist(b, c));
-    const scale = 1 / Math.sqrt(Math.max(0.4, (1 + dot) / 2));
+    const scale = 1 / Math.sqrt(Math.max(0.2, (1 + dot) / 2));
     path[i] = {
       x: b.x + (path[i].x - b.x) * scale,
       z: b.z + (path[i].z - b.z) * scale,
