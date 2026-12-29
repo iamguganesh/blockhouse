@@ -19,7 +19,7 @@ function assembly(parent, name, key, draw) {
 export function compactHome(parent, o, glass) {
   const { lotW: w, lotD: d, floors = 1 } = o;
   const seed = Math.abs(Math.round(o.x * 31 + o.z * 47) + 19 * (o.style || 0));
-  const style = ((o.style || 0) + (seed % 3)) % 5;
+  const style = (o.style ?? seed) % 5;
   const [wall, roof] = [
     [0xbc8971, 0x494748],
     [0xd9d0bd, 0x815349],
@@ -115,36 +115,57 @@ export function compactHome(parent, o, glass) {
     box(wall, 0, top / 2, z, span, top, main);
     box(stone, 0, 0.085, z, span + 0.04, 0.12, main + 0.035);
     box(trim, 0, top, z, span + 0.07, 0.065, main + 0.065);
-    p("gable", wall, 0, top, z, span, 0.31 * w, main);
-    const pitch = Math.atan(0.31 / 0.43);
-    for (const side of [-1, 1]) {
-      box(
-        roof,
-        side * 0.231 * w,
-        top + 0.149 * w,
-        z,
-        0.58 * w,
-        0.054,
-        main + 0.115,
-        0,
-        0,
-        -side * pitch,
-      );
-      box(
-        trim,
-        side * 0.231 * w,
-        top + 0.125 * w,
-        front + 0.055,
-        0.58 * w,
-        0.037,
-        0.025,
-        0,
-        0,
-        -side * pitch,
-      );
-      box(steel, side * 0.44 * w, top / 2, front - 0.05, 0.032, top, 0.032);
+    if (style === 2 || style === 4) {
+      const rise = 0.235 * w,
+        half = main / 2 + 0.055;
+      const pitch = Math.atan2(rise, main / 2);
+      p("gable", wall, 0, top, z, main, rise, span, 0, Math.PI / 2);
+      for (const side of [-1, 1]) {
+        box(
+          roof,
+          0,
+          top + rise - (half * Math.tan(pitch)) / 2,
+          z + (side * half) / 2,
+          span + 0.105,
+          0.049,
+          half / Math.cos(pitch),
+          side * pitch,
+        );
+        box(steel, side * 0.44 * w, top / 2, front - 0.05, 0.032, top, 0.032);
+      }
+      box(roof, 0, top + rise, z, span + 0.11, 0.063, 0.065);
+    } else {
+      p("gable", wall, 0, top, z, span, 0.31 * w, main);
+      const pitch = Math.atan(0.31 / 0.43);
+      for (const side of [-1, 1]) {
+        box(
+          roof,
+          side * 0.231 * w,
+          top + 0.149 * w,
+          z,
+          0.58 * w,
+          0.054,
+          main + 0.115,
+          0,
+          0,
+          -side * pitch,
+        );
+        box(
+          trim,
+          side * 0.231 * w,
+          top + 0.125 * w,
+          front + 0.055,
+          0.58 * w,
+          0.037,
+          0.025,
+          0,
+          0,
+          -side * pitch,
+        );
+        box(steel, side * 0.44 * w, top / 2, front - 0.05, 0.032, top, 0.032);
+      }
+      box(roof, 0, top + 0.31 * w, z, 0.075, 0.07, main + 0.12);
     }
-    box(roof, 0, top + 0.31 * w, z, 0.075, 0.07, main + 0.12);
     box(0x865b47, 0.25 * w, top + 0.27 * w, z - 0.16, 0.145, 0.38 * w, 0.17);
     box(stone, 0.25 * w, top + 0.46 * w, z - 0.16, 0.18, 0.064, 0.2);
     box(steel, -0.21 * w, 0.39, front + 0.02, 0.24 * w, 0.61, 0.05);
@@ -284,7 +305,15 @@ export function compactWorkplace(parent, o, glass) {
       if (office) {
         for (let i = 0; i < levels; i++) {
           const y = 0.09 + 0.76 * i;
-          box(trim, 0, y + 0.735, mid, span + 0.09, 0.065, run + 0.08);
+          box(
+            style === 2 ? steel : trim,
+            0,
+            y + 0.735,
+            mid,
+            span + 0.09,
+            0.065,
+            run + 0.08,
+          );
           for (const s of [-1, 1]) {
             box(steel, s * 0.437 * w, y + 0.39, mid, 0.026, 0.53, run * 0.96);
             for (let j = 0; j < bays; j++) {
@@ -330,6 +359,32 @@ export function compactWorkplace(parent, o, glass) {
         }
         box(facade, -0.16 * w, top + 0.195, back + 0.32, 0.394 * w, 0.37, 0.45);
         box(trim, -0.16 * w, top + 0.39, back + 0.32, 0.42 * w, 0.034, 0.49);
+        // Leave a service path between the photovoltaic array and the fans.
+        if (style !== 1)
+          for (let j = 0; j < Math.floor((run - 0.95) / 0.56); j++) {
+            const z = back + 0.98 + j * 0.56;
+            box(
+              stone,
+              -0.2 * w,
+              top + 0.145,
+              z,
+              0.319 * w,
+              0.043,
+              0.487,
+              -0.19,
+            );
+            box(
+              0x304c63,
+              -0.2 * w,
+              top + 0.17,
+              z,
+              0.29 * w,
+              0.018,
+              0.46,
+              -0.19,
+            );
+            box(0x728a95, -0.2 * w, top + 0.18, z, 0.012, 0.01, 0.46, -0.19);
+          }
         for (let j = 0; j < Math.ceil(run / 2); j++) {
           const z = back + 0.35 + j * 1.35;
           box(0xb4b7b1, 0.21 * w, top + 0.155, z, 0.29 * w, 0.21, 0.38);
@@ -339,11 +394,12 @@ export function compactWorkplace(parent, o, glass) {
         }
         return;
       }
+      const metal = [0x965e4d, 0x737979, 0x526675, 0x988c7d][style];
       // Repeated north-light bays with a raised glazed edge facing the street.
       for (let j = 0; j < bays; j++) {
         const z = back + step * (j + 0.5);
         box(
-          0x797e7d,
+          metal,
           0,
           top + 0.082,
           z,
@@ -352,6 +408,17 @@ export function compactWorkplace(parent, o, glass) {
           step,
           -Math.atan(0.16 / step),
         );
+        for (let k = -3; k <= 3; k++)
+          box(
+            metal,
+            k * 0.119 * w,
+            top + 0.115,
+            z,
+            0.019,
+            0.023,
+            step,
+            -Math.atan(0.16 / step),
+          );
         box(steel, 0, top + 0.075, z + step * 0.48, span, 0.175, 0.04);
         box(
           0x80a4ac,
