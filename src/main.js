@@ -2048,6 +2048,10 @@ function deathReport(page = 0) {
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
+    ["Planning map", () => {
+      close();
+      updateAtlas.open(page === 1 ? "Utilities" : page === 2 ? "Land value" : "Jobs");
+    }],
     ["Daily income", dailyIncome],
     ["Deaths", () => deathReport()],
     ["Capacity", capacityDesk],

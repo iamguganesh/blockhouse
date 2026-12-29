@@ -1628,3 +1628,17 @@ header button:hover,
   background: #ffedb6;
   color: #724307;
 }
+
+#district select {
+  max-width: calc(100% - 38px);
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 7px;
+  color: #effffa;
+  background: #204658;
+  font-size: 12px;
+}
+#district.expanded {
+  max-height: 94dvh;
+  overflow-y: auto;
+}

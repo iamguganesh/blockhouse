@@ -10,6 +10,22 @@ const colors = {
   factory: "#ffc667",
   company: "#c7a2ff",
 };
+export function planningColor(mode, o) {
+  if (o.type === "road") return "#83989d";
+  if (mode === "Land value" && o.landValue != null)
+    return o.landValue > 1 ? "#63e4bb" : o.landValue < 1 ? "#ff775e" : "#ffda83";
+  if (mode === "Air" && o.units && o.environment) {
+    const impact = o.environment.air || 0;
+    return impact >= 10 ? "#ff634a" : impact > 0 ? "#ffbe5f" : "#68dfb8";
+  }
+  if (mode === "Air" && o.type === "factory") return "#cf98ff";
+  if (mode === "Jobs" && o.jobs) {
+    if (!o.connected || o.abandoned || !o.cond) return "#ff725d";
+    return (o.staff || 0) + (o.localStaff || 0) < o.jobs ? "#69e9be" : "#ffc767";
+  }
+  return "#465965";
+}
+
 export function citymap(jump, showReports) {
   const block = document.createElement("aside");
   block.id = "district";
@@ -38,11 +54,14 @@ export function citymap(jump, showReports) {
     scale = 1,
     x0 = 0,
     z0 = 0;
-  const modes = ["Districts", "Traffic", "Utilities", "Walking", "Noise"];
+  const modes = ["Districts", "Traffic", "Utilities", "Walking", "Noise", "Land value", "Air", "Jobs"];
 
-  block.querySelector("#layer").onclick = (e) => {
-    layer = (layer + 1) % modes.length;
-    e.currentTarget.textContent = modes[layer];
+  const picker = document.createElement("select");
+  picker.setAttribute("aria-label", "Planning layer");
+  for (const name of modes) picker.add(new Option(name, name));
+  block.querySelector("#layer").replaceWith(picker);
+  picker.onchange = () => {
+    layer = picker.selectedIndex;
     last = -Infinity;
   };
   function expand() {
@@ -59,7 +78,7 @@ export function citymap(jump, showReports) {
     block.classList.remove("expanded");
     last = -Infinity;
   };
-  return function update(now, s, pressure, target, yaw, cam, pitch) {
+  function update(now, s, pressure, target, yaw, cam, pitch) {
     if (now - last < 400) return;
     last = now;
     const expanded = block.classList.contains("expanded");
@@ -120,6 +139,7 @@ export function citymap(jump, showReports) {
       if (
         o.type !== "road" &&
         !privateLot(o) &&
+        !(layer === 7 && o.jobs) &&
         !["water", "solar", "park"].includes(o.type)
       )
         continue;
@@ -147,6 +167,7 @@ export function citymap(jump, showReports) {
                   ? "#ff725d"
                   : "#54dfd2"
                 : colors[o.type] || "#a2bab5";
+      if (layer >= 5) ctx.fillStyle = planningColor(modes[layer], o);
       ctx.fillRect(-w / 2, -d / 2, w, d);
       ctx.restore();
     }
@@ -197,6 +218,15 @@ export function citymap(jump, showReports) {
       "Coral needs service · Aqua supplied",
       "Teal sidewalks · Gold pavement · White walkers",
       "Power & industry · Red homes affected · Green quiet",
+      "Green above base value · Gold normal · Red below base. Parks raise nearby values.",
+      "Homes · Green clean · Amber affected · Red high exposure · Purple factories",
+      "Green hiring · Gold fully staffed · Red closed or disconnected",
     ][layer];
+  }
+  update.open = (name) => {
+    picker.value = name;
+    picker.onchange();
+    block.classList.add("expanded");
   };
+  return update;
 }
