@@ -1,3 +1,4 @@
+import { storefront } from "./storefronts.js";
 import { estate } from "./estates.js";
 import { bunkerModel } from "./quakeView.js";
 import { animateMaterial } from "./feel/atmosphere.js";
@@ -1857,87 +1858,8 @@ export function model(o, exits = [], profile) {
   }
   if (t === "store") {
     const shop = sub(b, 0, 0, 0);
-    facade(shop, o);
-    if (o.special === "Hotel") {
-      for (let i=0;i<3;i++) {
-        const y=3.6+i*1.42;
-        add(shop,0xc2b6a1,0,y,-0.32,4.65,1.42,2.86);
-        add(shop,TRIM,0,y+0.7,-0.32,4.8,0.1,3);
-        for (let j=-2;j<=2;j++) add(shop,GLASS,j*0.87,y,1.13,0.62,0.9,0.05,box,true);
-      }
-    } else if (o.special === "Vegetable shop" || o.special === "Fruit shop") {
-      for (let i=0;i<3;i++) {
-        const x = -1.95 + i*0.56;
-        add(shop,WOOD,x,0.26,1.55,0.53,0.52,0.55);
-        for (const dx of [-0.13,0.13])
-          add(shop,o.shopStyle===1 ? 0x76a648 : 0xe38332,x+dx,0.58,1.55,0.25,0.27,0.35,ball);
-      }
-    }
     shop.scale.set(w / 5, 1, d / 3.9);
-    const tint = [0xc4553d, 0x247886, 0xe59632][o.shopStyle || 0];
-    add(shop, 0x364e5e, 0, 2.37, -0.32, 4.88, 0.16, 2.96);
-    for (const x of [-1.42, 1.42]) {
-      add(shop, TRIM, x, 2.59, -0.6, 0.94, 0.38, 0.87);
-      add(shop, DARK, x, 2.8, -0.6, 0.61, 0.07, 0.61, pole);
-    }
-    add(shop, tint, 0, 2.29, 1.15, 4.75, 0.26, 0.24);
-    for (const x of [-1.9, 1.9]) add(shop, TRIM, x, 1, 1.13, 0.12, 2, 0.16);
-
-    add(shop, 0x3f7f78, 0, 1.1, -0.3, 4.6, 2.2, 2.6);
-    add(shop, TRIM, 0, 2.3, -0.3, 4.9, 0.24, 2.9);
-    add(shop, 0x9fd0d8, -0.8, 0.95, 1.02, 2.4, 1.3, 0.05, box, true);
-    // Place the checkout at the curb even on deep or very narrow lots.
-    const counter = sub(b, 0, 0, d / 2 - 0.36);
-    counter.scale.x = Math.min(1, w * 0.8);
-    add(counter, 0x367570, 0, 0.32, 0, 0.87, 0.64, 0.44);
-    add(counter, 0xefcb90, 0, 0.65, 0, 0.96, 0.09, 0.51);
-    add(counter, 0x263f4a, 0.23, 0.79, 0, 0.08, 0.2, 0.09);
-    add(counter, 0x233a49, 0.23, 0.94, 0.025, 0.31, 0.23, 0.07).rotation.x =
-      -0.25;
-    add(
-      counter,
-      0x63ecda,
-      0.23,
-      0.95,
-      0.068,
-      0.23,
-      0.13,
-      0.025,
-      box,
-      true,
-    ).rotation.x = -0.25;
-    add(shop, 0x704b39, 1.4, 0.85, 1.03, 0.8, 1.7, 0.06);
-    for (let i = 0; i < 10; i++)
-      add(
-        shop,
-        i % 2 ? TRIM : tint,
-        -2.07 + i * 0.46,
-        1.8,
-        1.35,
-        0.46,
-        0.08,
-        0.8,
-      ).rotation.x = 0.3;
-    add(shop, 0xf2b84b, 0, 2.75, 0.9, 2.4, 0.6, 0.12, box, true);
-    for (const x of [-2.32, 2.32])
-      add(shop, GLASS, x, 1.2, -0.3, 0.05, 0.8, 1.4, box, true);
-    add(shop, 0x704b39, -1, 0.8, -1.62, 0.8, 1.6, 0.06);
-    add(shop, WOOD, 1, 0.3, -1.9, 0.6, 0.6, 0.5);
-    add(shop, 0x55705a, 1.8, 0.45, -1.9, 0.5, 0.9, 0.5, pole);
-    for (let i = 0; i < 3; i++) {
-      add(shop, WOOD, -1.9 + i * 0.6, 0.25, 1.45, 0.5, 0.3, 0.4);
-      add(
-        shop,
-        [0xe8843c, 0xc4553d, 0x7aa84f][i],
-        -1.9 + i * 0.6,
-        0.45,
-        1.45,
-        0.4,
-        0.2,
-        0.3,
-        ball,
-      );
-    }
+    storefront(shop, o, (x,y,z,w,h,d) => add(shop,GLASS,x,y,z,w,h,d,box,true));
   }
   if (t === "security") {
     add(b, 0x235f60, 0, 0.95, 0, 1.85, 1.95, 1.65);

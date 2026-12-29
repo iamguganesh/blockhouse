@@ -19,7 +19,13 @@ The grid runs four cells deep on each side. Wider roads take priority, followed 
 
 High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The 48 m ring shows nearby homes. Residents can cross streets to find their chosen product. They usually walk short trips and can take a car for longer trips when the road route saves time. They walk between the curb and the shop door. Check the shop for its staff, queue and customers today. Trading hours are 09–13.
 
-The hotel serves breakfast and the repair service handles pickups through the retail system. The decorative cars and driveways on private lots do not count as public parking.
+![Ten storefronts showing their signs and street displays](storefronts.png)
+
+Match the signs in **Stores** to the shops on the street. Residents can collect medicine, buy books, pick up flowers or get coffee. The hotel serves breakfast and the repair service handles pickups. The pharmacy sells medicine through the retail system and provides no hospital coverage.
+
+## Park at home
+
+Homes with a full driveway have one commuter bay shared by the building. Keep the street in front connected. You can build on the sites of former standalone parking lots. Loading an old city clears them and returns their recorded construction costs once.
 
 ## Change the streetlights
 

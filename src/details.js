@@ -313,38 +313,8 @@ export function dress(g, o) {
 
 export function facade(g, o) {
   const apt = o.roomsPerFloor === 5,
-    shop = o.type === "store",
-    levels = shop ? 1 : o.floors;
-  const m = miniature(["front", apt, shop, levels].join(), (p) => {
-    if (shop) {
-      for (let i = -3; i <= 3; i++) {
-        p(
-          "block",
-          i % 2 ? 0xe6844a : white,
-          i * 0.326,
-          2.75,
-          0.99,
-          0.22,
-          0.27,
-          0.054,
-        );
-        p("block", dark, i * 0.326, 1.64, 1.728, 0.301, 0.135, 0.052);
-      }
-      for (const s of sides)
-        for (let i = 0; i < 5; i++)
-          p(
-            "block",
-            steel,
-            s * 1.42,
-            2.85,
-            -0.82 + i * 0.109,
-            0.68,
-            0.034,
-            0.027,
-          );
-      flowers(p, -1.71, 0.16, 1.62, 4);
-      return;
-    }
+    levels = o.floors;
+  const m = miniature(["front", apt, levels].join(), (p) => {
     for (let i = 0; i < levels; i++) {
       if (apt) {
         const y = i * 1.8;

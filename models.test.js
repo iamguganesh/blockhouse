@@ -4,6 +4,7 @@ import { ITEMS } from "./src/config.js";
 import { make } from "./src/sim.js";
 import {
   model,
+  batch,
   person,
   gesture,
   serviceVehicle,
@@ -222,5 +223,29 @@ test("landscaped prefabs leave the curb clear and stay inside their lot", () => 
     const bounds=new Box3().setFromObject(g,true);
     assert.ok(bounds.min.x>=-w/2-0.1 && bounds.max.x<=w/2+0.1 &&
       bounds.min.z>=-3.6 && bounds.max.z<=3.6, type+JSON.stringify(bounds));
+  }
+});
+
+import { shops } from "./src/shops.js";
+test("each storefront shares its geometry and stays within the retail rendering budget", () => {
+  for (const spec of shops) {
+    const build = () => batch(model({...make("store",0,0),...spec}));
+    const group = build();
+    check(group,spec.special);
+    let draws = 0, triangles = 0;
+    group.traverse(m => {
+      if (!m.isMesh) return;
+      draws++;
+      triangles += (m.geometry.index?.count ?? m.geometry.attributes.position.count) *
+        (m.count || 1) / 3;
+    });
+    const detail = g => {
+      let result;
+      g.traverse(m => { if (m.userData.small) result = m.geometry; });
+      return result;
+    };
+    assert.ok(detail(group));
+    assert.equal(detail(group),detail(build()));
+    assert.ok(draws <= 4 && triangles < 1800, spec.special);
   }
 });
