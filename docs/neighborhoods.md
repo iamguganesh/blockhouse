@@ -15,6 +15,16 @@ Build a local road and connect it to the highway. Add water and power to the sam
 
 The grid runs four cells deep on each side. Wider roads take priority, followed by longer streets. Each building fronts one street. Land behind a gap stays clear. A growing building keeps its original address and footprint. High land value speeds upgrades when at least 85% of the property is in use and satisfaction permits growth.
 
+## Gardens on sloping land
+
+Homes keep level floors. The grass under each garden follows the map texture and seasonal colors, and neighboring lawns meet along their shared edge. A short tiled path leads from the front steps to the pavement. Demolishing a house restores the exposed slope.
+
+These renders show the same four houses on a slope with the same lighting and camera.
+
+![Earlier green foundations stand out from the hill](lawns-before.png)
+
+![Tiled lawns blend with the hillside between homes](lawns.png)
+
 ## Fit a narrow street
 
 The first group shows earlier homes retained in saved cities. Each group below runs from **1×1 to 1×4**, left to right. The first four lots are homes, the middle four are offices, and the last four are factories. These are staged renders of the game models from the same camera.
