@@ -1,3 +1,4 @@
+import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
 import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
@@ -421,6 +422,7 @@ const land = new THREE.Mesh(
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
+const grade = gradeLots(scene, grass);
 const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
 let lines = [],
@@ -1199,6 +1201,7 @@ function draw() {
     root.userData.property = !o.len && !o.fixed && !venues[o.type];
     return root;
   });
+  grade(world.children);
   if (feel.active)
     feel.rebind(
       new Map(state.objects.map((o, i) => [o.id, world.children[i]])),
