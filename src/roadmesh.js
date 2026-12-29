@@ -233,6 +233,44 @@ export function pavement(o, profile, preview) {
     }
     if (!dirt && !(o.level >= 3)) dashes(0, 0.1, 0xf4e7b0);
   }
+  // Flush circular storm inlets share the road mesh, including the raised
+  // rim, recessed iron cover and parallel openings. Follow the local tangent.
+  if (!preview && o.type==="road" && !o.tunnel) {
+    const count=Math.max(1,Math.round(distances.at(-1)/12));
+    const spacing=distances.at(-1)/count;
+    let section=1;
+    for (let i=0; i<count && spacing>=3; i++) {
+      const at=spacing*(i+0.5);
+      while (section<rows.length-1 && distances[section]<at) section++;
+      const span=distances[section]-distances[section-1];
+      if (!span) continue;
+      const [u,v,nx,nz]=blend(rows[section-1],rows[section],(at-distances[section-1])/span);
+      const offset=(i%2 ? -1:1)*(o.wide?1.84:0.78);
+      const top=(o.wide?0.12:0.1)+0.013;
+      const point=(a,b,lift,hex)=>{
+        const x=u+nx*(offset+b)+nz*a, z=v+nz*(offset+b)-nx*a;
+        const color=new THREE.Color(hex);
+        positions.push(x,height(o.x+c*x+s*z,o.z-s*x+c*z)+top+lift,z);
+        colors.push(color.r,color.g,color.b);
+        surface(x,z,false);
+      };
+      for (const [radius,lift,hex] of [[0.232,0,0x202b2e],[0.213,0.005,0x909597],[0.181,0.009,0x384246]]) {
+        const base=positions.length/3;
+        for (let j=0;j<16;j++) {
+          const angle=j*Math.PI/8;
+          point(radius*Math.cos(angle),radius*Math.sin(angle),lift,hex);
+          if(j>=2) indices.push(base,base+j-1,base+j);
+        }
+      }
+      for(let k=-2;k<=2;k++){
+        const x=k*0.058, width=Math.sqrt(0.16**2-x*x);
+        const base=positions.length/3;
+        for(const sign of [-1,1]) for(const side of [-1,1])
+          point(x+0.015*sign,side*width,0.014,0x899091);
+        indices.push(base,base+1,base+2,base+1,base+3,base+2);
+      }
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));

@@ -50,3 +50,18 @@ test("road lighting crosses a join and rain dries gradually without rebuilding p
     assert.ok(value.y>0.8 && value.y<0.95);
   }
 });
+
+test("round drainage covers stay on the carriageway and share the street draw",()=>{
+  for(const wide of [false,true]) {
+    const r={...make("road",3,2,0.7,24),wide};
+    const mesh=pavement(r,{});
+    const {position,street}=mesh.geometry.attributes;
+    const first=position.count-2*(16*3+20);
+    assert.equal(street.count,position.count);
+    assert.ok(position.array.every(Number.isFinite));
+    for(let i=first;i<position.count;i++){
+      const z=Math.abs(position.getZ(i));
+      assert.ok(z>(wide?1.5:0.5) && z<(wide?2.2:1.1));
+    }
+  }
+});
