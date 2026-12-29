@@ -128,3 +128,21 @@ test("background households can ride to a distant seller and return without anot
   assert.equal(scene.children[0].visible,false);
   assert.equal(scene.children[0].position.x,facility(home).entrance.x);
 });
+
+test("a walk across the block reaches the requested specialty on the next street",()=>{
+  const s=fresh();
+  const fruit={...make("store",4,13,Math.PI),special:"Fruit shop"};
+  s.objects.push({...make("store",7,-3),special:"Vegetable shop"},
+    make("road",3,9,0,32),make("road",12,5.75,Math.PI/2,6.5),fruit);
+  settle(s);
+  s.clock=9;
+  const p=people(s)[0];
+  Object.assign(p,{errand:"Fruit shop",errandDay:s.day});
+  routines(s);
+  assert.equal(p.dest,fruit.id);
+  assert.ok(!p.shopCar && p.path.length>0);
+  walk(p,100);
+  resolveVisits(s);
+  assert.equal(p.shopped,s.day);
+  assert.equal(fruit.sales,8);
+});

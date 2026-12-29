@@ -17,7 +17,7 @@ export function errandPlanner(objects, walkTo, door) {
     if (!trips.has(key)) {
       let foot = dist(start,end) <= walkingPreference ? walkTo(start,end) : null;
       let car;
-      if (!foot || length(foot) > walkingPreference) {
+      if (!foot) {
         roads ??= serviceMap(objects.filter(o => !o.highway));
         const points = roads(from,to);
         if (points?.length > 1) {
@@ -25,7 +25,7 @@ export function errandPlanner(objects, walkTo, door) {
           const pickup = walkTo(start,points[0]);
           const drop = walkTo(points.at(-1),end);
           if (pickup && drop && len > 4 &&
-              length(pickup)+length(drop)+len*0.36+5 < (foot ? length(foot) : dist(start,end))) {
+              length(pickup)+length(drop)+len*0.36+5 < dist(start,end)) {
             foot = pickup;
             car = { points,len,drop };
           }
