@@ -70,3 +70,10 @@ test("first town tracks connections and hands off to existing grants", () => {
   s.awards.lease.paid = true;
   assert.doesNotMatch(reportView(report(s, pressure, true)), /First town|Grant ready/);
 });
+
+test("shop demand opens Stores instead of offering commercial zoning",()=>{
+  const s=town();
+  const data=report(s,{...pressure,store:100});
+  assert.equal(data.next.title,"Place a store");
+  assert.match(reportView(data),/data-guide="store">Stores/);
+});

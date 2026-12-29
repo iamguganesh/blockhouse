@@ -195,9 +195,10 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
       return plan("Let demand grow", "Only low demand remains. Give homes time to fill and check your services.", "services", "See services");
     if (pick) {
       const [kind, n] = pick;
-      return plan("Zone " + names[kind].toLowerCase(),
+      const action = kind === "store" ? "Place a store" : "Zone " + names[kind].toLowerCase();
+      return plan(action,
         (work ? seeking + (seeking === 1 ? " resident needs work. " : " residents need work. ") : "") + n + "% demand. " + tips[kind][0],
-        kind, "Zone " + names[kind].toLowerCase());
+        kind, action);
     }
     if (blocked) return plan("Check waiting lots", groups[0].reason, "lots", "See lots");
     if (busy) return plan("Ease traffic", "Add another route around overloaded streets.", "road", "Draw a road");
@@ -211,7 +212,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
 const names = { house: "Homes", store: "Shops", company: "Offices", factory: "Factories", farm: "Farms" };
 const tips = {
   house: ["Paint residential lots along a serviced road.", "Let vacant homes fill before adding more."],
-  store: ["Place shops near homes for customers.", "Shops need more customers. Fill homes first."],
+  store: ["Use Stores to serve homes within 48 m.", "Shops need more customers. Fill homes first."],
   company: ["Build offices near homes to create jobs.", "Wait for more residents and job seekers."],
   factory: ["Create jobs away from homes to reduce pollution.", "Factories need workers and shops."],
   farm: ["Connect farms to shops by road.", "Farms need workers and customers for produce."],
@@ -234,7 +235,7 @@ export function reportView(data, page = 0, icons = {}) {
           .reduce((sum, g) => sum + g.plots.length, 0);
         const control = locked ? "" : waiting
           ? `<button data-page="2">Lots · ${waiting}</button>`
-          : n ? `<button data-guide="${kind}">Zone</button>` : "";
+          : n ? `<button data-guide="${kind}">${kind === "store" ? "Stores" : "Zone"}</button>` : "";
         return `<article class="zoneNeed">
           ${icon ? `<img src="${icon}" alt="">` : ""}
           <section><label>${names[kind]}<b>${locked ? "Locked" : demandLevel(n) + " · " + n + "%"}</b></label>

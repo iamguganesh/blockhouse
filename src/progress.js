@@ -1,3 +1,4 @@
+import { walkRange } from "./shops.js";
 import { inUse } from "./capacity.js";
 import { requirement } from "./progression.js";
 import { closeLedger } from "./economy.js";
@@ -20,7 +21,7 @@ const favourites = {
   Host: "store",
   Explorer: "lamp",
 };
-export const nearby = (home, b) => Math.hypot(home.x - b.x, home.z - b.z) <= 12;
+export const nearby = (home, b) => Math.hypot(home.x - b.x, home.z - b.z) <= (b.type === "store" ? walkRange : 12);
 export function requester(s) {
   const home = s.objects.find((b) => b.id === s.request?.home);
   const resident = home?.units

@@ -2169,6 +2169,7 @@ function cityReports(page = 0) {
       $("panel").scrollTop = 0;
       return;
     }
+    if (guide === "store") return $("bar").querySelector('[data-group="Stores"]').click();
     if (guide === "goals") return goalPanel();
     if (guide === "locate" && data.next.target) return focus(data.next.target);
     if (guide === "waste") return garbageDesk();
@@ -4475,7 +4476,7 @@ function refresh() {
               ],
             ]
           : []),
-        ...(it.line && !move
+        ...(build.type === "store" || (it.line && !move)
           ? []
           : [
               [
@@ -4815,7 +4816,7 @@ function refresh() {
     }
     if (o.type === "store")
       html +=
-        "Open 09–13 · " +
+        "Open 09–13 · " + (o.trade?.day === state.day ? o.trade.customers : 0) + " customers today · " +
         people(state).filter((p) => p.dest === o.id && p.activity === "Queuing")
           .length +
         " waiting";
@@ -4954,6 +4955,7 @@ function bar() {
       ] +
       '">' +
       name;
+    b.dataset.group = name;
     b.className = build?.group === name ? "on" : "";
     b.onclick = () => {
       close();
@@ -4962,8 +4964,7 @@ function bar() {
         .filter(
           (u) =>
             u.group === name ||
-            
-            items.some(([t, p]) => !p?.commercial && t === u.type),
+            items.some(([t]) => t === u.type),
         )
         .map((u) => [u.type, u]);
       if (name === "Outdoors" && state.awards?.square?.paid)

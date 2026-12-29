@@ -25,3 +25,20 @@ test("a distant shopper walks back with a bag, one trip per recorded sale", () =
   assert.equal(scene.children[0].visible,false);
   assert.equal(scene.children[0].position.x,facility(home).entrance.x);
 });
+
+import {zoneDemand} from "./src/zone.js";
+test("one shop covers a whole street until capacity or distance requires another",()=>{
+  const shop={...make("store",0,0),cond:100,jobs:2};
+  const homes=Array.from({length:8},(_,i)=>{
+    const home=make("flat",i*6,5);
+    home.units[0].locals=5;
+    return home;
+  });
+  const city={objects:[...homes,shop]};
+  assert.equal(zoneDemand(city).store,0);
+  homes[7].x=55;
+  assert.ok(zoneDemand(city).store>0);
+  homes[7].x=42;
+  homes[0].units[0].locals=55;
+  assert.ok(zoneDemand(city).store>0);
+});

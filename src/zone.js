@@ -1,3 +1,4 @@
+import { walkRange } from "./shops.js";
 import { leased } from "./census.js";
 import { growthFactor } from "./wellbeing.js";
 import { serviceIssue } from "./grid.js";
@@ -27,6 +28,8 @@ export function zonePlots(from, to, fits) {
 }
 
 export function zoneDemand(s) {
+  const retail = s.objects.filter(o => o.type === "store" && o.cond && !o.abandoned && o.connected !== false);
+  let uncovered = 0;
   let population = 0,
     vacant = 0,
     stores = 0,
@@ -37,6 +40,7 @@ export function zoneDemand(s) {
     if (o.type === "store" && o.cond) stores++;
     if (o.type === "factory" && o.cond) industry++;
     if (o.type === "farm" && o.cond && !o.abandoned) farms++;
+    const before = population;
     for (const u of o.units || []) {
       if (!leased(u)) vacant++;
       population += u.locals || 0;
@@ -45,7 +49,11 @@ export function zoneDemand(s) {
         if (p.age >= 18 && !p.job) workers++;
       }
     }
+    if (population > before && !retail.some(shop => shop.marketId === o.marketId &&
+        Math.hypot(o.x-shop.x,o.z-shop.z) <= walkRange)) uncovered += population-before;
   }
+  // Four retail hours, four checkouts per worker per hour, 40% shop daily.
+  const capacity = retail.reduce((n,o) => n + 40*(o.jobs || 2),0);
   if (s.census) workers = s.census.seeking;
   const clamp = (v) =>
     Math.max(0, Math.min(100, Math.round(Math.min(100, v) * growthFactor(s))));
@@ -59,7 +67,7 @@ export function zoneDemand(s) {
   return {
     house,
     apartment: house,
-    store: clamp(population * 18 - stores * 65),
+    store: clamp(Math.max(uncovered, population-capacity) * 18),
     company: clamp(
       workers * 25 +
         population * 4 -

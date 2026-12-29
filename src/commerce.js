@@ -1,3 +1,4 @@
+import { walkRange } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
 export const revenueNames = {
   tax: "Property & income tax",
@@ -140,13 +141,13 @@ export function tradingHour(s, h) {
         shops: [],
         farms: [],
         mills: [],
-        locals: 0,
+        homes: [],
         orders: 0,
         crops: 0,
       });
     const m = markets.get(id);
     if (o.units) {
-      if (h >= 9 && h < 13) for (const u of o.units) m.locals += u.locals || 0;
+      if (h >= 9 && h < 13) m.homes.push(o);
       continue;
     }
     const staff = workers(o);
@@ -190,22 +191,26 @@ export function tradingHour(s, h) {
   // Estimated daily lending margin on deposits, taxed at 10%. Savings stay untouched.
   if (h === 17) levy(s, "bank", deposits * 0.001 * 0.1);
   for (const m of markets.values()) {
-    if (h >= 9 && h < 13 && m.locals && m.orders) {
-      // Residents tracked by headcount shop in four cohorts. Named visitors pay at checkout.
-      const daily = Math.floor(m.locals * (s.weather === "Rain" ? 0.25 : 0.4));
-      const demand =
-        Math.floor((daily * (h - 8)) / 4) - Math.floor((daily * (h - 9)) / 4);
-      let sold = 0,
-        weight = 0;
-      for (const shop of m.shops) {
-        weight += workers(shop);
-        const next = Math.floor((demand * weight) / m.orders);
-        const n = Math.min(4 * workers(shop), next - sold);
+    if (m.homes.length && m.orders) {
+      // Allocate each household only among staffed shops within walking
+      // distance. Carry fractional demand across homes before rounding.
+      const shares = new Map();
+      for (const home of m.homes) {
+        const locals = home.units.reduce((n,u) => n + (u.locals || 0),0);
+        if (!locals) continue;
+        const nearby = m.shops.filter(o => Math.hypot(o.x-home.x,o.z-home.z) <= walkRange);
+        const weight = nearby.reduce((n,o) => n + workers(o),0);
+        for (const shop of nearby)
+          shares.set(shop,(shares.get(shop)||0) + locals*workers(shop)/weight);
+      }
+      for (const [shop, residents] of shares) {
+        const daily = Math.floor(residents * (s.weather === "Rain" ? 0.25 : 0.4));
+        const demand = Math.floor(daily*(h-8)/4) - Math.floor(daily*(h-9)/4);
+        const n = Math.min(4 * workers(shop), demand);
         if (n > 0 && purchase(s, shop, n)) {
           shop.checkoutStamp = s.day * 24 + h;
           shop.unshownSales = n;
         }
-        sold = next;
       }
     }
     if (h === 10 && m.orders && m.crops) {
