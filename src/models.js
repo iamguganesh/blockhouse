@@ -1,3 +1,4 @@
+import { compactHome } from "./compact.js";
 import { tree } from "./trees.js";
 export { tree, treeSeason } from "./trees.js";
 import { storefront } from "./storefronts.js";
@@ -5,7 +6,7 @@ import { estate } from "./estates.js";
 import { bunkerModel } from "./quakeView.js";
 import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
-import { home, cottage, garden } from "./homes.js";
+import { home, garden } from "./homes.js";
 import { passenger, bodyProfile } from "./fleet.js";
 import { pavement } from "./roadmesh.js";
 import { stage } from "./stages.js";
@@ -1629,21 +1630,11 @@ export function model(o, exits = [], profile) {
     return g;
   }
   if (t === "flat") {
-    if (!o.shell) garden(b, o, w, d);
     if (w < 2) {
-      // Use the full narrow frontage and extend the rear of deep homes,
-      // keeping the porch at the curb and clear of the back patio.
-      const shell = sub(b,0,0,0);
-      const deep = d>2;
-      shell.scale.set(w, Math.min(w,1.55), deep ? (w>1 && d>=5 ? 1.48 : 1) : d);
-      shell.position.z = (d/2-(deep ? 0.54 : 0.29))*(1-shell.scale.z);
-      if (!deep) shell.position.z = 0;
-      cottage(shell, o, deep ? d : 1, (x, y, z, width, height) => {
-        const pane = add(shell, GLASS, x, y, z, width, height, 0.015, box, true);
-        pane.userData.essential = true;
-      });
+      compactHome(b, o, (...args) => add(b, GLASS, ...args, box, true));
       return g;
     }
+    if (!o.shell) garden(b, o, w, d);
     const house = sub(b, 0, 0, 0);
     // A larger plot adds garden space instead of inflating the roof.
     const span = Math.min(w, 5.8 + ((o.style || 0) % 3) * 0.45),
