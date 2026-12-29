@@ -139,3 +139,19 @@ test("one tap previews a garden or business parcel even at a street end", () => 
     assert.deepEqual(lots(suggestedParcel(cells,anchor),true)[0].slice(3,5),[7,7]);
   }
 });
+
+test("short consecutive and reversed road segments share frontage on both sides",()=>{
+  const roads=[0,2,4,6].map((x,i)=>make("road",x,0,i%2?Math.PI:0,2));
+  const cells=frontage(roads,()=>true);
+  for(const z of [-1,1]) {
+    const side=cells.filter(q=>q.z*z>0);
+    assert.equal(lots(side).length,1);
+    assert.deepEqual(lots(side)[0].slice(3,5),[7,7]);
+    for (const cell of side) assert.equal(roads.find(r=>r.id===cell.road).x,Math.round(cell.x)||0);
+  }
+});
+test("a stepped street prioritizes a wider house and a real narrow lot uses 90% frontage",()=>{
+  const side=cells.filter(q=>q.strip===cells[0].strip && q.col<3 && (q.col===0||q.row<3));
+  assert.deepEqual(lots(side)[0].slice(3,5),[5,5]);
+  assert.deepEqual(lots(side.slice(0,4),false,()=>true,true)[0].slice(3,5),[1.8,7]);
+});

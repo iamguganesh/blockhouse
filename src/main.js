@@ -2939,6 +2939,7 @@ function zonePanel() {
         )
       );
     },
+    kind === "house",
   );
   drawZones(state, plots);
   showCells(cells, chosen, kind);
@@ -2947,7 +2948,7 @@ function zonePanel() {
     ? "Build a street first"
     : plots.length
       ? plots
-          .map((p) => (p[3] + 1) / 2 + "×" + (p[4] + 1) / 2)
+          .map((p) => Math.ceil(p[3]/2) + "×" + Math.ceil(p[4]/2))
           .slice(0, 6)
           .join(" · ") +
         " · " +

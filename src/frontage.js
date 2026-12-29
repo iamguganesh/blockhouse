@@ -25,11 +25,47 @@ export function footprintsOverlap(a, b) {
 // Two-metre cells run along the local X axis of each street. A home's
 // front (+Z) points back at the pavement on either side of the street.
 export const cell = 2;
+// A street drawn in short strokes can have several IDs. Project a single
+// grid along the run, retaining the real road under each front door.
+function streetRuns(objects) {
+  const nodes = new Map(), seen = new Set(), runs = [];
+  const end = (r, sign) => [r.x + sign*r.len/2*Math.cos(r.a),
+    r.z - sign*r.len/2*Math.sin(r.a)].map(v=>Math.round(v*1000)).join("/");
+  const roads = objects.filter(r=>r.type==="road" && !r.highway && r.cond!==0);
+  for (const r of roads) for (const side of [-1,1]) {
+    const key=end(r,side);
+    if (!nodes.has(key)) nodes.set(key,[]);
+    nodes.get(key).push({r,side});
+  }
+  for (const first of roads) {
+    if (seen.has(first)) continue;
+    seen.add(first);
+    const parts=[first];
+    let left=0,right=0;
+    for (const sign of [-1,1]) {
+      let key=end(first,sign);
+      while (true) {
+        const next=nodes.get(key).find(({r,side})=>!seen.has(r) &&
+          !!r.wide===!!first.wide && Math.cos(first.a-r.a)*sign*side < -0.9999999);
+        if (!next) break;
+        const {r,side}=next;
+        seen.add(r);
+        if (sign===1) { parts.push(r); right+=r.len; }
+        else { parts.unshift(r); left+=r.len; }
+        key=end(r,-side);
+      }
+    }
+    const offset=(right-left)/2;
+    runs.push({...first,parts,len:first.len+left+right,
+      x:first.x+offset*Math.cos(first.a),z:first.z-offset*Math.sin(first.a)});
+  }
+  return runs;
+}
 export function frontage(objects, fits) {
   const cells = [];
   // Reserve whole columns from the curb out. Arterials win, then longer
   // streets, with insertion order breaking ties on equal roads.
-  const roads = objects.filter(o => o.type === "road").sort((a,b) =>
+  const roads = streetRuns(objects).sort((a,b) =>
     Number(!!b.wide) - Number(!!a.wide) || b.len - a.len);
   const bins = new Map();
   function reserve(tile) {
@@ -56,10 +92,14 @@ export function frontage(objects, fits) {
       const a = road.a + (side > 0 ? Math.PI : 0),
         c = Math.cos(a),
         s = Math.sin(a);
+      const parts = side > 0 ? road.parts.slice().reverse() : road.parts;
+      let part=0, boundary=parts[0].len;
       for (let col = 0; col < count; col++)
         for (let row = 0; row < 4; row++) {
           const u = (col - (count - 1) / 2) * cell,
             v = (road.wide ? 3.9 : 2.8) + row * cell;
+          while (u+road.len/2 > boundary && part+1<parts.length)
+            boundary += parts[++part].len;
           const x = road.x + c * u - s * v,
             z = road.z - s * u - c * v;
           const tile = { type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 };
@@ -70,7 +110,7 @@ export function frontage(objects, fits) {
             a,
             col,
             row,
-            road: road.id,
+            road: parts[part].id,
             strip: road.id + ":" + side,
           });
         }
@@ -160,7 +200,7 @@ function axes(origin) {
     -(q.x - origin.x) * s - (q.z - origin.z) * c,
   ];
 }
-export function lots(cells, apartment = false, fits = () => true) {
+export function lots(cells, apartment = false, fits = () => true, residential = false) {
   const plots = [], strips = new Map();
   const min = apartment ? 3 : 1;
   // A column ends at its first gap. Never borrow another road's backyard.
@@ -192,8 +232,13 @@ export function lots(cells, apartment = false, fits = () => true) {
         for (let h = limit; h >= min; h--) {
           const end = cols.get(start + w - 1)[h - 1];
           const plot = [(anchor.x + end.x)/2, (anchor.z + end.z)/2,
-            anchor.a, w * cell - 1, h * cell - 1, anchor.road];
-          const score = (h === d && w <= target ? 20 : 0) + w*h;
+            anchor.a, residential && w===1 ? 1.8 : w*cell-1,
+            residential && h===1 ? 1.8 : h*cell-1,
+            cols.get(start+Math.floor((w-1)/2))[0].road];
+          // A one-column step should not split off a whole rowhouse when
+          // a wider rectangle uses at least as much of the available land.
+          const score = (h === d && w <= target && (w > 1 || run > 1) ? 20 : 0)
+            + w*h + (w > 1 ? 0.5 : 0);
           if ((!best || score > best.score) && fits(plot, plots))
             best = { plot, w, score };
         }

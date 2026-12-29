@@ -1607,8 +1607,15 @@ export function model(o, exits = [], profile) {
   if (t === "flat") {
     if (!o.shell) garden(b, o, w, d);
     if (w < 2) {
-      cottage(b, o, d, (x, y, z, width, height) => {
-        const pane = add(b, GLASS, x, y, z, width, height, 0.015, box, true);
+      // Use the full narrow frontage and extend the rear of deep homes,
+      // keeping the porch at the curb and clear of the back patio.
+      const shell = sub(b,0,0,0);
+      const deep = d>2;
+      shell.scale.set(w, Math.min(w,1.55), deep ? (w>1 && d>=5 ? 1.48 : 1) : d);
+      shell.position.z = (d/2-(deep ? 0.54 : 0.29))*(1-shell.scale.z);
+      if (!deep) shell.position.z = 0;
+      cottage(shell, o, deep ? d : 1, (x, y, z, width, height) => {
+        const pane = add(shell, GLASS, x, y, z, width, height, 0.015, box, true);
         pane.userData.essential = true;
       });
       return g;
