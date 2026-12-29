@@ -371,8 +371,8 @@ Object.assign(sun.shadow.camera, {
 scene.add(hemi, sun);
 const inside = (list, x, z, pad) =>
   list.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + pad);
-const lg = new THREE.PlaneGeometry(448, 352, 448, 352);
-lg.translate(0, -54, 0);
+const lg = new THREE.PlaneGeometry(448, 496, 448, 496);
+lg.translate(0, -126, 0);
 lg.rotateX(-Math.PI / 2);
 {
   const p = lg.attributes.position,
@@ -403,7 +403,7 @@ lg.rotateX(-Math.PI / 2);
   lg.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   lg.computeVertexNormals();
 }
-const showTerrain = terrainWindow(lg, 448, 352);
+const showTerrain = terrainWindow(lg, 448, 496);
 const grass = grain();
 grass.repeat.set(14, 11);
 const land = new THREE.Mesh(
@@ -509,6 +509,12 @@ for (let i = 0; i < 2000; i++) {
     z = -61 - rnd() * 25;
   if (free(x, z)) woods.push([x, z, 0.66 + 1.25 * rnd()]);
 }
+// Append southern woodland after the legacy stands to preserve clearing IDs.
+for (let i = 0; i < 850; i++) {
+  const x = rnd()*390-195, z = 199+rnd()*145;
+  if (free(x,z) && Math.cos(x/19)+Math.sin(z/12)>0.45)
+    woods.push([x,z,0.8+rnd()*0.9]);
+}
 const clearance = forestIndex(woods);
 scatter(
   new THREE.CylinderGeometry(0.5, 0.7, 1, 7),
@@ -575,7 +581,7 @@ const tufts = (n, keep) => {
   const a = [];
   while (a.length < n) {
     const x = rnd() * 396 - 198,
-      z = rnd() * 252 - 54;
+      z = rnd() * 396 - 54;
     if (keep(x, z)) a.push([x, z, 0.6 + rnd() * 0.8]);
   }
   return a;
@@ -5476,7 +5482,7 @@ el.onpointermove = (e) => {
       Math.cos(now[1] - before[1]),
     );
     target.x = THREE.MathUtils.clamp(target.x, -198, 198);
-    target.z = THREE.MathUtils.clamp(target.z, -54, 198);
+    target.z = THREE.MathUtils.clamp(target.z, -54, 342);
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
@@ -5504,7 +5510,7 @@ el.onpointermove = (e) => {
     n = Math.sin(yaw),
     f = (dy * k) / Math.sin(pitch);
   target.x = THREE.MathUtils.clamp(target.x - c * dx * k - n * f, -198, 198);
-  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 198);
+  target.z = THREE.MathUtils.clamp(target.z + n * dx * k - c * f, -54, 342);
 };
 function updateZoneDrag(e) {
   if (

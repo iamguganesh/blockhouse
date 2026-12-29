@@ -55,7 +55,7 @@ export function atlas(state, focus, commit) {
     )
     .join("");
   dialog.innerHTML = `<header><div><small>REGION MAP</small><h2>Land</h2></div><strong>${money(state.money)}</strong><button aria-label="Close">×</button></header>
- <div class="map"><svg aria-hidden="true" viewBox="-198 -54 396 252">${trees + river + roads + buildings + pier}</svg></div>
+ <div class="map"><svg aria-hidden="true" viewBox="-198 -54 396 396">${trees + river + roads + buildings + pier}</svg></div>
  <div class="legend"><span>Owned · ${state.tiles.length}/${tiles.length}</span><span>For sale</span><span>Locked</span></div>
  <section></section><footer><button>View plot</button><button>Buy</button></footer>`;
   const [close, view, purchase] = dialog.querySelectorAll(

@@ -1,16 +1,16 @@
 // The highway follows the northern edge of the first row.
 export const size = 36;
-export const tiles = Array.from({ length: 77 }, (_, id) => {
-  // Preserve IDs 0–53 from pre-expansion saves.
-  const col = id < 54 ? id % 9 : id < 66 ? ((id - 54) % 2 ? 9 : -1) : id - 67,
+export const tiles = Array.from({ length: 121 }, (_, id) => {
+  // Preserve IDs 0–76 from pre-expansion saves.
+  const col = id < 54 ? id % 9 : id < 66 ? ((id - 54) % 2 ? 9 : -1) : ((id - 66) % 11) - 1,
     row =
-      id < 54 ? Math.floor(id / 9) : id < 66 ? Math.floor((id - 54) / 2) : 6,
+      id < 54 ? Math.floor(id / 9) : id < 66 ? Math.floor((id - 54) / 2) : 6 + Math.floor((id - 66) / 11),
     x = (col - 4) * size,
     z = (row - 1) * size;
   const tier = Math.max(0, Math.abs(col - 4) - 1) + Math.max(0, row - 2);
   const need =
     id >= 54
-      ? [4000, 7500, 12000, 20000, 35000][Math.max(0, tier - 4)]
+      ? [4000, 7500, 12000, 20000, 35000][Math.min(4, Math.max(0, tier - 4))]
       : [0, 100, 500, 1500, 4000, 7500, 12000][tier];
   return {
     id,
@@ -42,8 +42,8 @@ export function initLand(s) {
 export function tileAt(x, z) {
   const col = Math.floor((x + 162) / size),
     row = Math.floor((z + 54) / size);
-  if (col < -1 || col > 9 || row < 0 || row > 6) return null;
-  if (row === 6) return tiles[67 + col];
+  if (col < -1 || col > 9 || row < 0 || row > 10) return null;
+  if (row >= 6) return tiles[67 + col + (row - 6) * 11];
   if (col === -1 || col === 9) return tiles[54 + 2 * row + Number(col === 9)];
   return tiles[row * 9 + col];
 }

@@ -10,9 +10,9 @@ import {
   dist,
 } from "./src/roads.js";
 import { route } from "./src/life.js";
-test("9 starting plots and 68 purchasable plots on an expanded motorway", () => {
+test("9 starting plots and 112 purchasable plots on an expanded motorway", () => {
   const s = fresh();
-  assert.equal(tiles.length, 77);
+  assert.equal(tiles.length, 121);
   assert.equal(s.tiles.length, 9);
   assert.equal(borders(s).length, 864);
   for (const t of tiles) assert.equal(owns(s, t.x, t.z), !t.need);
@@ -80,4 +80,16 @@ test("guides find a perpendicular on slanted streets and close gaps to endpoints
     parts.map((r) => r.len),
     [15, 10],
   );
+});
+
+test("southern districts can be purchased, saved and mapped without remapping old IDs", () => {
+  for(const t of tiles) {
+    assert.equal(tileAt(t.x,t.z),t);
+    assert.ok(Number.isFinite(t.need));
+  }
+  const s=fresh();
+  s.peak=35000;
+  assert.ok(buy(s,[120]));
+  assert.ok(owns(normalize(JSON.parse(JSON.stringify(s))),180,324));
+  assert.equal(tileAt(180,342),null);
 });

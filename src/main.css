@@ -661,7 +661,8 @@ header button:hover,
   grid-template-columns: repeat(11, 1fr);
   position: relative;
   isolation: isolate;
-  aspect-ratio: 11/7;
+  aspect-ratio: 1;
+  grid-template-rows: repeat(11, minmax(0,1fr));
   background: #91bc74;
   overflow: hidden;
   border-radius: 11px;
