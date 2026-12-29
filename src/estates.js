@@ -1,3 +1,4 @@
+import { yardFence } from "./fences.js";
 import { foundationTiles } from "./paving.js";
 import { gardenTree } from "./trees.js";
 import { homeDrive } from "./driveways.js";
@@ -55,10 +56,7 @@ export function estate(o) {
       const tile = (front + 0.28) / steps;
       for (let i = 0; i < steps; i++)
         box(i % 2 ? stone : 0xc6c1b3, path, 0.057, curb-(i+0.5)*tile, 0.44, 0.047, tile-0.014);
-      box(variant%2 ? 0x84735f : 0x49683d,0,0.27,-curb+0.08,w,0.46,0.13);
-      if (side) {
-        box(0x4c703e,w/2-0.08,-0.02+0.25,-1.1,0.14,0.42,d-2.2);
-      }
+      yardFence(box, w, d, path, drive, variant);
       if (z-depth/2+curb > 1.35) {
         box(0xb39b7e,0.35,0.09,z-depth/2-0.58,1.25,0.1,1.1);
         p("tube",0xe8d4ac,0.35,0.45,z-depth/2-0.58,0.58,0.09,0.58);

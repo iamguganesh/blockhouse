@@ -1,3 +1,4 @@
+import { yardFence } from "./fences.js";
 import { foundationTiles } from "./paving.js";
 import { miniature } from "./miniatures.js";
 
@@ -204,7 +205,7 @@ export function garden(g, o, w, d, span, depth) {
   const fenced = seed % 5 < 2;
   const k = Math.min(1, w / 4, d / 4);
   const yard = miniature(
-    "garden:" + [w, d, fenced, seed % 3, span, depth, !!o.roomsPerFloor].join("/"),
+    "garden:" + [w, d, fenced, seed % 4, span, depth, !!o.roomsPerFloor, !!o.rich].join("/"),
     (part) => {
       const box = (...a) => part("block", ...a);
       const bush = (x, z, size) => {
@@ -223,10 +224,12 @@ export function garden(g, o, w, d, span, depth) {
       if (!o.roomsPerFloor)
         foundationTiles(box, 0, (d - depth) / 2, span * 0.98, depth * 0.98, 0.039);
       const edge = w / 2 - 0.11 * k;
-      if (fenced) {
+      if (!o.roomsPerFloor && !o.rich) {
+        yardFence(box, w, d, -0.16 * w, null, seed % 4);
+      } else if (fenced && !o.rich) {
         const rail = (x, z, width, depth) =>
           box(
-            seed % 3 === 0 ? wood : milk,
+            seed % 4 === 0 ? wood : milk,
             x,
             0.34 * k,
             z,
