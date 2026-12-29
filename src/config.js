@@ -23,6 +23,7 @@ export const ITEMS = {
   graveyard: I("Graveyard", 6, 5, 3000, 75),
   school: I("School", 6, 5, 6200, 155),
   clinic: I("Health clinic", 5, 4, 4300, 120),
+  sewer: I("Sewage pumping station", 4, 3, 1350, 27),
   water: I("Water tower", 3.2, 3.2, 1400, 48),
   solar: I("Solar array", 5, 4, 2100, 65),
   recycling: I("Recycling centre", 4, 3, 1600, 55),

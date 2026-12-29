@@ -1,3 +1,4 @@
+import { sewage } from "./sewage.js";
 import { tradingHour, receipt, settleCash, serviceRates } from "./commerce.js";
 import { leased, record, countUnit } from "./census.js";
 import { assess, unhappy } from "./wellbeing.js";
@@ -16,6 +17,7 @@ export const policies = { conservation: 22, cleanAir: 35 };
 export const START = 25125;
 export const week = 168;
 export function department(o) {
+  if (o.type === "sewer") return "water";
   if (["security", "clinic", "firehouse", "shelter", "pump"].includes(o.type))
     return "safety";
   if (["busstop", "busstand", "rail", "metro"].includes(o.type))
@@ -201,6 +203,7 @@ export function economyTick(s) {
     stamp = s.day * 24 + Math.floor(s.clock);
   if (e.stamp >= stamp) return 0;
   e.stamp = stamp;
+  sewage(s, true);
   const flow = weekly(s);
   if (flow.repayment) e.loanHours--;
   for (const k of ["tax", "fees", "cost"]) e.month[k] += flow[k] / week;

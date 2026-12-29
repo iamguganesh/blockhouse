@@ -1,3 +1,4 @@
+import { sewerView } from "./sewerView.js";
 import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
 import { advanceErrand } from "./errands.js";
@@ -423,6 +424,7 @@ const land = new THREE.Mesh(
 land.receiveShadow = true;
 const world = new THREE.Group();
 const grade = gradeLots(scene, grass);
+const showPipes = sewerView(scene);
 const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
 let lines = [],
@@ -1203,6 +1205,7 @@ function draw() {
     return root;
   });
   grade(world.children);
+  if (build?.type==="sewer" || screen===utilityDesk) showPipes(state.objects);
   if (feel.active)
     feel.rebind(
       new Map(state.objects.map((o, i) => [o.id, world.children[i]])),
@@ -1767,6 +1770,9 @@ function hud() {
         );
       o.capacityAlert = stage;
     }
+  if (state.sewage?.affected && !state.odorWarning)
+    note("Sewage smell · Services → Utilities → Sewage pumping station");
+  state.odorWarning = !!state.sewage?.affected;
   if (waiting(state) && needed("graveyard") === 0 && !state.funeralWarning)
     note("Burials waiting · Reports → Capacity");
   state.funeralWarning = !!waiting(state);
@@ -1949,6 +1955,7 @@ function panel(html, actions = []) {
 }
 let demolishing = false;
 function close() {
+  showPipes(null);
   demolishing = false;
   hover = null;
   preview.show(null);
@@ -2493,15 +2500,24 @@ function serviceRows(home) {
 function utilityDesk() {
   close();
   screen = utilityDesk;
+  showPipes(state.objects);
+  const water = state.sewage;
+  const liters = n => Math.round(n).toLocaleString("en-IN");
   const plants = [
     { type: "water" },
     { type: "solar" },
+    { type: "sewer" },
 
     ...unlocks.filter((o) => o.group === "Utilities"),
   ];
   panel(
     "<b>Utilities</b><strong class=utilityHeading>Served / demand</strong><small>Place plants within 7 m of a linked street.</small>" +
       serviceRows() +
+      (water ? `<section class="tradeToday"><b>Sewage · ${liters(water.exported)} L/day pumped out</b>
+        <small>${liters(water.load)} L/day incoming, including ${liters(water.runoff)} L of rain.
+        Capacity ${liters(water.capacity)} L/day · ${liters(water.backlog)} L backed up.</small>
+        <small>Teal pipes have a pump. Orange pipes need a working station and a highway link.
+        ${water.affected ? water.affected+" residents affected by smell. Add capacity." : ""}</small></section>` : "") +
       (collectionEnabled(state)
         ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"
         : "<small>Garbage collection unlocks at " +
@@ -2525,12 +2541,16 @@ function utilityDesk() {
     b.className = "tile";
     b.innerHTML =
       '<img alt="" src="' +
-      (spec.generator
+      (key === "sewer" ? new URL("./sewer.svg", import.meta.url).href : spec.generator
         ? new URL("./generator.svg", import.meta.url).href
         : icons[key]) +
       '"><span>' +
       cash(quote(state, spec)) +
       "</span>";
+    if (key === "sewer") {
+      b.classList.add("plant");
+      b.insertAdjacentHTML("afterbegin","<b>Sewage pump</b>");
+    }
     if (spec.regional || spec.generator) {
       b.classList.add("plant");
       b.insertAdjacentHTML(
@@ -2562,7 +2582,7 @@ function impact(o) {
 }
 function homeServices(o) {
   const { air, noise } = o.environment;
-  return `<details><summary>Utilities${air ? " · Pollution −" + air : ""}${noise ? " · Noise −" + noise : ""}</summary>${serviceRows(o)}${!o.population ? "<small>Estimate for one resident</small>" : ""}</details>`;
+  return `<details><summary>Utilities${o.odor ? " · Sewage smell −"+o.odor : ""}${air ? " · Pollution −" + air : ""}${noise ? " · Noise −" + noise : ""}</summary>${serviceRows(o)}${!o.population ? "<small>Estimate for one resident</small>" : ""}</details>`;
 }
 function homePanel(o) {
   floor = Math.min(floor, o.units.length - 1);
@@ -4071,6 +4091,7 @@ function lineInfo(id) {
 function placeService(type, spec = { type }) {
   if (needed(spec)) return milestones();
   close();
+  if (type === "sewer") showPipes(state.objects);
   build = { ...spec, type, group: "Services", a: 0, points: [] };
   bar();
   refresh();
@@ -4374,6 +4395,7 @@ function refresh() {
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "store") highlight(build, walkRange);
     if (build.type === "bank") highlight(build, 30);
+    if (build.type === "sewer") highlight(build,7);
     if (resourceFor(build) && build.type !== "recycling")
       highlight(
         build,
@@ -4393,7 +4415,9 @@ function refresh() {
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const home = build.type === state.request?.type && requester(state)?.home;
-    const guidance = build.type === "store"
+    const guidance = build.type === "sewer"
+      ? "Within 7 m of a highway-linked street · Pumps 36,000 L/day per level to regional treatment"
+      : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
           ? "Build within 8 m of a street used by highway visitors for " +
             (build.special === "Hotel" ? "overnight bookings." : "evening diners.")
@@ -4601,6 +4625,11 @@ function refresh() {
       repair = Math.ceil(((100 - o.cond) * base) / 300),
       cost = expansion(o);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
+    if (o.type === "sewer") {
+      html += "<small>" + (o.drainId == null ? "Needs a highway-linked street within 7 m" :
+        Math.round(o.used) + " / " + o.capacity + " L/day pumped to regional treatment") + "</small>";
+      actions.push(["View sewer network",utilityDesk]);
+    }
     if (f.capacity) html += " · Capacity " + f.capacity;
     if (o.type === "lamp")
       html +=

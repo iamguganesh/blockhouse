@@ -1,3 +1,4 @@
+import { sewage } from "./sewage.js";
 import { seasonIndex } from "./climate.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
@@ -117,6 +118,8 @@ export function routeUtilities(s) {
     .flatMap((l) => l.ids);
   for (const o of s.objects) {
     o.funding = funding(s, department(o));
+    if (o.type === "road") o.drainId = roads.get(o)?.id;
+    if (o.type === "sewer") o.drainId = link(o)?.id;
     if (keys.includes(o.type)) {
       const grid = link(o);
       o.used = 0;
@@ -196,6 +199,7 @@ export function routeUtilities(s) {
         (o.environment?.air || 0) / 100,
     );
   }
+  sewage(s);
   produceNetworks.set(s, markets);
   updateHarvest(s);
 }

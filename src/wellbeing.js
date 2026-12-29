@@ -56,6 +56,7 @@ export function assess(s) {
       (o.environment?.air || 0) -
       (o.environment?.noise || 0) -
       (jam ? 14 : 0) -
+      (o.odor || 0) -
       tax;
     let pop = 0,
       mood = 0;
