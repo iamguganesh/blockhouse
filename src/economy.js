@@ -276,7 +276,7 @@ export function develop(s, expandHome) {
     for (const u of o.units || []) u.cond = 100;
     o.growth =
       score >= 60 && (o.satisfaction ?? score) >= 60 && utilization(o) >= 0.6
-        ? (o.growth || 0) + 1
+        ? (o.growth || 0) + (o.landValue > 1 && utilization(o) >= 0.85 ? 1.5 : 1)
         : 0;
     if (
       o.growth >= 7 &&

@@ -212,3 +212,15 @@ test("work clothes share geometry per role and preserve the resident rig", () =>
     person(5, 28, { name: "Dev Roy" }).userData.head.geometry,
   );
 });
+
+test("landscaped prefabs leave the curb clear and stay inside their lot", () => {
+  for (const [type, w, name] of [["flat",3,"Detached garden"],["flat",7,"Detached garden"],["factory",7,"Loading yard"],["company",5,"Office plaza"],["flat",7,"Apartment court"]]) {
+    const o = {...make(type,0,0),lotW:w,lotD:7};
+    if(name==="Apartment court") o.roomsPerFloor=5;
+    const g=model(o);
+    assert.ok(g.getObjectByName(name));
+    const bounds=new Box3().setFromObject(g,true);
+    assert.ok(bounds.min.x>=-w/2-0.1 && bounds.max.x<=w/2+0.1 &&
+      bounds.min.z>=-3.6 && bounds.max.z<=3.6, type+JSON.stringify(bounds));
+  }
+});

@@ -5981,8 +5981,9 @@ renderer.setAnimationLoop((now) => {
       zoneElapsed = 0;
     }
   } else zoneElapsed = 0;
-  const zone = reduced || state.zones?.[0]?.paused ? null : state.zones?.[0];
-  crane.visible = frame.visible = !!zone;
+  const zone = state.zones?.[0]?.time > 0 && !state.zones[0].paused ? state.zones[0] : null;
+  frame.visible = !!zone;
+  crane.visible = !!zone && !reduced;
   if (zone) {
     const [x, z, angle, lotW, lotD] = zone.plots[0];
     frame.position.set(x, height(x, z), z);
@@ -6001,7 +6002,8 @@ renderer.setAnimationLoop((now) => {
       dims.d / 5,
     );
     crane.position.copy(frame.position);
-    crane.position.x -= dims.w / 2 + 0.45;
+    crane.position.x -= Math.cos(frame.rotation.y) * (dims.w / 2 + 0.45);
+    crane.position.z += Math.sin(frame.rotation.y) * (dims.w / 2 + 0.45);
     boom.rotation.y = 0.76 * Math.sin(fraction * 9);
     boom.position.y = frame.scale.y + 3.1;
     cable.scale.y = 1.5 + 0.85 * Math.sin(fraction * 21);

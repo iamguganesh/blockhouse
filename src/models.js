@@ -1,3 +1,4 @@
+import { estate } from "./estates.js";
 import { bunkerModel } from "./quakeView.js";
 import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
@@ -845,7 +846,7 @@ function ribbon(g, o, width, color, off, lift) {
   g.add(m);
 }
 export function model(o, exits = [], profile) {
-  if (["factory", "company"].includes(o.type) && o.lotW >= 2) {
+  if (["factory", "company"].includes(o.type) && o.lotW >= 2 && !(o.lotW >= 5 && o.lotD >= 5)) {
     const g = model({ ...o, lotW: undefined, lotD: undefined });
     g.children[0].scale.set(
       o.lotW / ITEMS[o.type].w,
@@ -1159,6 +1160,16 @@ export function model(o, exits = [], profile) {
       ).rotation.z = -sign * 0.52;
     add(field, 0xd8ddcf, -0.35, 0.91, -1.53, 0.67, 1.82, 0.67, pole);
     add(field, 0x586572, -0.35, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
+    return g;
+  }
+  if (o.lotD >= 5 && o.lotW >= (t === "flat" && !o.roomsPerFloor ? 3 : 5)
+      && ["flat", "company", "factory"].includes(t)) {
+    const { yard,x,z,span,depth } = estate(o);
+    b.add(yard);
+    const shell = model({...o, lotW:undefined, lotD:undefined, shell:true}).children[0];
+    shell.position.set(x,0.06,z);
+    shell.scale.set(span/ITEMS[t].w, Math.min(1,0.57+span/12), depth/ITEMS[t].d);
+    b.add(shell);
     return g;
   }
   if (w < 2 && (t === "factory" || t === "company")) {
@@ -1675,7 +1686,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   if (t === "flat") {
-    garden(b, o, w, d);
+    if (!o.shell) garden(b, o, w, d);
     if (w < 2) {
       cottage(b, o, d, (x, y, z, width, height) => {
         const pane = add(b, GLASS, x, y, z, width, height, 0.015, box, true);
