@@ -1,3 +1,4 @@
+import { hospitality } from "./hospitality.js";
 import { passenger, fleetStyles } from "./fleet.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
@@ -95,7 +96,7 @@ export function highwayTraffic(scene) {
   }
   function rebuild(objects) {
     const id = objects
-      .filter((o) => ["road", "path", "bridge", "circle"].includes(o.type))
+      .filter((o) => hospitality(o) || ["road", "path", "bridge", "circle"].includes(o.type))
       .map((o) => [
         o.id,
         o.x,

@@ -1,4 +1,4 @@
-import { distributeCustomers } from "./shops.js";
+import { distributeCustomers, spendAt } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
 export const revenueNames = {
   tax: "Property & income tax",
@@ -90,18 +90,47 @@ function sale(s, o, amount) {
   o.sales = (o.sales || 0) + amount;
   book(s, o).gross += amount;
 }
-// ₹8 of the existing ₹16 daily living allowance goes to the shop.
+// Residents spend from their existing ₹16 daily living allowance.
+// Only the city's 5% share enters the treasury, including fractional rupees.
+export const roomRate = 80;
+export const rooms = o => 6 * (o.level || 1);
+export function occupiedRooms(s, o) {
+  const stay = o.stay;
+  return stay && (stay.day === s.day || (stay.day + 1 === s.day && s.clock < 10))
+    ? stay.count : 0;
+}
+function retailSale(s, o, amount, count, category) {
+  const b = book(s, o);
+  b[category] = (b[category] || 0) + count;
+  sale(s, o, amount);
+  const d = journal(s);
+  d.spending = (d.spending ?? Math.round((d.retail || 0) * 20)) + amount;
+  levy(s, "retail", amount / 20, o, count);
+  return true;
+}
 export function purchase(s, o, n = 1) {
+  if (o.type !== "store" || !Number.isSafeInteger(n) || n <= 0) return false;
+  const amount = spendAt(o) * n;
   if (!s.economy) {
-    o.sales = (o.sales || 0) + 8 * n;
+    o.sales = (o.sales || 0) + amount;
     return true;
   }
-  if (!workers(o) || s.clock < 9 || s.clock >= 13 || !n) return false;
-  const b = book(s, o);
-  b.customers += n;
-  sale(s, o, 8 * n);
-  levy(s, "retail", 0.4 * n, o, n);
-  return true;
+  if (!workers(o) || s.clock < 9 || s.clock >= 13) return false;
+  return retailSale(s, o, amount, n, "customers");
+}
+
+export function visitorPurchase(s, o) {
+  if (!s.economy || o.type !== "store" || !workers(o)) return false;
+  if (o.special === "Restaurant" && s.clock >= 17 && s.clock < 22) {
+    const b = book(s, o);
+    if ((b.dinners || 0) >= workers(o) * 8) return false;
+    return retailSale(s, o, spendAt(o), 1, "dinners");
+  }
+  if (o.special !== "Hotel" || s.clock < 15 || s.clock >= 24) return false;
+  const count = occupiedRooms(s, o);
+  if (count >= rooms(o)) return false;
+  o.stay = {day:s.day, count:count+1};
+  return retailSale(s, o, roomRate, 1, "bookings");
 }
 export function serviceRates(o) {
   const active =

@@ -1,17 +1,19 @@
 // These businesses share the existing retail payroll, receipts and supply network.
 export const shops = [
-  ["Grocer", "Picking up groceries", 0],
-  ["Vegetable shop", "Buying vegetables", 1],
-  ["Fruit shop", "Buying fresh fruit", 2],
-  ["Bakery", "Buying bread", 0],
-  ["Repair service", "Collecting a repair", 1],
-  ["Hotel", "Buying breakfast at the hotel", 2],
-  ["Pharmacy", "Collecting medicine", 1],
-  ["Bookshop", "Buying a book", 1],
-  ["Florist", "Picking up flowers", 0],
-  ["Café", "Buying coffee", 2],
-  ["Restaurant", "Eating at a restaurant", 0],
-].map(([special, errand, shopStyle]) => ({type:"store", special, errand, shopStyle}));
+  ["Grocer", "Picking up groceries", 0, 8],
+  ["Vegetable shop", "Buying vegetables", 1, 6],
+  ["Fruit shop", "Buying fresh fruit", 2, 8],
+  ["Bakery", "Buying bread", 0, 6],
+  ["Repair service", "Collecting a repair", 1, 16],
+  ["Hotel", "Buying breakfast at the hotel", 2, 12],
+  ["Pharmacy", "Collecting medicine", 1, 14],
+  ["Bookshop", "Buying a book", 1, 12],
+  ["Florist", "Picking up flowers", 0, 10],
+  ["Café", "Buying coffee", 2, 6],
+  ["Restaurant", "Eating at a restaurant", 0, 16],
+].map(([special, errand, shopStyle, spend]) => ({type:"store", special, errand, shopStyle, spend}));
+const prices = new Map(shops.map(s => [s.special,s.spend]));
+export const spendAt = o => prices.get(o.special) ?? prices.get("Grocer");
 export const walkRange = 48;
 export function localSale(home, shop, stamp) {
   return shop.type === "store" && home.marketId != null &&

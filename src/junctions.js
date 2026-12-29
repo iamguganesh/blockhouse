@@ -1,3 +1,4 @@
+import { mapVenues, visitVenues } from "./hospitality.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { pathCrossings, stripes } from "./footways.js";
 import { mapTolls, collectToll, firstGate } from "./tolls.js";
@@ -183,6 +184,7 @@ export function layout(objects) {
     if (routes.length) entries.push({ x: start.x, routes, index: 0 });
   }
   mapTolls(entries, objects);
+  mapVenues(entries, objects);
   return {
     h,
     lights,
@@ -426,6 +428,7 @@ export function step(net, cars, seconds, others = [], state) {
             const choices = entry.routes.filter((r) => r.side === c.side);
             c.route = choices[entry.index++ % choices.length];
             c.paid = false;
+            c.booked = c.dined = false;
             c.entry = entry;
             c.s = 0;
             c.x = c.route.points[0].x;
@@ -502,6 +505,7 @@ export function step(net, cars, seconds, others = [], state) {
         continue;
       }
       if (state) collectToll(state, c, before);
+      if (state) visitVenues(state, c, before);
       Object.assign(c, candidate);
       c.onRamp = c.s < r.entryLength || r.len - c.s < r.exitLength;
       if (c.s >= r.len) {
