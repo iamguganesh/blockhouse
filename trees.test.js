@@ -28,8 +28,8 @@ test("trees reuse one mesh geometry per variant and only foliage changes season"
   for (const pine of [false,true]) {
     const m=tree(g,2,2,pine);
     assert.equal(m.geometry,tree(g,2,2,pine).geometry);
-    const {color,position,normal}=m.geometry.attributes;
-    for (const a of [position,normal,color]) assert.ok(a.array.every(Number.isFinite));
+    const {color,position,normal,uv}=m.geometry.attributes;
+    for (const a of [position,normal,color,uv]) assert.ok(a.array.every(Number.isFinite));
     const spring=color.array.slice();
     treeSeason(3);
     assert.deepEqual(color.array.slice(0,18),spring.slice(0,18));

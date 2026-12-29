@@ -3,7 +3,35 @@ import { animateMaterial } from "./feel/atmosphere.js";
 
 // A fixed library keeps tree counts independent of geometry and material counts.
 const library = new Map();
-const paint = new T.MeshStandardMaterial({vertexColors:true, roughness:0.96});
+// A single repeating, mipmapped tile of overlapping leaf marks. The texture
+// fades to its mean at city zoom without adding geometry or per-frame noise.
+function leafTexture() {
+  const size=128, pixels=new Uint8Array(size*size*4).fill(255);
+  let seed=83;
+  const random=()=> (seed=Math.imul(seed,16807)>>>0)/4294967296;
+  for (let i=0;i<2400;i++) {
+    const x=random()*size, y=random()*size, angle=random()*Math.PI;
+    const c=Math.cos(angle), s=Math.sin(angle), r=1.8+random()*3;
+    const shade=85+random()*170;
+    for(let j=-5;j<=5;j++) for(let k=-5;k<=5;k++) {
+      const u=j*c+k*s, v=k*c-j*s;
+      if (Math.abs(u)/r+(v/(r*0.55))**2>1) continue;
+      const offset=4*((Math.floor(x+j)&127)+size*(Math.floor(y+k)&127));
+      const value=shade+(v<0?-23:0);
+      pixels[offset]=pixels[offset+1]=pixels[offset+2]=value;
+    }
+  }
+  const map=new T.DataTexture(pixels,size,size);
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.generateMipmaps=true;
+  map.minFilter=T.LinearMipmapLinearFilter;
+  map.magFilter=T.LinearFilter;
+  map.needsUpdate=true;
+  return map;
+}
+const paint = new T.MeshStandardMaterial({
+  vertexColors:true, roughness:0.96, map:leafTexture(), color:new T.Color().setScalar(1.48),
+});
 const still = paint.clone();
 animateMaterial(paint, "wind");
 const palettes = [
@@ -38,7 +66,7 @@ const tau = 2*Math.PI;
 function geometry(pine, dense, variant) {
   const key = [pine,dense,variant].join("/");
   if (library.has(key)) return library.get(key).geo;
-  const xyz=[], colors=[], tones=[];
+  const xyz=[], colors=[], tones=[], crowns=[];
   let seed = 517+variant*127;
   const random = () => ((seed = Math.imul(seed,1664525)+1013904223 >>> 0)/4294967296);
   function vertex(x,y,z,t,bark) {
@@ -83,6 +111,7 @@ function geometry(pine, dense, variant) {
     }
   } else {
     function clump(x,y,z,r,h,tone) {
+      crowns.push({start:tones.length,x,y,z});
       const angle=random()*tau, c=Math.cos(angle), s=Math.sin(angle);
       for(let i=0;i<leaf.count;i++) {
         const a=leaf.getX(i), b=leaf.getY(i), d=leaf.getZ(i);
@@ -109,6 +138,24 @@ function geometry(pine, dense, variant) {
   geo.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
   geo.setAttribute("color",new T.Float32BufferAttribute(colors,3));
   geo.computeVertexNormals();
+  const normal=geo.attributes.normal, pos=geo.attributes.position;
+  const uv=[], v=new T.Vector3();
+  // Project each face along its dominant axis to avoid stretched leaf marks.
+  for (let i=0;i<pos.count;i+=3) {
+    const a=Math.abs(normal.getX(i)), b=Math.abs(normal.getY(i)), c=Math.abs(normal.getZ(i));
+    for (let j=i;j<i+3;j++) {
+      v.fromBufferAttribute(pos,j);
+      uv.push((a>b && a>c ? v.z : v.x)*0.56, (b>a && b>c ? v.z : v.y)*0.56);
+    }
+  }
+  geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  // Round individual sprays while keeping distinct shadows between them.
+  const radial=new T.Vector3();
+  for (const {start,x,y,z} of crowns) for (let i=start;i<start+leaf.count;i++) {
+    radial.set(pos.getX(i)-x,pos.getY(i)-y,pos.getZ(i)-z).normalize();
+    v.fromBufferAttribute(normal,i).lerp(radial,0.78).normalize();
+    normal.setXYZ(i,v.x,v.y,v.z);
+  }
   geo.computeBoundingSphere();
   const entry={geo,pine,tones};
   library.set(key,entry);
