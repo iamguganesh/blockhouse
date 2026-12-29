@@ -26,7 +26,7 @@ import { wet } from "./climate.js";
 import { bankDistance } from "./river.js";
 import { admit, venues, showing, chair, seatsAt } from "./shows.js";
 import { festivalPlan } from "./festivals.js";
-import { enroll, attend } from "./stories.js";
+import { enroll, attend, planMeetup, meetFriends } from "./stories.js";
 import { accounts } from "./banking.js";
 import { distribute, utilities } from "./utilities.js";
 import { requested, fulfill } from "./progress.js";
@@ -617,6 +617,11 @@ function choices(s, p, home, u, open, crowd) {
     }
     if (p.trait === "Quiet") score -= load * 2;
     score -= distance(point || b, p) * 0.27;
+    if (!festival && p.meetup?.day === s.day && !p.meetup.met &&
+        b.id === p.meetup.place && hour >= 16 && hour < 18) {
+      score += 32;
+      why = "Meeting a friend as planned";
+    }
     if (requested(s, p, b)) {
       score += 55;
       why = "Trying the " + ITEMS[b.type].name.toLowerCase() + " I asked for";
@@ -1006,6 +1011,12 @@ export function resolveVisits(s) {
     }
     if (!["park", "bench"].includes(b.type) || group.length < 2) continue;
     const visitors = group.slice(0, capacity);
+    // Recognise both friends arriving even when the crowd pairs them differently.
+    for (const p of visitors) {
+      if (p.meetup?.day !== s.day || p.meetup.met) continue;
+      const friend = visitors.find(q => q.id === p.meetup.friend);
+      if (friend) meetFriends(p, friend, b, s.day, hour);
+    }
     const offset = stamp % visitors.length;
     visitors.push(...visitors.splice(0, offset));
     for (let i = 0; i + 1 < visitors.length; i += 2) {
@@ -1052,6 +1063,8 @@ export function resolveVisits(s) {
         if (!(b.type === "park" && hour >= 15 && hour < 20 && event(s)))
           p.activity = action;
       }
+      if (action === "Talking" || action === "Sharing food")
+        planMeetup(a, c, b, s.day);
       if (
         action === "Talking" &&
         (!s.chat || s.day * 24 + s.clock - s.chat.start >= 2.4)

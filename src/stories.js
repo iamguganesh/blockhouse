@@ -196,3 +196,25 @@ export const study = (p) =>
           : p.age < 18
             ? "School · " + (p.classes || 0) + "/8"
             : "Adult";
+
+// A positive encounter can turn into a plan for tomorrow. Store IDs only:
+// a removed park or a missed meeting must never force an invalid route.
+export function planMeetup(a, b, place, day) {
+  if (a.meetup?.day >= day || b.meetup?.day >= day ||
+      !(a.relations[b.id] >= 10 && b.relations[a.id] >= 10)) return;
+  for (const [p, friend] of [[a, b], [b, a]]) {
+    p.meetup = { day: day + 1, friend: friend.id, place: place.id };
+    remember(p, day, "Made plans with " + friend.name + " for tomorrow at 16:00");
+  }
+}
+
+export function meetFriends(a, b, place, day, hour) {
+  if (hour < 16 || hour >= 18) return;
+  for (const [p, friend] of [[a, b], [b, a]]) {
+    const plan = p.meetup;
+    if (plan?.day !== day || plan.friend !== friend.id || plan.place !== place.id || plan.met) continue;
+    plan.met = true;
+    p.mood = Math.min(20, (p.mood || 0) + 3);
+    remember(p, day, "Caught up with " + friend.name + " after lunch");
+  }
+}

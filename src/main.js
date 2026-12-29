@@ -2170,6 +2170,10 @@ function profile(p) {
   close();
   screen = () => (people(state).includes(p) ? profile(p) : close());
   const family = homes(state).find(({ u }) => u.family?.includes(p));
+  const plan = p.meetup;
+  const meeting = plan && !plan.met && plan.day >= state.day &&
+    (plan.day > state.day || state.clock < 18) && properties.get(plan.place)?.o;
+  const friend = meeting && people(state).find(q => q.id === plan.friend);
   const friends = people(state)
     .filter((q) => q.id in p.relations)
     .map((q) => q.name + " " + p.relations[q.id]);
@@ -2191,6 +2195,10 @@ function profile(p) {
           panel("Following " + p.name, [["Stop", close]]);
         },
       ],
+      ...(friend ? [[
+        "Meet " + friend.name + (plan.day === state.day ? " today" : " tomorrow") + " · 16:00 · " + label(meeting),
+        () => focus(meeting),
+      ]] : []),
       ["Home", () => focus(family.o)],
       ["Close", close],
     ],
