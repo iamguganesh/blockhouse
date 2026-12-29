@@ -351,9 +351,13 @@ export function garden(g, o, w, d) {
 export function cottage(g, o, d, glass) {
   const style = o.style || 0;
   const [wall, accent, roof] = [
-    [0xffe6bc, 0x28576a, 0xb34530],
-    [0x648b91, 0xffc657, 0x284251],
-    ...designs,
+    [0xd3c9b8, 0x54483e, 0x605550],
+    [0xa9b2ae, 0x39484a, 0x42494d],
+    [0xb78b73, 0x544840, 0x49474a],
+    [0xe0dbce, 0x70513e, 0x585f61],
+    [0xb6a795, 0x485652, 0x764f42],
+    [0xccc6ba, 0x594b43, 0x41494e],
+    [0xbcbab2, 0x39454a, 0x52585b],
   ][style];
   const deep = d > 2;
   const length = deep
@@ -409,6 +413,8 @@ export function cottage(g, o, d, glass) {
           length + 0.035,
         );
         for (const x of i ? [-0.17, 0.17] : [0.17]) {
+          box(slate, x, y, front + 0.062, 0.015, 0.265, 0.014);
+          box(slate, x, y + 0.047, front + 0.062, 0.215, 0.014, 0.014);
           box(milk, x, y, front + 0.021, 0.263, 0.305, 0.044);
           box(accent, x, y - 0.155, front + 0.055, 0.292, 0.035, 0.075);
         }
@@ -436,7 +442,7 @@ export function cottage(g, o, d, glass) {
           for (const x of [-0.17, 0.17])
             box(0x366688, x, roofLine + 0.18, mid, 0.31, 0.045, 0.424, 0.17);
       } else {
-        const rise = style === 2 ? 0.42 : style === 5 ? 0.21 : 0.32;
+        const rise = style === 2 ? 0.29 : style === 5 ? 0.16 : 0.23;
         const pitch = Math.atan2(rise, width / 2);
         part("gable", wall, 0, roofLine, mid, width, rise, length);
         for (const sign of [-1, 1]) {
@@ -456,7 +462,10 @@ export function cottage(g, o, d, glass) {
           blade(roof, roofLine + rise / 2 + 0.027, mid, 0.058, length + 0.103);
           blade(milk, roofLine + rise / 2 + 0.017, front + 0.057, 0.046, 0.018);
         }
-        box(accent, 0, roofLine + 0.113, front + 0.015, 0.108, 0.107, 0.025);
+        for (const y of [0.064, 0.093])
+          box(slate, 0, roofLine + y, front + 0.014, 0.119, 0.016, 0.024);
+        for (const sign of [-1, 1])
+          box(slate, sign * (width / 2 + 0.02), roofLine, mid, 0.04, 0.04, length + 0.08);
         if (style !== 5) {
           box(brick, 0.212, roofLine + 0.23, mid - 0.128, 0.128, 0.46, 0.129);
           box(slate, 0.212, roofLine + 0.47, mid - 0.128, 0.162, 0.045, 0.162);

@@ -154,6 +154,7 @@ export function highwayTraffic(scene) {
       }
     }
     for (const path of net.ramps) {
+      const near = path.every((point) => point.z > net.h.z);
       for (let k = 1; k < path.length; k++) {
         const p = path[k - 1],
           q = path[k];
@@ -179,6 +180,34 @@ export function highwayTraffic(scene) {
             color,
           ).rotation.z = pitch;
         };
+        // Mark each slip lane in travel order, following the deck pitch.
+        const index = path[0].z < path.at(-1).z
+          ? k : path.length - k;
+        if (index === (near ? 16 : 13)) {
+          if (near) {
+            // Place the sign beyond the outside edge of the curved lane.
+            const side = Math.sign(Math.cos(a));
+            const u = x - side * Math.sin(a) * 1.05;
+            const v = z + side * Math.cos(a) * 1.05;
+            block(u, 0.85, v, 0.075, 1.7, 0.075, 0, 0x425761);
+            block(u, 1.68, v, 1.12, 0.59, 0.09, 0, 0x136b5e);
+            block(u, 1.68, v, 0.72, 0.065, 0.12, 0, 0xf5ffe7);
+            for (const k of [-1, 1])
+              block(u + side * 0.23, 1.68 + k * 0.09, v,
+                0.29, 0.065, 0.13, 0, 0xf5ffe7).rotation.z = -k * side * 0.7;
+          }
+          const mark = (along, side, length, yaw) => {
+            const forward = along * Math.cos(pitch);
+            const u = x + forward * Math.cos(a) - side * Math.sin(a);
+            const v = z + forward * Math.sin(a) + side * Math.cos(a);
+            const y = (y0 + y1) / 2 + along * Math.sin(pitch) - height(u, v);
+            const paint = block(u, y + 0.257, v, length, 0.018, 0.095, a, 0xfff6d8);
+            paint.rotation.z = pitch;
+            paint.rotateY(yaw);
+          };
+          mark(0, 0, 0.93, 0);
+          for (const side of [-1, 1]) mark(0.29, side * 0.13, 0.45, side * 0.66);
+        }
         // Keep the shared fork free of rails and supports across the lanes.
         const high = p.lift > 0.35 && z - net.h.z < 2.8;
         deck(0, 0.115, 1.23, 0.23, 0x414e5a);

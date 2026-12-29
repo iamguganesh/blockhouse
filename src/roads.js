@@ -181,11 +181,13 @@ export function ramp(x, z, side, inbound, tip) {
     side === 1
       ? [
           [sign * 13, 1.94, 0],
-          [sign * 9, 2.55, 0],
-          [sign * 4 + slope * 2.4, 3.2, 0],
-          [dx - slope * 2 + sign * 1.35, 3.54, 0.69],
-          [dx - slope * 1.6 + sign * 0.62, 3.87, 0.94],
-          [dx - slope * 0.95 + sign * 0.11, 4.65, 0.44],
+          // Peel away from the outer lane before turning toward the fork.
+          [sign * 10, 2.18, 0],
+          [sign * 7 + slope * 1.5, 3.22, 0],
+          [shoulder(3.56, 3.25), 3.56, 0.13],
+          [shoulder(3.77, 1.45), 3.77, 0.62],
+          [shoulder(4.08, 0.55), 4.08, 0.83],
+          [shoulder(4.65, 0.11), 4.65, 0.44],
           [dx, 5.6, 0],
         ]
       : [
@@ -200,7 +202,7 @@ export function ramp(x, z, side, inbound, tip) {
           [sign * 0.82, -0.35, 2.84],
           [shoulder(1.55, 0.22), 1.55, 2.52],
           [shoulder(2.55, 0.14), 2.55, 2.39],
-          [shoulder(3.87, 0.3), 3.87, 0.94],
+          [shoulder(4.08, 0.55), 4.08, 0.83],
           [shoulder(4.65, 0.11), 4.65, 0.44],
           [dx, 5.6, 0],
         ];
