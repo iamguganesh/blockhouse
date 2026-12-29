@@ -1,3 +1,4 @@
+import { shops, walkRange } from "./shops.js";
 import { demolitionPlan, demolish } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
 import {
@@ -2904,8 +2905,6 @@ function zonePanel() {
         ? "company"
         : build.industrial
           ? "factory"
-          : build.commercial
-            ? "store"
             : build.roomsPerFloor
               ? "apartment"
               : "house";
@@ -4324,11 +4323,8 @@ function refresh() {
   if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
     if (build.deal) return dealPanel();
-    if (build.type === "store" && !build.original && !build.deal)
-      build.commercial = true;
     if (
       build.type === "flat" ||
-      build.commercial ||
       build.type === "farm" ||
       build.industrial ||
       build.office
@@ -4352,6 +4348,7 @@ function refresh() {
       );
     const cover = protections.find((p) => p.type === build.type);
     if (cover && !units[build.type]) highlight(build, cover.range);
+    if (build.type === "store") highlight(build, walkRange);
     if (build.type === "bank") highlight(build, 30);
     if (resourceFor(build) && build.type !== "recycling")
       highlight(
@@ -4374,7 +4371,9 @@ function refresh() {
     const access =
       ok && build.type === "parking" && !driveway(layout, build, 0);
     const home = build.type === state.request?.type && requester(state)?.home;
-    const guidance = build.type === "shelter"
+    const guidance = build.type === "store"
+      ? "Walk-in customers within 48 m · Needs staff, water and power"
+      : build.type === "shelter"
       ? "120 places per level · Keep entrances beside a street within 26 m walking distance of homes"
       : build.type === "landfill"
         ? "Pollution 18 m · " + impact(build)
@@ -4420,6 +4419,9 @@ function refresh() {
             if (!spend(cost)) return;
             const o = make(build.type, build.x, build.z, build.a, build.len);
             o.capital = cost;
+            if (o.type === "store") Object.assign(o, {
+              special: build.special, shopStyle: build.shopStyle, zoned: true
+            });
             if (build.generator) o.generator = true;
             if (build.regional) o.regional = true;
             if (build.level) o.level = build.level;
@@ -4860,7 +4862,6 @@ const groups = [
     "▦",
     [
       ["flat", { special: "Residential" }],
-      ["store", { commercial: true, special: "Commercial" }],
       ["factory", { industrial: true, special: "Industrial" }],
       ["farm", { special: "Agriculture" }],
       ["company", { office: true, special: "Office" }],
@@ -4881,6 +4882,7 @@ const groups = [
       ["gate"],
     ],
   ],
+  ["Stores", "▣", shops.map(spec => ["store", spec])],
   ["Services", "◆", [["bank"], ["security"], ["lamp"]]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"]]],
 ];
@@ -4936,7 +4938,7 @@ function bar() {
     b.innerHTML =
       '<img alt="" src="' +
       icons[
-        { Zones: "flat", Roads: "road", Services: "bank", Outdoors: "tree" }[
+        { Zones: "flat", Stores: "store", Roads: "road", Services: "bank", Outdoors: "tree" }[
           name
         ]
       ] +
@@ -4950,7 +4952,7 @@ function bar() {
         .filter(
           (u) =>
             u.group === name ||
-            (name === "Zones" && u.type === "store") ||
+            
             items.some(([t, p]) => !p?.commercial && t === u.type),
         )
         .map((u) => [u.type, u]);
@@ -5006,7 +5008,7 @@ function bar() {
           "</b>" +
           (name === "Zones"
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
-            : "") +
+            : name === "Stores" ? "<small>Tap beside a street. One staffed shop can serve many homes within 48 m. Open 09–13.</small>" : "") +
           progressHint(),
         [...options, ["Close", close]],
       );
@@ -5044,7 +5046,7 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
-        if (name === "Services")
+        if (name === "Services" || name === "Stores")
           card.insertAdjacentHTML(
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
@@ -5266,8 +5268,8 @@ function tap(x, y) {
     build.at = roadside(state.objects, p);
     return refresh();
   }
-  if (build.type.startsWith("bus")) {
-    const near = roadside(state.objects, p);
+  if (build.type.startsWith("bus") || (build.type === "store" && !build.deal)) {
+    const near = roadside(state.objects, p, build.type === "store" ? 7 : 3);
     if (!near) {
       delete build.x;
       mark.visible = false;
@@ -5307,7 +5309,6 @@ function tap(x, y) {
   if (
     !build.original &&
     (build.type === "flat" ||
-      build.commercial ||
       build.type === "farm" ||
       build.industrial ||
       build.office)

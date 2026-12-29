@@ -1,3 +1,4 @@
+import { shops, walkRange } from "./shops.js";
 import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
@@ -372,8 +373,8 @@ function choices(s, p, home, u, open, crowd) {
     (hour === 13 && (p.shopped === s.day || p.plan === "Shopping"))
   )
     return [rest];
-  const shopping =
-    hour >= 9 && hour < 13 && (p.shopped !== s.day || p.service === hour);
+  if (p.shopped === s.day && p.plan === "Shopping") return [rest];
+  const shopping = hour >= 9 && hour < 13 && p.shopped !== s.day;
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
   for (const b of open) {
@@ -381,7 +382,7 @@ function choices(s, p, home, u, open, crowd) {
       b.highway ||
       (b !== home &&
         open.length > 60 &&
-        distance(b, home) > 22 &&
+        distance(b, home) > 22 && b.type !== "store" &&
         b.type !== "road")
     )
       continue;
@@ -418,13 +419,13 @@ function choices(s, p, home, u, open, crowd) {
       if (
         (s.economy &&
           (!b.connected || b.abandoned || !(b.staff || b.localStaff))) ||
-        !shopping ||
+        !shopping || distance(b,home) > walkRange ||
         (hour < 9 + Math.floor(variety(p.id, s.day, "shop") * 3) && s.day !== 1)
       )
         continue;
       score += 60;
       action = "Shopping";
-      why = "Picking up groceries";
+      why = shops.find(shop => shop.special === b.special)?.errand || "Picking up groceries";
     } else if (t === "flat") {
       if (own) {
         action =

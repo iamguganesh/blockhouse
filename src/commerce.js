@@ -201,7 +201,10 @@ export function tradingHour(s, h) {
         weight += workers(shop);
         const next = Math.floor((demand * weight) / m.orders);
         const n = Math.min(4 * workers(shop), next - sold);
-        if (n > 0 && purchase(s, shop, n)) shop.checkoutStamp = s.day * 24 + h;
+        if (n > 0 && purchase(s, shop, n)) {
+          shop.checkoutStamp = s.day * 24 + h;
+          shop.unshownSales = n;
+        }
         sold = next;
       }
     }

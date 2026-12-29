@@ -1,3 +1,4 @@
+import { localSale, walkRange } from "./shops.js";
 // Short local trips represent statistical households. No extra census entries,
 // wages or personal records. Only request a route for a nearby occupied block.
 import { facility, route, walk } from "./life.js";
@@ -33,30 +34,30 @@ export function neighbourhoodWalkers(scene) {
       );
       const home = homes[index++ % homes.length];
       const slot = pool.find((e) => !e.home);
-      if (home && (slot || pool.length < limit)) {
-        const local = s.objects.filter((b) => b.len || distance(home, b) < 27);
+      if (home && !pool.some(p => p.home === home) && (slot || pool.length < limit)) {
+        const local = s.objects.filter((b) => b.len || distance(home, b) <= walkRange + 5);
         const places = local.filter(
           (o) =>
             o !== home &&
             o.cond > 0 &&
             distance(o, home) < 15 &&
             (o.population ||
-              ["park", "store", "school", "busstop", "bank", "bench"].includes(
+              ["park", "school", "busstop", "bank", "bench"].includes(
                 o.type,
               )),
         );
-        const shop = places.find(
-          (o) =>
-            o.checkoutStamp === s.day * 24 + Math.floor(s.clock) &&
-            o.type === "store" &&
-            o.marketId === home.marketId &&
-            !pool.some((p) => p.home && p.dest === o),
-        );
+        const stamp = s.day * 24 + Math.floor(s.clock);
+        const shop = local.find(o => localSale(home,o,stamp) &&
+          distance(o,home) <= walkRange && !pool.some(p => p.home && p.dest === o));
         const dest = shop || places[Math.floor(Math.random() * places.length)];
         if (dest) {
           const start = facility(home).entrance;
-          const path = route(local, start, facility(dest).entrance, 0.12, 900);
+          const path = route(local, start, facility(dest).entrance, 0.12, 2400);
           if (path?.length > 2) {
+            if (shop) {
+              home.lastErrand = s.day;
+              shop.unshownSales--;
+            }
             const id = pool.length + 19;
             const entry = slot || {
               mesh: person(id, 25),
@@ -71,6 +72,8 @@ export function neighbourhoodWalkers(scene) {
             Object.assign(entry, start, {
               home,
               dest: shop,
+              // Paths are stacks. Retrace the actual walk without another search.
+              back: [start, ...path.slice(1).reverse()],
               checkout: 0,
               carryBag: false,
               activity: "Walking",
@@ -87,8 +90,7 @@ export function neighbourhoodWalkers(scene) {
       if (
         !p.path.length &&
         p.dest &&
-        p.checkout < 1 &&
-        distance(p, target) < 35
+        p.checkout < 1
       ) {
         p.checkout = Math.min(1, p.checkout + dt / 2.2);
         p.activity = "Shopping";
@@ -96,14 +98,18 @@ export function neighbourhoodWalkers(scene) {
         m.position.y = height(p.x, p.z) + 0.15;
         gesture(m, p, null, elapsed, false);
         if (p.checkout >= 1) {
-          p.path =
-            route(s.objects, p, facility(p.home).entrance, 0.12, 900) || [];
+          p.path = p.back;
+          p.back = null;
           p.activity = "Walking";
           p.carryBag = true;
         }
         continue;
       }
-      if (!p.path.length || distance(p, target) > 35) {
+      if (!p.path.length && p.back) {
+        p.path = p.back;
+        p.back = null;
+      }
+      if (!p.path.length) {
         m.visible = false;
         p.home = null;
         continue;

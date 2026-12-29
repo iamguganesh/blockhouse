@@ -37,7 +37,7 @@ export const goals = [
     5,
     4,
     2000,
-    "Employ four residents. Zone shops or accept business offers at the City desk.",
+    "Employ four residents. Place shops from Stores or accept business offers at the City desk.",
     "Jobs",
   ],
   [

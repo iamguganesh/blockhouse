@@ -1845,6 +1845,21 @@ export function model(o, exits = [], profile) {
   if (t === "store") {
     const shop = sub(b, 0, 0, 0);
     facade(shop, o);
+    if (o.special === "Hotel") {
+      for (let i=0;i<3;i++) {
+        const y=3.6+i*1.42;
+        add(shop,0xc2b6a1,0,y,-0.32,4.65,1.42,2.86);
+        add(shop,TRIM,0,y+0.7,-0.32,4.8,0.1,3);
+        for (let j=-2;j<=2;j++) add(shop,GLASS,j*0.87,y,1.13,0.62,0.9,0.05,box,true);
+      }
+    } else if (o.special === "Vegetable shop" || o.special === "Fruit shop") {
+      for (let i=0;i<3;i++) {
+        const x = -1.95 + i*0.56;
+        add(shop,WOOD,x,0.26,1.55,0.53,0.52,0.55);
+        for (const dx of [-0.13,0.13])
+          add(shop,o.shopStyle===1 ? 0x76a648 : 0xe38332,x+dx,0.58,1.55,0.25,0.27,0.35,ball);
+      }
+    }
     shop.scale.set(w / 5, 1, d / 3.9);
     const tint = [0xc4553d, 0x247886, 0xe59632][o.shopStyle || 0];
     add(shop, 0x364e5e, 0, 2.37, -0.32, 4.88, 0.16, 2.96);

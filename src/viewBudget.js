@@ -109,6 +109,7 @@ export function modelKey(o, profile, exits) {
     o.lotD,
     o.style,
     o.shopStyle,
+    o.special,
     o.level,
     o.rich,
     o.roomsPerFloor,
