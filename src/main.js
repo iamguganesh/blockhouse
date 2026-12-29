@@ -186,6 +186,7 @@ import { assignCars, drive, driveway } from "./traffic.js";
 import {
   footprintsOverlap as hit,
   frontage,
+  suggestedParcel,
   marquee,
   nearestCell,
   selection,
@@ -2907,7 +2908,9 @@ function zonePanel() {
     mode === "Paint"
       ? build.paint || []
       : mode === "Marquee"
-        ? marquee(cells, startCell, endCell ?? startCell)
+        ? endCell
+          ? marquee(cells, startCell, endCell)
+          : suggestedParcel(cells, startCell, build.type === "flat" && !build.roomsPerFloor ? 3 : 4)
         : selection(cells, startCell, endCell, mode);
   const kind =
     build.type === "farm"
@@ -2916,9 +2919,9 @@ function zonePanel() {
         ? "company"
         : build.industrial
           ? "factory"
-            : build.roomsPerFloor
-              ? "apartment"
-              : "house";
+          : build.roomsPerFloor
+            ? "apartment"
+            : "house";
   const plots = lots(
     chosen,
     !!build.roomsPerFloor,
@@ -2959,7 +2962,7 @@ function zonePanel() {
         : mode === "Paint"
           ? "Paint from the sidewalk"
           : !startCell
-            ? "Drag across cells"
+            ? "Tap for one lot or drag across cells"
             : !endCell
               ? "Tap opposite cell"
               : "Start at sidewalk · " +

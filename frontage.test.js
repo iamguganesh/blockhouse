@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { footprintsOverlap, frontage, lots, selection } from "./src/frontage.js";
+import { suggestedParcel, footprintsOverlap, frontage, lots, selection } from "./src/frontage.js";
 import { fresh, make, normalize } from "./src/sim.js";
 import { facility } from "./src/life.js";
 import { growZones, cancelZone } from "./src/zone.js";
@@ -129,4 +129,13 @@ test("a stepped frontage preserves deep yards and balances five columns", () => 
   const selected = cells.filter(q => q.strip === cells[0].strip && q.col < 7 &&
     q.row < (q.col < 5 ? 3 : 2));
   assert.deepEqual(lots(selected).map(p => p.slice(3,5)), [[5,5],[3,5],[3,3]]);
+});
+
+test("one tap previews a garden or business parcel even at a street end", () => {
+  for (const anchor of [cells[0], cells[15], cells.at(-1)]) {
+    const garden = suggestedParcel(cells, anchor, 3);
+    assert.ok(garden.includes(anchor));
+    assert.deepEqual(lots(garden)[0].slice(3,5),[5,7]);
+    assert.deepEqual(lots(suggestedParcel(cells,anchor),true)[0].slice(3,5),[7,7]);
+  }
 });

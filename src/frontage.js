@@ -205,3 +205,26 @@ export function lots(cells, apartment = false, fits = () => true) {
   }
   return plots;
 }
+
+// A tap previews one complete parcel around the selected cell. Keep explicit
+// drags and Paint exact, including deliberately narrow row-house footprints.
+export function suggestedParcel(cells, at, width = 4) {
+  if (!at) return [];
+  const strip = cells.filter(q => q.strip === at.strip &&
+    Math.abs(q.col - at.col) < width);
+  let best = [], score = -Infinity;
+  for (let w = width; w >= 1; w--) {
+    for (let lo = at.col-w+1; lo <= at.col; lo++) {
+      const columns = strip.filter(q => q.col >= lo && q.col < lo+w);
+      const d = Math.min(...Array.from({length:w}, (_,i) =>
+        columns.filter(q => q.col === lo+i).length));
+      if (d <= at.row) continue;
+      const value = w*d*10 - Math.abs(lo+(w-1)/2-at.col);
+      if (value > score) {
+        best = columns.filter(q => q.row < d);
+        score = value;
+      }
+    }
+  }
+  return best;
+}
