@@ -15,6 +15,16 @@ Build a local road and connect it to the highway. Add water and power to the sam
 
 The grid runs four cells deep on each side. Wider roads take priority, followed by longer streets. Each building fronts one street. Land behind a gap stays clear. A growing building keeps its original address and footprint. High land value speeds upgrades when at least 85% of the property is in use and satisfaction permits growth.
 
+## Fit a narrow street
+
+Each group below runs from **1×1 to 1×4**, left to right. The first four lots are homes, the middle four are offices, and the last four are factories. These are staged renders of the game models from the same camera.
+
+![Earlier narrow lots with short houses and half-width workplaces](compact-before.png)
+
+![Revised narrow lots with extended homes, offices and workshops](compact.png)
+
+New one-cell offices and factories get 1.8 units of a 2-unit street frontage, matching houses. Existing plots keep their boundaries. Deeper homes gain a rear wing and garden. Offices add window bays and factories add roof sections behind the loading door. For a house with its own commuter parking space, zone at least **3×3**.
+
 ## Serve the street
 
 High demand means the city can use more of that building. Choose **Stores** to place a single business beside a local road. The 48 m ring shows nearby homes. Residents can cross streets to find their chosen product. They usually walk short trips and can take a car for longer trips when the road route saves time. They walk between the curb and the shop door. Check the shop for its staff, queue and customers today. Residents shop from 09:00 to 13:00.
