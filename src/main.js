@@ -195,6 +195,7 @@ import {
   showCells,
   growZones,
   inspectPlots,
+  previewLots,
   zoneMarks,
   drawZones,
 } from "./zone.js";
@@ -1197,8 +1198,36 @@ function resize() {
   Object.assign(cam, { left: -w, right: w, top: h, bottom: -h });
   cam.updateProjectionMatrix();
 }
+const updates = new WeakMap();
+function updateHistory() {
+  close();
+  panel('<b>Town news</b><section id="townNews"></section>', [
+    ["Reports", () => cityReports()],
+    ["Close", close],
+  ]);
+  const news = $("townNews");
+  const entries = updates.get(state) || [];
+  if (!entries.length) news.textContent = "No updates yet this session.";
+  for (const item of entries) {
+    const row = document.createElement("article");
+    const when = document.createElement("small");
+    when.textContent = "Day " + item.day + " · " + item.hour + ":00";
+    row.append(when, item.text);
+    news.append(row);
+  }
+}
 const note = (t) => {
-  $("note").textContent = t;
+  const log = updates.get(state) || [];
+  if (t && (log[0]?.text !== t || log[0]?.day !== state.day)) {
+    log.unshift({ text: t, day: state.day, hour: String(Math.floor(state.clock)).padStart(2, "0") });
+    log.length = Math.min(log.length, 16);
+    updates.set(state, log);
+  }
+  const bubble = $("note");
+  bubble.setAttribute("role", "status");
+  bubble.textContent = t;
+  if (t && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    bubble.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
   clearTimeout(note.t);
   note.t = setTimeout(() => ($("note").textContent = ""), 3500);
 };
@@ -2048,6 +2077,7 @@ function deathReport(page = 0) {
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
+    ["Town news", updateHistory],
     ["Planning map", () => {
       close();
       updateAtlas.open(page === 1 ? "Utilities" : page === 2 ? "Land value" : "Jobs");
@@ -2910,7 +2940,7 @@ function zonePanel() {
         : !pressure[kind]
           ? "Lots will wait until demand rises"
           : "Requires a linked road with water and power") +
-      "</small>",
+      "</small>" + previewLots(state, pressure, kind, plots),
     [
       [
         "Zone" + (plots.length ? " " + plots.length : ""),

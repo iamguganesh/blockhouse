@@ -123,6 +123,25 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
     return "";
   };
 }
+// Use the same eligibility checks as construction, including network capacity.
+export function previewLots(s, pressure, kind, plots) {
+  if (!plots.length) return "";
+  const inspect = inspectPlots(s, pressure);
+  const reasons = new Map();
+  let ready = 0;
+  for (const plot of plots) {
+    const reason = inspect({ kind, grid: true }, plot);
+    if (!reason) ready++;
+    else reasons.set(reason, (reasons.get(reason) || 0) + 1);
+  }
+  const common = [...reasons].sort((a, b) => b[1] - a[1])[0];
+  return `<section class="lotPreview">
+    <b>${ready} ready · ${plots.length - ready} waiting</b>
+    <progress max="${plots.length}" value="${ready}"></progress>
+    <small>${common ? common[0] + " (" + common[1] + ")" : "Ready now. Lots build one at a time."}</small>
+  </section>`;
+}
+
 export function growZones(s, dt, pressure) {
   if (!s.zones?.length || dt <= 0) return false;
   pressure ??= zoneDemand(s);
