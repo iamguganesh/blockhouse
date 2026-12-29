@@ -49,9 +49,12 @@ export const ITEMS = {
   fence: I("Fence", 3, 0.4, 120, 1),
 };
 export const surfaces = {
-  asphalt: { name: "Asphalt", cost: 120, upkeep: 3, color: 0x4d535b },
-  sand: { name: "Sand", cost: 45, upkeep: 5, color: 0xd5a358 },
-  gravel: { name: "Gravel", cost: 80, upkeep: 4, color: 0x90867b },
+  asphalt: { name: "Asphalt", capacity:42, cost: 120, upkeep: 3, color: 0x4d535b },
+  sand: { name: "Sand", capacity:18, cost: 45, upkeep: 5, color: 0xd5a358 },
+  gravel: { name: "Gravel", capacity:28, cost: 80, upkeep: 4, color: 0x90867b },
+  stone: { name: "Stone", cost: 105, upkeep: 3, capacity: 30, color: 0x89887f, pattern: 1 },
+  brick: { name: "Brick", cost: 95, upkeep: 4, capacity: 26, color: 0xa46148, pattern: 2 },
+  concrete: { name: "Concrete", cost: 150, upkeep: 2, capacity: 42, color: 0xaaa99f, pattern: 3 },
 };
 export const label = (o) =>
   o.highway

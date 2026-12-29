@@ -70,6 +70,10 @@ export function ready(s, id, kind) {
 export function readyAt(s, o, kind) {
   return !serviceIssue(s, kind, null, o);
 }
+// Placement and simulation must agree on the highway-linked district.
+export function drainAt(s, point) {
+  return links.get(s)?.(point)?.id;
+}
 export function routeUtilities(s) {
   const roads = circuits(s),
     byId = new Map();

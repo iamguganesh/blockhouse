@@ -1,3 +1,4 @@
+import { surfaces } from "./config.js";
 import { local, contains } from "./life.js";
 export function roadside(objects, p, range = 3) {
   let best = null,
@@ -68,7 +69,7 @@ export function roadLoads(objects, population, hour, day) {
             ? 6
             : 14;
     const capacity =
-      ({ sand: 18, gravel: 28, asphalt: 42 }[road.surface] || 42) *
+      surfaces[road.surface || "asphalt"].capacity *
       (road.level || 1) *
       (road.wide ? 1.5 : 1) *
       Math.max(0.35, (road.cond ?? 100) / 100);

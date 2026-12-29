@@ -3,7 +3,8 @@ import { passenger, fleetStyles } from "./fleet.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { layout, spawn, step, phase } from "./junctions.js";
-import { height } from "./config.js";
+import { height, surfaces } from "./config.js";
+import { pavementMaterial, lampExposure } from "./roadmesh.js";
 
 import { motorwayTrim } from "./details.js";
 // Four streams of through traffic with fixed draw cost.
@@ -72,8 +73,9 @@ export function highwayTraffic(scene) {
   scene.add(signals);
   const intersections = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshLambertMaterial({ color: 0x46515c, side: THREE.DoubleSide }),
+    pavementMaterial,
   );
+  intersections.name = "Junction pavement";
   intersections.receiveShadow = true;
   scene.add(intersections);
   const lamps = [];
@@ -94,7 +96,7 @@ export function highwayTraffic(scene) {
     signals.add(m);
     return m;
   }
-  function rebuild(objects) {
+  function rebuild(objects, fixtures = []) {
     const id = objects
       .filter((o) => hospitality(o) || ["road", "path", "bridge", "circle"].includes(o.type))
       .map((o) => [
@@ -106,9 +108,10 @@ export function highwayTraffic(scene) {
         o.cond === 0,
         o.signal,
         o.wide,
+        o.surface,
         o.toll?.offset,
       ])
-      .join("|");
+      .join("|") + ";" + fixtures.map(l => [l.x,l.z,l.a]).join("|");
     if (id === key && net && net.h === objects.find((o) => o.highway))
       return net;
     key = id;
@@ -236,8 +239,12 @@ export function highwayTraffic(scene) {
         }
       }
     }
-    const patches = [];
+    const patches = [], tint = [], street = [], patterns = [];
     for (const j of net.lights) {
+      const spec = surfaces[j.surface || "asphalt"];
+      const rgb = new THREE.Color(spec.color);
+      const lights = fixtures.filter(l => Math.hypot(l.x-j.x,l.z-j.z)<12)
+        .map(l => [l.x+1.42*Math.sin(l.a), l.z+1.42*Math.cos(l.a)]);
       for (const { a, main, wide } of j.arms) {
         const crossWide = j.arms.some(
           (arm) => arm.wide && Math.abs(Math.sin(arm.a - a)) > 0.5,
@@ -260,7 +267,13 @@ export function highwayTraffic(scene) {
                 q = point(x + reach / 4, z),
                 r = point(x, z + edge / 2),
                 t = point(x + reach / 4, z + edge / 2);
-              patches.push(...p, ...r, ...q, ...q, ...r, ...t);
+              for (const vertex of [p,r,q,q,r,t]) {
+                const [x,,z] = vertex;
+                patches.push(...vertex);
+                tint.push(rgb.r,rgb.g,rgb.b);
+                street.push(x,z,lampExposure(x,z,lights),0.35);
+                patterns.push(spec.pattern || 0);
+              }
             }
         }
         const part = (along, side, y, w, h, d, color, lit) =>
@@ -332,6 +345,10 @@ export function highwayTraffic(scene) {
       "position",
       new THREE.Float32BufferAttribute(patches, 3),
     );
+    intersections.geometry.setAttribute("color",new THREE.Float32BufferAttribute(tint,3));
+    intersections.geometry.setAttribute("street",new THREE.Float32BufferAttribute(street,4));
+    intersections.geometry.setAttribute("pavingType",new THREE.Float32BufferAttribute(patterns,1));
+    intersections.geometry.setAttribute("drain",new THREE.BufferAttribute(new Float32Array(street.length),4));
     intersections.geometry.computeVertexNormals();
     // Batch identical street furniture across the entire town. Keep each junction independent.
     const batches = new Map();

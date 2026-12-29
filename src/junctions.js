@@ -2,6 +2,7 @@ import { mapVenues, visitVenues } from "./hospitality.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { pathCrossings, stripes } from "./footways.js";
 import { mapTolls, collectToll, firstGate } from "./tolls.js";
+import { surfaces } from "./config.js";
 import { crossing, speedFactor } from "./streets.js";
 import {
   network,
@@ -80,16 +81,22 @@ export function junctionGraph(objects) {
       lights.push({ ...j, road, automatic: true });
   }
   for (const j of lights) {
-    for (const arm of j.arms)
-      arm.wide = objects.some(
-        (o) =>
-          o.wide &&
-          Math.abs(Math.sin(o.a + arm.a)) < 0.08 &&
-          Math.abs((j.x - o.x) * Math.sin(o.a) + (j.z - o.z) * Math.cos(o.a)) <
-            0.4 &&
-          Math.abs((j.x - o.x) * Math.cos(o.a) - (j.z - o.z) * Math.sin(o.a)) <
-            o.len / 2 + 1,
-      );
+    // Probe just inside each approach. At a seam the opposite segment
+    // shares the endpoint, but can have a different surface and width.
+    const votes = new Map();
+    for (const arm of j.arms) {
+      const x = j.x + Math.cos(arm.a)*0.25, z = j.z + Math.sin(arm.a)*0.25;
+      const street = objects.find(o => o.type === "road" && o.cond !== 0 &&
+        Math.abs(Math.sin(o.a + arm.a)) < 0.08 &&
+        Math.abs((x-o.x)*Math.sin(o.a)+(z-o.z)*Math.cos(o.a)) < 0.4 &&
+        Math.abs((x-o.x)*Math.cos(o.a)-(z-o.z)*Math.sin(o.a)) <= o.len/2+0.01);
+      arm.wide = !!street?.wide;
+      const surface = street?.surface || "asphalt";
+      votes.set(surface,(votes.get(surface)||0)+(arm.wide?2:1));
+    }
+    // Continue the dominant surface across the middle. Capacity breaks ties.
+    j.surface = [...votes.keys()].sort((a,b) => votes.get(b)-votes.get(a) ||
+      surfaces[b].capacity-surfaces[a].capacity || a.localeCompare(b))[0];
     j.wide = j.arms.some((a) => a.wide);
     j.stripes = stripes(j);
   }

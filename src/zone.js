@@ -307,16 +307,24 @@ const gridMaterial = new THREE.MeshBasicMaterial({
 const selectedMaterial = gridMaterial.clone();
 selectedMaterial.color.set(0x12a16d);
 selectedMaterial.opacity = 0.77;
-export function showCells(cells, chosen, kind) {
+const gapMaterial = selectedMaterial.clone();
+gapMaterial.color.set(0xffbc42);
+export function showCells(cells, chosen, kind, gaps = []) {
   selectedMaterial.color.set(colors[kind]);
   soil.color.set(colors[kind]);
   const selected = new Set(chosen);
-  for (const on of [true, false]) {
-    const list = cells.filter((q) => selected.has(q) === on);
+  const gold = new Set(gaps.map(q => q.x + ":" + q.z));
+  const groups = new Map([[gapMaterial, []], [selectedMaterial, []], [gridMaterial, []]]);
+  for (const q of cells) {
+    const material = gold.size && gold.has(q.x + ":" + q.z) ? gapMaterial :
+      selected.has(q) ? selectedMaterial : gridMaterial;
+    groups.get(material).push(q);
+  }
+  for (const [material, list] of groups) {
     if (!list.length) continue;
     const mesh = new THREE.InstancedMesh(
       slab,
-      on ? selectedMaterial : gridMaterial,
+      material,
       list.length,
     );
     const dummy = new THREE.Object3D();

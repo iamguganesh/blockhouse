@@ -6,7 +6,8 @@ import { showing } from "./shows.js";
 // All three use the same quad, with no shadow maps or extra scene lights.
 const ground = 0,
   halo = 1,
-  beam = 2;
+  beam = 2,
+  lantern = 3;
 const honey = [1, 0.64, 0.28],
   ice = [0.67, 0.86, 1],
   coral = [1, 0.08, 0.025];
@@ -43,7 +44,7 @@ function batch(scene, capacity, uniforms) {
  kind=shape.w;
  vec2 size=q*shape.xy;
  vec4 p=modelViewMatrix*vec4(center,1.);
- if(kind==1.){
+ if(kind==1. || kind==3.){
  p.xy+=size;
  p.z+=.24;
  }else{
@@ -61,7 +62,10 @@ function batch(scene, capacity, uniforms) {
  float r=dot(q,q);
  float edge=max(0.,1.-r);
  float f=edge*edge;
- if(kind==1.){
+ if(kind==3.){
+ // Small luminous lens and a faint atmospheric skirt on wet nights.
+ f*=1.12*exp(-r*64.)+(.085+wet*.055)*exp(-r*4.8);
+ }else if(kind==1.){
  f*=.38+1.4/(1.+90.*r);
  }else if(kind==2.){
  float t=(1.-q.y)*.5;
@@ -156,7 +160,7 @@ export function nightLights(scene) {
         const x = o.x + c * u + sin * v,
           z = o.z - sin * u + c * v;
         fixed.add(
-          halo,
+          o.type==="lamp" ? lantern : halo,
           x,
           o.base != null && o.type==="lamp" ? o.base+2.803 : height(x, z)+y,
           z,
@@ -166,7 +170,8 @@ export function nightLights(scene) {
           color,
           intensity,
         );
-        if (o.type==="lamp" && o.base != null) return; // Lit directly on pavement.
+        // A faint spill on the verge softens the pavement boundary.
+        // The main light remains in the road shader.
         const px = x + sin * offset,
           pz = z + c * offset;
         fixed.add(
@@ -178,7 +183,7 @@ export function nightLights(scene) {
           r * 0.84,
           o.a,
           color,
-          intensity * 0.58,
+          intensity * (o.type==="lamp" ? 0.11 : 0.58),
         );
       }
       if (o.highway) {
@@ -193,9 +198,9 @@ export function nightLights(scene) {
           0,
           0.99,
           2.87,
-          o.level === 3 ? [1, 0.85, 0.62] : honey,
+          o.level === 3 ? [1, 0.90, 0.75] : [1, 0.81, 0.59],
           lampRadius(o),
-          0.88,
+          0.64,
           0.47,
         );
       else if (o.type === "busstop") light(0, 0, 1.62, ice, 1.8, 0.57);

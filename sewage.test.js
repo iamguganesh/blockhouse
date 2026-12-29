@@ -59,3 +59,36 @@ test("rain and houses share finite pipes and capacity is local to one district",
   view(null);
   assert.equal(scene.children.length,0);
 });
+
+import { drainAt } from "./src/grid.js";
+import { pumpReport } from "./src/sewage.js";
+test("pump preview, service, standby, backlog and repairs agree with the district", () => {
+  const {s,h,pump,road}=city();
+  const id=drainAt(s,pump);
+  assert.equal(id,road.id);
+  assert.equal(drainAt(s,{x:10,z:-34}),undefined);
+  assert.match(pumpReport(s,pump,undefined,true).title,/No sewer/);
+  assert.match(pumpReport(s,pump,id,true).detail,/384 \/ 36,000/);
+  const second=make("sewer",-4,-27);
+  s.objects.push(pump,second);
+  settle(s);
+  assert.match(pumpReport(s,pump,id).title,/Pumping/);
+  assert.match(pumpReport(s,second,id).title,/Standby/);
+  const scene=new Scene(), view=sewerView(scene);
+  view(s.objects);
+  view.flow(1);
+  assert.deepEqual(scene.children[0].children.map(m=>m.visible),[true,false]);
+  pump.cond=0;
+  settle(s);
+  assert.match(pumpReport(s,pump,id).title,/Out of service/);
+  h.population=0;
+  sewage(s);
+  assert.match(pumpReport(s,second,id).title,/No wastewater/);
+  h.population=500;
+  sewage(s,true);
+  assert.match(pumpReport(s,second,id).title,/overloaded/);
+  h.population=4;
+  second.level=3;
+  sewage(s);
+  assert.match(pumpReport(s,second,id).title,/Clearing/);
+});

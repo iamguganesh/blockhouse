@@ -237,6 +237,10 @@ function axes(origin) {
 export function lots(cells, apartment = false, fits = () => true, kind = "") {
   const plots = [], strips = new Map();
   const min = apartment ? 3 : kind === "house" ? 2 : 1;
+  // Homes own the garden right up to the 10 cm grading strip on each
+  // boundary. Leave other zones and previously saved plot sizes unchanged.
+  const dimension = count => kind === "house" ? count*cell-0.2 :
+    useFrontage && count === 1 ? 1.8 : count*cell-1;
   const useFrontage = kind === "company" || kind === "factory";
   // A column ends at its first gap. Never borrow another road's backyard.
   for (const q of cells) {
@@ -286,8 +290,7 @@ export function lots(cells, apartment = false, fits = () => true, kind = "") {
         for (let h = limit; h >= min; h--) {
           const end = cols.get(start + w - 1)[h - 1];
           const plot = [(anchor.x + end.x)/2, (anchor.z + end.z)/2,
-            anchor.a, useFrontage && w===1 ? 1.8 : w*cell-1,
-            useFrontage && h===1 ? 1.8 : h*cell-1,
+            anchor.a, dimension(w), dimension(h),
             (middle.corner ? cols.get(start+1)[0] : middle).road];
           // A one-column step should not split off a whole rowhouse when
           // a wider rectangle uses at least as much of the available land.
@@ -327,4 +330,18 @@ export function suggestedParcel(cells, at, width = 4, minimum = 1) {
     }
   }
   return best;
+}
+
+// A planting option for selected tiles left over after homes are packed.
+// Check rotated footprints too, since a marquee may span multiple streets.
+export function plantingGaps(cells, plots, fits) {
+  const lots = plots.map(([x,z,a,lotW,lotD]) => ({type:"flat",x,z,a,lotW,lotD}));
+  const trees = [];
+  for (const {x,z,a} of cells) {
+    const tree = {type:"tree", x,z,a};
+    if (lots.some(lot => footprintsOverlap(tree, lot)) ||
+        trees.some(other => footprintsOverlap(tree, other)) || !fits(tree)) continue;
+    trees.push(tree);
+  }
+  return trees;
 }

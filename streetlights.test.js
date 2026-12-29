@@ -65,3 +65,49 @@ test("round drainage covers stay on the carriageway and share the street draw",(
     }
   }
 });
+
+import { Scene, Color } from "three";
+import { surfaces, price, upkeep } from "./src/config.js";
+import { highwayTraffic } from "./src/highway.js";
+
+test("sand T and four-way junctions and resurfaced streets match the road material",()=>{
+  const scene = new Scene(), traffic=highwayTraffic(scene);
+  const roads=[make("road",0,0,0,24), make("road",0,6,Math.PI/2,12)];
+  for(const surface of Object.keys(surfaces)) {
+    for(const road of roads) road.surface=surface;
+    for(const z of [6,0]) {
+      roads[1].z=z;
+      const net=traffic.rebuild(roads);
+      assert.equal(net.lights[0].surface,surface);
+      const attrs=scene.getObjectByName("Junction pavement").geometry.attributes;
+      const color=new Color(surfaces[surface].color);
+      assert.ok(attrs.color.count>0);
+      assert.ok(Math.abs(attrs.color.getX(0)-color.r)<0.00001);
+      assert.equal(attrs.pavingType.getX(0),surfaces[surface].pattern||0);
+      assert.equal(attrs.street.count,attrs.position.count);
+      assert.equal(price(roads[0]),12*surfaces[surface].cost);
+      assert.ok(upkeep(roads[0])>0);
+    }
+  }
+  roads[0].surface="sand";
+  roads[1].surface="brick";
+  roads[1].z=6;
+  assert.equal(traffic.rebuild(roads).lights[0].surface,"sand");
+});
+
+test("runoff follows inlet spacing and drainage changes without rebuilding the road",()=>{
+  const r=make("road",0,0,0,24);
+  const mesh=pavement(r,{});
+  const {drain,position}=mesh.geometry.attributes;
+  assert.equal(drain.count,position.count);
+  assert.ok(drain.array.every(Number.isFinite));
+  assert.equal(drain.getZ(0),12);
+  assert.equal(drain.getW(0),0);
+  r.drainRate=0.5;
+  mesh.onBeforeRender();
+  assert.equal(drain.getW(0),0.5);
+  const version=drain.version;
+  mesh.onBeforeRender();
+  assert.equal(drain.version,version);
+  assert.equal(pavement({...r,tunnel:true},{}).geometry.attributes.drain.getZ(0),0);
+});

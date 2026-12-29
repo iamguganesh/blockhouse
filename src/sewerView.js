@@ -9,7 +9,12 @@ export function sewerView(scene) {
   const geometry=new T.CylinderGeometry(0.13,0.13,1,8);
   const material=new T.MeshBasicMaterial({depthTest:false,depthWrite:false,
     transparent:true,opacity:0.83});
-  return objects=>{
+  const bead = new T.SphereGeometry(0.18, 8, 6);
+  const glow = new T.MeshBasicMaterial({color:0xf3ffcf, depthTest:false,
+    depthWrite:false, transparent:true});
+  const routes = [];
+  function show(objects) {
+    routes.length = 0;
     if(pipes) {
       scene.remove(pipes);
       pipes.dispose();
@@ -37,7 +42,10 @@ export function sewerView(scene) {
         const p=project(r,pump), d=Math.hypot(p.x-pump.x,p.z-pump.z);
         if(d<best) { best=d; nearest=p; }
       }
-      if(nearest) spans.push([pump,nearest,0x38edcd]);
+      if(nearest) {
+        spans.push([pump,nearest,0x38edcd]);
+        routes.push({pump, nearest});
+      }
     }
     if(!spans.length) return;
     pipes=new T.InstancedMesh(geometry,material,spans.length);
@@ -53,6 +61,21 @@ export function sewerView(scene) {
       pipes.setColorAt(i,new T.Color(color));
     });
     pipes.renderOrder=8;
+    for (const route of routes) {
+      route.start = point(route.nearest);
+      route.end = point(route.pump);
+      route.marker = new T.Mesh(bead, glow);
+      route.marker.renderOrder = 9;
+      pipes.add(route.marker);
+    }
+    show.flow(0.5);
     scene.add(pipes);
+  }
+  show.flow = time => {
+    for (const {marker,pump,start,end} of routes) {
+      marker.visible = pump.used > 0;
+      if (marker.visible) marker.position.lerpVectors(start,end,(time*0.6)%1);
+    }
   };
+  return show;
 }

@@ -1,4 +1,6 @@
+import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
+import { pumpReport } from "./sewage.js";
 import { sewerView } from "./sewerView.js";
 import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
@@ -46,12 +48,13 @@ import { skyMotion } from "./feel/atmosphere.js";
 import { diorama } from "./feel/diorama.js";
 import { citymap } from "./citymap.js";
 import { radius } from "./noise.js";
-import { readyAt, updateHarvest } from "./grid.js";
+import { drainAt, readyAt, updateHarvest } from "./grid.js";
 import {
   startEconomy,
   emergencyLoan,
   weekly,
   operating,
+  funding,
   capitalCost,
   expansion,
   extend,
@@ -193,6 +196,7 @@ import { assignCars, drive } from "./traffic.js";
 import {
   footprintsOverlap as hit,
   frontage,
+  plantingGaps,
   suggestedParcel,
   marquee,
   nearestCell,
@@ -226,7 +230,7 @@ import {
 } from "./life.js";
 import { person } from "./models.js";
 import * as THREE from "three";
-import { ITEMS, unlocks, price, label, height, box2, WOODS } from "./config.js";
+import { ITEMS, surfaces, unlocks, price, label, height, box2, WOODS } from "./config.js";
 import { model, glowMats, car, treeSeason, iceVendor } from "./models.js";
 import {
   occupancy,
@@ -1187,10 +1191,11 @@ function draw() {
   shadowBases(state.objects);
   drawZones(state);
   const h = state.objects.find((o) => o.highway);
-  const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
   const profiles = roadProfiles(state.objects);
   const lamps = streetlights(state.objects, state.lampPattern, profiles);
-  lightRoads(profiles,lamps);
+  const fixtures = lamps.concat(state.objects.filter(o => o.type==="lamp" && o.cond));
+  lightRoads(profiles,fixtures);
+  const exits = through.rebuild(state.objects, fixtures).entries.map(j => j.x - h.x);
   renderLamps(lamps);
   pools.invalidate(lamps);
   retainModels(world, state.objects, (o, old) => {
@@ -2972,7 +2977,30 @@ function zonePanel() {
     kind,
   );
   drawZones(state, plots);
-  showCells(cells, chosen, kind);
+  const gaps = kind === "house" ? plantingGaps(chosen, plots, fits) : [];
+  const plantingCost = quote(state, {type:"tree"}, gaps.length);
+  showCells(cells, chosen, kind, gaps);
+  function confirmZone(plant) {
+    if (plant && (!gaps.every(fits) || !spend(plantingCost))) return;
+    if (plots.length) (state.zones ??= []).push({
+      kind, grid:true, rich:build.rich, unlock:build.unlock,
+      special:build.special, plots,
+    });
+    if (plant) {
+      for (const {x,z,a} of gaps) {
+        const tree = make("tree", x,z,a);
+        tree.capital = quote(state, tree);
+        tree.newUntil = state.day*24 + Math.floor(state.clock) + 6;
+        state.objects.push(tree);
+      }
+    }
+    close();
+    if (plant) changed();
+    else {
+      hud();
+      save(state);
+    }
+  }
   const cost = 0;
   const hint = !cells.length
     ? "Build a street first"
@@ -3022,26 +3050,20 @@ function zonePanel() {
         : !pressure[kind]
           ? "Lots will wait until demand rises"
           : "Requires a linked road with water and power") +
-      "</small>" + previewLots(state, pressure, kind, plots),
+      "</small>" + (gaps.length ? "<small>Gold tiles can take trees. Planting is optional.</small>" : "") +
+      previewLots(state, pressure, kind, plots),
     [
       [
         "Zone" + (plots.length ? " " + plots.length : ""),
-        () => {
-          if (!plots.length) return;
-          (state.zones ??= []).push({
-            kind,
-            grid: true,
-            rich: build.rich,
-            unlock: build.unlock,
-            special: build.special,
-            plots,
-          });
-          close();
-          hud();
-          save(state);
-        },
+        () => confirmZone(false),
         !plots.length,
       ],
+      ...(gaps.length ? [[
+        (plots.length ? "Zone + plant " : "Plant ") + gaps.length +
+          (gaps.length === 1 ? " tree" : " trees") + " · " + cash(plantingCost),
+        () => confirmZone(true),
+        state.money < plantingCost,
+      ]] : []),
       ...["Marquee", "Fill", "Paint"].map((m) => [
         m,
         () => {
@@ -3083,7 +3105,7 @@ function zonePick(p, drag = false) {
 }
 function roadTiles() {
   const buttons = $("panel").querySelectorAll("button");
-  for (const [i, surface] of ["asphalt", "sand", "gravel"].entries()) {
+  for (const [i, surface] of Object.keys(surfaces).entries()) {
     const b = buttons[i],
       paved = i === 0;
     b.title = b.textContent;
@@ -3094,11 +3116,21 @@ function roadTiles() {
       (_, j) =>
         `<circle cx="${(j * 71) % 120}" cy="${(j * j * 11 + j) % 57}" r="${0.4 + (j % 3) * 0.39}" fill="${j % 2 ? "#fff" : "#352f23"}" opacity=".38"/>`,
     ).join("");
-    b.innerHTML = `<svg viewBox="0 0 120 56" aria-hidden="true"><rect width="120" height="56" fill="#72a86c"/><g transform="rotate(-22 60 28)">
-  <rect x="-10" y="3" width="140" height="50" fill="${["#dbd8c8", "#fbe49f", "#cec4ae"][i]}"/>
-  <rect x="-10" y="8" width="140" height="40" fill="${["#414e5c", "#e2ab55", "#928b81"][i]}"/>
-  ${paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
-  </g></svg>₹${price({ type: "road", surface })}/2 m`;
+    const spec = surfaces[surface];
+    const fill = "#" + spec.color.toString(16).padStart(6,"0");
+    const joints = spec.pattern ? Array.from({length:surface==="concrete"?2:5}, (_,row) => {
+      const step=surface==="concrete"?38:surface==="brick"?15:22;
+      const y=8+row*(surface==="concrete"?20:8);
+      let path="M-10 "+y+"H130";
+      for(let x=-10+(row%2 && surface!=="concrete"?step/2:0);x<130;x+=step)
+        path+="M"+x+" "+y+"v"+(surface==="concrete"?20:8);
+      return '<path d="'+path+'" stroke="#352e26" opacity=".55"/>';
+    }).join("") : "";
+    b.innerHTML = `<svg viewBox="0 0 120 56" aria-hidden="true"><rect width="120" height="56" fill="#788751"/><g transform="rotate(-22 60 28)">
+  <rect x="-10" y="3" width="140" height="50" fill="${surface==="sand"?"#ebc784":"#dbd8c8"}"/>
+  <rect x="-10" y="8" width="140" height="40" fill="${fill}"/>
+  ${paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : joints || stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
+  </g></svg>${spec.name}<br>₹${spec.cost}/2 m`;
   }
 }
 const ringGeo = new THREE.RingGeometry(0.54, 0.76, 24).rotateX(-Math.PI / 2);
@@ -4439,8 +4471,13 @@ function refresh() {
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const home = build.type === state.request?.type && requester(state)?.home;
-    const guidance = build.type === "sewer"
-      ? "Within 7 m of a highway-linked street · Pumps 36,000 L/day per level to regional treatment"
+    const district = build.type === "sewer" ? drainAt(state, build) : null;
+    const pump = build.type === "sewer" && pumpReport(state, {
+      ...build, level:move?.level ?? build.level, cond:move?.cond,
+      funding:funding(state,"water"),
+    }, district, true);
+    const guidance = pump
+      ? pump.title + "<small>" + pump.detail + "</small>"
       : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
           ? "Build within 8 m of a street used by highway visitors for " +
@@ -4468,12 +4505,13 @@ function refresh() {
                     : "Outside request area"
                   : "Good spot";
     const warning = blocked(layout);
-    showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
+    const offline = pump && district == null;
+    showMark(build, ok ? (warning || offline ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" : guidance}`,
+      `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" + (pump ? " · " + guidance : "") : guidance}`,
       [
         [
-          move ? "Move here" : "Build",
+          offline ? (move ? "Move offline" : "Build offline") : move ? "Move here" : "Build",
           () => {
             if (!ok) return;
             if (move) {
@@ -4487,6 +4525,7 @@ function refresh() {
                 }
               Object.assign(move, { x: build.x, z: build.z, a: build.a });
               close();
+              if (move.type === "sewer") sel = move;
               changed();
               return;
             }
@@ -4514,6 +4553,10 @@ function refresh() {
             delete build.x;
             mark.visible = false;
             hover = null;
+            if (o.type === "sewer") {
+              close();
+              sel = o;
+            }
             changed();
             animatePlacement(o);
           },
@@ -4650,8 +4693,11 @@ function refresh() {
       cost = expansion(o);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (o.type === "sewer") {
-      html += "<small>" + (o.drainId == null ? "Needs a highway-linked street within 7 m" :
-        Math.round(o.used) + " / " + o.capacity + " L/day pumped to regional treatment") + "</small>";
+      showPipes(state.objects);
+      const report = pumpReport(state, o, o.drainId);
+      html += '<section class="lotPreview"><b>' + report.title + '</b>' +
+        (o.capacity ? '<progress max="' + o.capacity + '" value="' + o.used + '"></progress>' : '') +
+        '<small>' + report.detail + '</small></section>';
       actions.push(["View sewer network",utilityDesk]);
     }
     if (f.capacity) html += " · Capacity " + f.capacity;
@@ -4952,9 +4998,7 @@ const groups = [
     "Roads",
     "⇄",
     [
-      ["road", { surface: "asphalt" }],
-      ["road", { surface: "sand" }],
-      ["road", { surface: "gravel" }],
+      ...Object.keys(surfaces).map(surface => ["road", {surface}]),
       ["path"],
       ["gate"],
     ],
@@ -5219,6 +5263,7 @@ $("speed").onclick = (e) => {
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.", [
+    ...installOptions(panel, close, note),
     ["Reports", () => cityReports()],
 
     ...undoOptions(),
@@ -6049,6 +6094,7 @@ renderer.setAnimationLoop((now) => {
   const clock = state.clock;
   const snow = state.weather === "Snow";
   motionTime += dt * speed;
+  if (!reduced) showPipes.flow(motionTime);
   weatherPass(speed ? dt : 0, state.weather, state.graphics === "low");
   smoke(motionTime);
   emergencyMarker(motionTime);

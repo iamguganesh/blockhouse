@@ -1,5 +1,6 @@
 // Road circuits are also the underground catchments. Only circuits linked
 // to the highway can pump wastewater to the regional works outside town.
+const networks = new WeakMap();
 export const pumpRate = 36000;
 export function sewage(s, advance=false) {
   const groups=new Map();
@@ -10,7 +11,7 @@ export function sewage(s, advance=false) {
   }
   for (const o of s.objects) {
     if (o.type==="sewer") {
-      o.capacity=o.cond && o.drainId!=null ? Math.round(pumpRate*(o.level||1)*(o.funding||1)) : 0;
+      o.capacity=o.cond && o.drainId!=null ? Math.round(pumpRate*(o.level||1)*(o.funding??1)) : 0;
       o.used=0;
       const area=district(o.drainId);
       area.capacity+=o.capacity;
@@ -52,6 +53,45 @@ export function sewage(s, advance=false) {
       if(o.odor) total.affected+=o.population||0;
     }
   }
+  for (const road of s.objects) if (road.type === "road") {
+    const area = road.drainId != null && groups.get(road.drainId);
+    road.drainRate = area && road.cond !== 0 && area.capacity ?
+      Math.min(1,area.capacity / Math.max(1,area.load+area.runoff)) : 0;
+  }
+  networks.set(s, groups);
   s.sewage=total;
   return total;
+}
+
+const liters = value => Math.round(value).toLocaleString("en-IN");
+
+// Read the very same catchment totals used for the last simulation update.
+// Moving a pump inside its own network must not count its capacity twice.
+export function pumpReport(s, pump, districtId, preview = false) {
+  if (districtId == null) return {
+    title: "No sewer connection",
+    detail: "Place within 7 m of a local road connected to the highway. The highway alone cannot serve a pump.",
+  };
+  if (pump.cond === 0) return {title:"Out of service", detail:"Repair this pump to restore service."};
+  const area = networks.get(s)?.get(districtId);
+  const sources = area?.sources || [];
+  const residents = sources.reduce((sum,o) => sum + (o.population || 0), 0);
+  const backlog = sources.reduce((sum,o) => sum + (o.backlog || 0), 0);
+  const load = (area?.load || 0) + (area?.runoff || 0);
+  const capacity = preview ? Math.round(pumpRate*(pump.level || 1)*(pump.funding ?? 1)) : pump.capacity;
+  const others = (area?.stations || []).filter(o => o !== (pump.original || pump))
+    .reduce((sum,o) => sum + o.capacity, 0);
+  const used = preview ? Math.min(capacity, Math.max(0,load-others)) : pump.used;
+  const title = !load ? "Connected · No wastewater yet" :
+    !used ? "Connected · Standby" : load > capacity + others ? "Network overloaded" :
+    backlog ? "Clearing backed-up sewage" : "Pumping to regional treatment";
+  const advice = !load ? "Occupied homes, working businesses and rain generate flow." :
+    load > capacity + others ? "Extend a pump or add capacity on these streets." :
+    !used ? "Other pumps already handle the flow." :
+    backlog ? "Storage updates each game hour. Clearing it reduces odour." :
+    "Wastewater leaves town automatically through buried pipes.";
+  return {title, detail:
+    (preview ? "Estimated extra flow " : "This pump ") + liters(used) + " / " +
+    liters(capacity) + " L/day · " + residents + " residents on this network · " +
+    liters(backlog) + " L backed up. " + advice};
 }

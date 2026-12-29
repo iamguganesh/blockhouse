@@ -82,3 +82,19 @@ Check the incoming flow, pump capacity and backlog in Utilities. Rain adds runof
 ## Tree renders
 
 Compare the [original planting](trees-before.png) with the same view in [spring](trees.png) and [autumn](trees-autumn.png). The sample scenes use the game's 3D models with a fixed camera and lighting.
+
+## Small plots and planting
+
+New residential lots reserve a 10 cm strip on each edge to blend the lawn with the terrain. Saved lots retain their original dimensions. Houses need at least two curb cells and two rows. Use Paint to select a narrow gap. Gold tiles can take trees. Choose Plant for a strip or Zone + plant to combine trees with new houses. Choosing Zone alone leaves the gold tiles free.
+
+## Roads and drainage
+
+Choose asphalt, sand, gravel, stone, brick or concrete in Roads. Street junctions use the material with the most approaching lanes. The higher traffic capacity breaks a tie. Widening to four lanes upgrades the street to asphalt.
+
+Open Services → Utilities → Sewage pump. Place it within 7 m of a local street that connects to the highway. The preview estimates how much additional flow this station can handle. Teal lines on the network view mark streets with a working pump and orange lines mark unserved streets. A moving dot shows the connection to an active pump.
+
+Each resident produces 96 L/day of wastewater. Businesses and rain add to that load. A station at normal funding can pump 36,000 L/day per level. Spare capacity drains backups each game hour. A second station can remain on standby when the first handles all the flow. Tap a pump to inspect its daily rate, local population and stored wastewater.
+
+## Home screen
+
+Open Menu → Add to Home Screen. Follow the browser prompt or the instructions for your device. Saves are local, so an installed app may open with separate storage.

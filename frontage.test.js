@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { suggestedParcel, footprintsOverlap, frontage, lots, selection } from "./src/frontage.js";
+import { plantingGaps, suggestedParcel, footprintsOverlap, frontage, lots, selection } from "./src/frontage.js";
 import { fresh, make, normalize } from "./src/sim.js";
 import { facility } from "./src/life.js";
 import { growZones, cancelZone } from "./src/zone.js";
@@ -166,10 +166,10 @@ test("houses require two curb cells and two rows in every selection mode", () =>
     assert.equal(lots(thin,false,undefined,"factory").length,1);
   }
   assert.deepEqual(homes(strip.filter(q=>q.row===0)),[]);
-  assert.deepEqual(homes(strip.filter(q=>q.col<2 && q.row<2))[0].slice(3,5),[3,3]);
+  assert.deepEqual(homes(strip.filter(q=>q.col<2 && q.row<2))[0].slice(3,5),[3.8,3.8]);
   const filled=homes(selection(strip,strip[0],null,"Fill"));
   assert.ok(filled.every(p=>p[3]>=3 && p[4]>=3));
-  assert.equal(filled.reduce((sum,p)=>sum+(p[3]+1)/2,0),9);
+  assert.equal(filled.reduce((sum,p)=>sum+Math.ceil(p[3]/2),0),9);
 });
 
 test("outside corners join a real frontage on mirrored and rotated bends", () => {
@@ -218,7 +218,7 @@ test("a narrow block reserves enough depth for houses facing both streets", () =
   for (const road of roads) {
     const row = houses.filter(p => p[5] === road.id);
     assert.equal(row.length, 3);
-    assert.ok(row.every(p => p[3] === 5 && p[4] === 3));
+    assert.ok(row.every(p => p[3] === 5.8 && p[4] === 3.8));
   }
 });
 
@@ -226,5 +226,27 @@ test("a step in garden depth does not strand the last column", () => {
   const block = cells.filter(q => q.strip === cells[0].strip && q.col < 4 &&
     (q.col < 3 || q.row < 2));
   const plots = lots(block, false, undefined, "house");
-  assert.deepEqual(plots.map(p => p.slice(3,5)), [[3,7],[3,3]]);
+  assert.deepEqual(plots.map(p => p.slice(3,5)), [[3.8,7.8],[3.8,3.8]]);
+});
+
+test("expanded yards meet across a 20 cm seam and leave a planted strip", () => {
+  const strip = cells.filter(q => q.strip === cells[0].strip);
+  const plots = lots(strip, false, undefined, "house");
+  const boxes = plots.map(([x,z,a,lotW,lotD]) => ({type:"flat",x,z,a,lotW,lotD}));
+  for (let i=1; i<boxes.length; i++) {
+    const a=boxes[i-1], b=boxes[i];
+    assert.ok(!footprintsOverlap(a,b));
+    assert.ok(Math.abs(Math.hypot(a.x-b.x,a.z-b.z)-(a.lotW+b.lotW)/2-0.2)<1e-6);
+  }
+  assert.equal(plantingGaps(strip,plots,()=>true).length,0);
+  const narrow = strip.filter(q => q.col === 0);
+  assert.equal(lots(narrow,false,undefined,"house").length,0);
+  assert.equal(plantingGaps(narrow,[],()=>true).length,4);
+  assert.equal(plantingGaps(narrow,[],()=>false).length,0);
+  const step = strip.filter(q=>q.col<4 && (q.col<3 || q.row<2));
+  const row = lots(step,false,undefined,"house");
+  const trees = plantingGaps(step,row,()=>true);
+  assert.equal(trees.length,2);
+  for(const t of trees) for(const [x,z,a,lotW,lotD] of row)
+    assert.ok(!footprintsOverlap(t,{type:"flat",x,z,a,lotW,lotD}));
 });

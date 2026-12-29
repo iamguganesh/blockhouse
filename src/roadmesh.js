@@ -69,55 +69,111 @@ export function sections(road, profile = {}) {
   for (let i = 1; i < n; i++) left.push(blend(a, b, i / n));
   return left.concat(right);
 }
-const material = new THREE.MeshLambertMaterial({
+export const pavementMaterial = new THREE.MeshLambertMaterial({
   vertexColors: true,
   side: THREE.DoubleSide,
 });
 // The same shader covers pavement and markings. Sample lamps at build time
-// and vary only three shared uniforms as daylight and weather change.
+// and vary shared uniforms as daylight and weather change.
+const rainfall = {value:0};
 const roadSky = {value:new THREE.Vector3()};
 export function roadWeather(weather,light,dt,time) {
   const sky=roadSky.value;
   sky.x=THREE.MathUtils.smoothstep(1-light,0.14,0.92);
   sky.y=THREE.MathUtils.damp(sky.y,weather==="Rain"?1:0,weather==="Rain"?0.55:0.075,dt);
   sky.z=time;
+  rainfall.value=THREE.MathUtils.damp(rainfall.value,weather==="Rain"?1:0,0.85,dt);
 }
-material.onBeforeCompile = shader => {
+pavementMaterial.onBeforeCompile = shader => {
   shader.uniforms.roadSky=roadSky;
-  shader.vertexShader="attribute vec4 street; varying vec4 road;\n"+shader.vertexShader
-    .replace("#include <begin_vertex>","#include <begin_vertex>\nroad=street;");
-  shader.fragmentShader="uniform vec3 roadSky; varying vec4 road;\n"+shader.fragmentShader
+  shader.uniforms.rainfall=rainfall;
+  shader.vertexShader="attribute float pavingType; varying float pavingId; attribute vec4 street,drain; varying vec4 road,gutter;\n"+shader.vertexShader
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nroad=street; gutter=drain; pavingId=pavingType;");
+  shader.fragmentShader="uniform vec3 roadSky; uniform float rainfall; varying float pavingId; varying vec4 road,gutter;\n"+shader.fragmentShader
     .replace("#include <opaque_fragment>",`
       float lamp=road.z*roadSky.x;
-      vec3 amber=vec3(1.,.62,.28);
-      outgoingLight+=lamp*amber*(.14+diffuseColor.rgb*.53);
+      vec3 amber=vec3(1.,.755,.515);
+      // Let the pavement colour and albedo show through the light.
+      outgoingLight+=lamp*amber*(.027+diffuseColor.rgb*.48);
+      // Use world coordinates to keep courses continuous across junctions.
+      if(pavingId>.5){
+        vec2 scale=pavingId<1.5 ? vec2(.52,.34) :
+          (pavingId<2.5 ? vec2(.38,.19) : vec2(2.1,1.55));
+        vec2 grid=road.xy/scale;
+        float aa=max(fwidth(grid.x),fwidth(grid.y));
+        if(pavingId<2.5) grid.x+=.5*mod(floor(grid.y),2.);
+        vec2 seam=abs(fract(grid)-.5);
+        float edge=.5-max(seam.x,seam.y);
+        float joint=1.-smoothstep(.008,.048+aa*.4,edge);
+        float tone=fract(sin(dot(floor(grid),vec2(28.7,83.1)))*2397.);
+        float detail=1.-smoothstep(.21,.86,aa);
+        outgoingLight*=1.+detail*((tone-.5)*(pavingId>2.5?.085:.26)-joint*.38);
+      }
       if(roadSky.y>.01 && road.w>0.){
         vec2 p=road.xy;
-        float pools=.46+.19*sin(3.3*p.x+sin(p.y*4.))+.17*sin(5.*p.y-p.x)
-          +.105*sin(11.*p.x+3.*p.y)+.08*sin(p.y*16.-p.x*6.);
-        float puddle=smoothstep(.56,.75,pools+.24*road.w)*roadSky.y;
+        float pools=.39+.11*sin(3.3*p.x+sin(p.y*4.))+.10*sin(5.*p.y-p.x)
+          +.04*sin(11.*p.x+3.*p.y)+.035*sin(p.y*16.-p.x*6.);
+        float puddle=smoothstep(.43,.83,pools+.21*road.w)*roadSky.y;
         vec2 cell=floor(p*2.4);
         float phase=fract(roadSky.z*1.9+fract(sin(dot(cell,vec2(11.7,45.3)))*4375.));
         float ring=abs(length(fract(p*2.4)-.5)-phase*.43);
         float ripple=(1.-phase)*(1.-smoothstep(.01,.062,ring));
         outgoingLight*=1.-.29*roadSky.y;
         outgoingLight+=puddle*(vec3(.10,.15,.19)*(1.-.87*roadSky.x)
-          +lamp*amber*.36+vec3(.13)*ripple);
+          +lamp*amber*.07+vec3(.10)*ripple);
+        if(gutter.z>0. && rainfall>.01){
+          // Curvilinear coordinates follow bends. Each basin drains towards
+          // the actual circular inlet on alternating sides of the street.
+          float basin=floor(gutter.x/gutter.z);
+          float along=gutter.x-(basin+.5)*gutter.z;
+          float side=1.-2.*mod(basin,2.);
+          float lane=abs(gutter.y)/max(.001,road.w-.05);
+          float turn=exp(-along*along*.75);
+          float inlet=side*(lane>1.6 ? 1.84 : .78);
+          float lateral=gutter.y-mix(side*(lane-.17),inlet,turn);
+          float reach=length(vec2(along,gutter.y-inlet));
+          float rate=gutter.w;
+          float surge=roadSky.z*(.39+.68*rate);
+          float channel=1.-smoothstep(.065,.32+.19*(1.-rate),abs(lateral));
+          channel*=1.-smoothstep(.34,.50,abs(along)/gutter.z);
+          float streak=sin(11.*reach+surge*11.+1.3*sin(lateral*22.+reach*2.));
+          float glint=smoothstep(.42,1.,streak)*(.5+.5*cos(lateral*47.+reach));
+          float sink=(1.-smoothstep(.19,.54,reach))*rate;
+          float curl=.5+.5*sin(atan(gutter.y-inlet,along)*3.+reach*24.+surge*12.);
+          float sheet=(1.-smoothstep(.5,1.12,reach))*(1.-rate);
+          vec3 reflection=mix(vec3(.13,.21,.265),vec3(.018,.032,.049),roadSky.x)
+            +amber*lamp*(.20+.09*streak);
+          float mask=max(channel,max(sheet,sink))*rainfall;
+          outgoingLight=mix(outgoingLight,reflection,.56*mask);
+          outgoingLight+=mask*(glint*.19+sink*curl*.23)*
+            (vec3(.77,.91,1.)*(1.-.80*roadSky.x)+lamp*amber);
+        }
       }
       #include <opaque_fragment>`);
 };
+export function lampExposure(x,z,lights) {
+  let irradiance=0;
+  for (const [u,v] of lights || []) {
+    const d2=(x-u)**2+(z-v)**2;
+    // Lambert cosine times inverse square, softened by the mounting height.
+    irradiance+=(1-THREE.MathUtils.smoothstep(d2,16,46))/(1+d2/8.1)**1.5;
+  }
+  return Math.min(1.35,irradiance);
+}
+
 // Sweep all pavement, shoulder and lane strips into a single draw call.
 export function pavement(o, profile, preview) {
   const rows = sections(o, profile),
     positions = [],
-    colors = [], street=[],
+    colors = [], street=[], drainage=[], patterns=[],
+    pattern = surfaces[o.surface]?.pattern || 0,
     indices = [];
   const c = Math.cos(o.a),
     s = Math.sin(o.a);
-  function surface(x,z,wet) {
-    let nearest=20;
-    for (const [u,v] of profile?.lights || []) nearest=Math.min(nearest,(x-u)**2+(z-v)**2);
-    street.push(o.x+c*x+s*z,o.z-s*x+c*z,(1-nearest/20)**2,wet);
+  function surface(x,z,wet,along=0,side=0) {
+    patterns.push(wet ? pattern : 0);
+    drainage.push(along,side,wet && !o.tunnel && spacing>=3 ? spacing : 0,0);
+    street.push(o.x+c*x+s*z,o.z-s*x+c*z,lampExposure(x,z,profile?.lights),wet);
   }
   function strip(width, color, offset, lift, path = rows, wet=false) {
     const rgb = new THREE.Color(color);
@@ -132,7 +188,7 @@ export function pavement(o, profile, preview) {
           height(o.x + c * x + s * z, o.z - s * x + c * z) + lift,
           z,
         );
-        surface(x,z,wet ? 0.05+Math.abs(d)/(o.wide?2.2:1.1) : 0);
+        surface(x,z,wet ? 0.05+Math.abs(d)/(o.wide?2.2:1.1) : 0,wet ? distances[i] : 0,d);
         colors.push(rgb.r, rgb.g, rgb.b);
       }
       if (i) indices.push(j - 2, j - 1, j, j, j - 1, j + 1);
@@ -145,6 +201,8 @@ export function pavement(o, profile, preview) {
       distances[i - 1] + Math.hypot(x - rows[i - 1][0], z - rows[i - 1][1]),
     );
   }
+  const count=Math.max(1,Math.round(distances.at(-1)/12));
+  const spacing=distances.at(-1)/count;
   function dashes(offset, width, color) {
     const length = distances.at(-1),
       period = length / Math.max(1, Math.round(length / 1.6));
@@ -228,16 +286,15 @@ export function pavement(o, profile, preview) {
         paving(side * 1.38, 0.5, 0.17);
         drains(side, 1.1, 0.193);
         strip(0.09, 0xe6e1d9, side * 1.13, 0.18);
-        strip(0.045, 0xeeeade, side * 0.99, 0.125);
+        if (!pattern) strip(0.045, 0xeeeade, side * 0.99, 0.125);
       }
     }
-    if (!dirt && !(o.level >= 3)) dashes(0, 0.1, 0xf4e7b0);
+    if (!dirt && !pattern && !(o.level >= 3)) dashes(0, 0.1, 0xf4e7b0);
   }
   // Flush circular storm inlets share the road mesh, including the raised
   // rim, recessed iron cover and parallel openings. Follow the local tangent.
   if (!preview && o.type==="road" && !o.tunnel) {
-    const count=Math.max(1,Math.round(distances.at(-1)/12));
-    const spacing=distances.at(-1)/count;
+
     let section=1;
     for (let i=0; i<count && spacing>=3; i++) {
       const at=spacing*(i+0.5);
@@ -274,10 +331,22 @@ export function pavement(o, profile, preview) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute("pavingType",new THREE.Float32BufferAttribute(patterns,1));
   geo.setAttribute("street",new THREE.Float32BufferAttribute(street,4));
+  const drain = new THREE.Float32BufferAttribute(drainage,4);
+  geo.setAttribute("drain",drain);
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, preview || material);
+  const mesh = new THREE.Mesh(geo, preview || pavementMaterial);
+  // Only upload new flow values on a district capacity change.
+  let lastRate = 0;
+  mesh.onBeforeRender = () => {
+    const rate = Math.round((o.drainRate || 0)*32)/32;
+    if (rate === lastRate) return;
+    lastRate = rate;
+    for(let i=0;i<drain.count;i++) drain.setW(i,rate);
+    drain.needsUpdate = true;
+  };
   mesh.receiveShadow = true;
   mesh.userData.own = true;
   return mesh;

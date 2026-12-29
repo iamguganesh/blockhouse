@@ -1095,7 +1095,10 @@ export function model(o, exits = [], profile) {
   }
   // Keep the path level with the entrance at one end and curb at the other.
   function apron(u, width, color, start = 0.07) {
-    const run = 0.72, v = d/2 + run;
+    // The curb is fixed in the tile grid, even for expanded gardens.
+    const run = o.lotD && t === "flat" && !o.roomsPerFloor
+      ? 0.22 + (Math.ceil(d/2)*2 - d)/2 : 0.72;
+    const v = d/2 + run;
     const delta = height(o.x+c*u+s*v, o.z-s*u+c*v) + 0.18 - b.position.y - start;
     const slab = add(b, color, u, start-0.025+delta/2, d/2+run/2,
       width, 0.05, Math.hypot(run, delta));

@@ -63,7 +63,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
           const u=x-o.x,v=z-o.z,c=Math.cos(o.a),s=Math.sin(o.a);
           return Math.abs(u*c-v*s)<o.len/2 && Math.abs(u*s+v*c)<box2(o).d/2;
         })) continue;
-        result.push({type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side,base:height(x,z)+(span.r.wide?0.17:span.r.surface && span.r.surface!=="asphalt"?0.12:0.16)});
+        result.push({type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side,base:height(x,z)+(span.r.wide?0.17:["sand","gravel"].includes(span.r.surface)?0.12:0.16)});
       }
     }
   }
