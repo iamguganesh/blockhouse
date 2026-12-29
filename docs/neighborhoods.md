@@ -36,3 +36,21 @@ Homes with a full driveway have one commuter bay shared by the building. Keep th
 ## Change the streetlights
 
 Open **Roads → Streetlights**. Choose parallel pairs, staggered pairs or a single side. The pattern applies across local streets. The game measures approximately 20 m along each side, skips intersections and avoids duplicating hand-placed lamps.
+
+## Fit more homes beside a street
+
+Straight road sections with matching widths share one grid, even when drawn in opposite directions. Use **Fill** for the full block. On a stepped frontage the planner can trade a back cell for a wider house. Narrow homes still fit single columns. Changes to lot width apply to new construction, so existing houses keep their addresses.
+
+![A street with detached and narrow homes, sloped verges and a pumping station](street-day.png)
+
+## Drain a neighborhood
+
+Open **Services → Utilities** to view sewer tunnels beneath streets. Teal pipes connect to a working pump. Orange pipes need a pump or a road connection to the highway. Build a **Sewage pump** within 7 m of a connected road. Each level handles 36,000 L/day at normal funding and transfers wastewater to regional treatment outside the city.
+
+Check the incoming flow, pump capacity and backlog in Utilities. Rain adds runoff to the same pipes. If wastewater backs up, homes lose satisfaction from the smell. Reconnect or repair a station, add another pump on the affected network or expand an existing one. Leave spare capacity to clear the backlog.
+
+![Rainwater on the road under the lamps with round iron drain covers](street-rain.png)
+
+## Tree renders
+
+Compare the [original planting](trees-before.png) with the same view in [spring](trees.png) and [autumn](trees-autumn.png). The sample scenes use the game's 3D models with a fixed camera and lighting.
