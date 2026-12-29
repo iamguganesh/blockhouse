@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { streetlights,patterns } from "./src/streetlights.js";
+import { make } from "./src/sim.js";
+import { box2 } from "./src/config.js";
+
+test("spacing spans a reverse join, both widths and every lamp faces the street",()=>{
+  for(const wide of [true,false]){
+    const roads=[make("road",10,0,0,20),make("road",40,0,Math.PI,40)];
+    roads.forEach(r=>r.wide=wide);
+    const lamps=streetlights(roads,patterns[0]);
+    assert.equal(lamps.length,6);
+    for(const o of lamps){
+      assert.ok(Math.abs(o.x-o.at)<1e-6);
+      assert.ok(Math.abs(Math.abs(o.z)-box2(roads[0]).d/2+0.14)<1e-6);
+      assert.ok(o.z*Math.cos(o.a)<0);
+    }
+    assert.deepEqual(streetlights(roads,patterns[1]).map(l=>Math.round(l.at)),[5,25,45,15,35,55]);
+    assert.equal(streetlights(roads,patterns[2]).length,3);
+  }
+});
+test("bend edits resample the full arc without retaining old fixtures",()=>{
+  const a=make("road",0,0,0,30), b=make("road",15,15,-Math.PI/2,30);
+  const lamps=streetlights([a,b],patterns[2]);
+  assert.equal(lamps.length,3);
+  assert.ok(lamps[1].at<30 && lamps[1].at>28);
+  assert.ok(Math.abs(Math.sin(lamps[1].a))>0.5);
+  assert.equal(streetlights([a],patterns[2]).length,2);
+  assert.deepEqual(streetlights([]),[]);
+});

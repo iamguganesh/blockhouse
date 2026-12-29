@@ -114,6 +114,7 @@ export function nightPower(day) {
 }
 export function nightLights(scene) {
   const uniforms = { power: { value: 0 }, wet: { value: 0 } };
+  let streetFixtures = [];
   let fixed,
     capacity = 0,
     dirty = true,
@@ -129,6 +130,7 @@ export function nightLights(scene) {
         (o.highway ||
           ["lamp", "nightmarket", "store", "busstop", "company", "factory"].includes(o.type)),
     );
+    fixtures.push(...streetFixtures);
     const needed =
       2 +
       fixtures.reduce(
@@ -305,7 +307,8 @@ export function nightLights(scene) {
     }
   }
   return {
-    invalidate() {
+    invalidate(lamps) {
+      if (lamps) streetFixtures = lamps;
       dirty = true;
     },
     update(s, day, camera, through) {

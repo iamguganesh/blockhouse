@@ -1,3 +1,4 @@
+import { streetlights, lampView, patterns } from "./streetlights.js";
 import { shops, walkRange } from "./shops.js";
 import { demolitionPlan, demolish } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
@@ -416,6 +417,7 @@ const land = new THREE.Mesh(
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
+const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
 let lines = [],
   trackingLine = null,
@@ -1173,11 +1175,13 @@ function draw() {
   waterway.rebuild(state.objects);
   pierLinked = roadToPier(linked(state));
   shadowBases(state.objects);
-  pools.invalidate();
   drawZones(state);
   const h = state.objects.find((o) => o.highway);
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
   const profiles = roadProfiles(state.objects);
+  const lamps = streetlights(state.objects, state.lampPattern, profiles);
+  renderLamps(lamps);
+  pools.invalidate(lamps);
   retainModels(world, state.objects, (o, old) => {
     const profile = profiles.get(o),
       ramps = o === h ? exits : undefined;
@@ -4987,7 +4991,19 @@ function bar() {
       });
       if (name === "Zones" && state.zones?.some((z) => z.grid))
         options.push(["Pending zones", zoningQueue]);
-      if (name === "Roads") options.push(["Tolls", tollTool]);
+      if (name === "Roads") options.push(["Tolls", tollTool],
+        ["Streetlights · " + (state.lampPattern || patterns[1]), () => {
+          panel("<b>Streetlights</b><small>Local streets · approximately 20 m apart along each side. Applies to existing and new roads.</small>", [
+            ...patterns.map(pattern => [pattern, () => {
+              state.lampPattern = pattern;
+              close();
+              draw();
+              save(state);
+              note(pattern);
+            }, pattern === (state.lampPattern || patterns[1])]),
+            ["Done", close],
+          ]);
+        }]);
       if (name === "Services") {
         options.unshift(
           ["Utilities", utilityDesk],
