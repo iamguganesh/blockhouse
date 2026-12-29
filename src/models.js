@@ -1847,7 +1847,7 @@ export function batch(root, highway = false) {
       !!m.userData.essential,
       m.geometry.id,
       m.material.id,
-      Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65,
+      m.name === "Garden tree" || Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65,
     ].join("/");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);

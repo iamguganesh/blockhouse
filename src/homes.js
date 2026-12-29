@@ -1,3 +1,4 @@
+import { gardenTree } from "./trees.js";
 import { miniature } from "./miniatures.js";
 
 const milk = 0xffefd6,
@@ -273,17 +274,6 @@ export function garden(g, o, w, d) {
           box(0xb67a52, 0, 0.047, back, 0.76, 0.05, 0.58);
           for (let i = 0; i < 5; i++)
             box(0xe7b481, 0, 0.075, back - 0.24 + i * 0.12, 0.75, 0.014, 0.018);
-          part("tube", wood, -0.21, 0.32, back, 0.08, 0.6, 0.08);
-          part(
-            "stone",
-            seed % 3 ? 0x438244 : 0xd98b40,
-            -0.21,
-            0.64,
-            back,
-            0.54,
-            0.67,
-            0.55,
-          );
           bush(0.24, back + 0.18, 0.37);
           if (d >= 5 && seed % 3 === 1) {
             // A shaded picnic table and stepping stones.
@@ -310,8 +300,6 @@ export function garden(g, o, w, d) {
               for (let i = -1; i <= 1; i++)
                 box(milk, -0.17, 0.052, z + i * 0.35, 0.26, 0.052, 0.28);
               for (const i of [-1, 1]) bush(0.24, z + i * 0.38, 0.33);
-              part("tube", wood, 0.22, 0.42, z, 0.061, 0.78, 0.061);
-              part("stone", 0x498251, 0.22, 0.85, z, 0.51, 0.83, 0.51);
             }
             for (const x of [-0.14, 0.14])
               part("tube", slate, x, 0.182, back + 0.7, 0.029, 0.21, 0.029);
@@ -342,6 +330,12 @@ export function garden(g, o, w, d) {
       }
     },
   );
+  if (compact && d > 2) {
+    const back = -d/2+0.45;
+    gardenTree(yard,-0.21,back,0.26,1.04,seed);
+    if (d >= 7 && seed % 3 === 2)
+      gardenTree(yard,0.22,back+3.24,0.24,1.23,seed);
+  }
   yard.name = fenced ? "Picket garden" : "Open garden";
   g.add(yard);
 }

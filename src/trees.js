@@ -149,3 +149,25 @@ export function woodland(woods,height,reduced) {
     return {m,spots,source:m.instanceMatrix.array.slice()};
   });
 }
+
+// Narrow ornamental varieties keep branches out of the drive and next lot.
+// Use a common geometry per lot so the renderer can batch paired trees.
+export function gardenTree(group,x,z,radius,height,seed,pine=false) {
+  const geo=geometry(pine,false,Math.abs(Math.round(seed))%3);
+  if (!geo.userData.radius) {
+    const pos=geo.attributes.position;
+    let r=0;
+    for(let i=0;i<pos.count;i++) r=Math.max(r,Math.hypot(pos.getX(i),pos.getZ(i)));
+    geo.userData.radius=r;
+    geo.computeBoundingBox();
+  }
+  const m=new T.Mesh(geo,paint);
+  m.name="Garden tree";
+  m.position.set(x,0.055,z);
+  m.rotation.y=seed*2.4+x*7+z;
+  const width=radius/geo.userData.radius;
+  m.scale.set(width,height/geo.boundingBox.max.y,width);
+  m.castShadow=m.receiveShadow=true;
+  m.userData.essential=true;
+  group.add(m);
+}

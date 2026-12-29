@@ -39,3 +39,25 @@ test("trees reuse one mesh geometry per variant and only foliage changes season"
   }
   assert.equal(g.children.length,4);
 });
+
+import { make } from "./src/sim.js";
+import { model, batch } from "./src/models.js";
+test("built-in trees stay within compact gardens and larger lots after batching",()=>{
+  for (const [type,lotW,lotD,roomsPerFloor] of [
+    ["flat",1,7],["flat",3,5],["flat",5,7],["flat",7,7,5],["company",5,5],
+  ]) {
+    const root=model({...make(type,0,0),lotW,lotD,roomsPerFloor});
+    const trees=[];
+    root.traverse(m=>{if(m.name==="Garden tree") trees.push(m);});
+    assert.ok(trees.length>0);
+    for (const t of trees) {
+      const r=t.scale.x*t.geometry.userData.radius;
+      assert.ok(Math.abs(t.position.x)+r<=lotW/2);
+      assert.ok(Math.abs(t.position.z)+r<=lotD/2);
+    }
+    const draws=[];
+    batch(root).traverse(m=>{if(m.geometry===trees[0].geometry) draws.push(m);});
+    assert.equal(draws.length,1);
+    assert.equal(draws[0].count||1,trees.length);
+  }
+});

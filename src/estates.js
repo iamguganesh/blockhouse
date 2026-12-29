@@ -1,3 +1,4 @@
+import { gardenTree } from "./trees.js";
 import { homeDrive } from "./driveways.js";
 import { miniature } from "./miniatures.js";
 
@@ -29,11 +30,6 @@ export function estate(o) {
     const stone = 0xbcb8ab, asphalt = 0x666b6e;
     box(house ? [0x81965b,0x738d53,0x879959,0x788d59][variant] : asphalt,
       0,-0.46,0,w,1,d);
-    const tree = (tx,tz,r) => {
-      p("tube",0x66503d,tx,0.53,tz,0.12,1,0.12);
-      for (const [i,j,k,tint] of [[0,0,1.43,0x477049],[-0.24,0.11,1.21,0x3c653d],[0.24,-0.08,1.35,0x618448],[0,0,1.75,0x759447]])
-        p("stone",tint,tx+i*r,k*r,tz+j*r,r*0.92,r,r*0.88);
-    };
     const bay = (bx,bz,occupied) => {
       box(house ? stone : asphalt,bx,0.055,bz,1.07,0.04,1.88);
       for (const i of [-1,1]) {
@@ -56,11 +52,9 @@ export function estate(o) {
       box(stone,path,0.065,curb-front/2-0.14,0.44,0.06,front+0.28);
       box(variant%2 ? 0x84735f : 0x49683d,0,0.27,-curb+0.08,w,0.46,0.13);
       if (side) {
-        tree(drive,curb-2.97,0.83);
         box(0x4c703e,w/2-0.08,-0.02+0.25,-1.1,0.14,0.42,d-2.2);
-      } else tree(-w/2+0.45,curb-0.79,0.63);
+      }
       if (z-depth/2+curb > 1.35) {
-        tree(-w/2+0.75,-curb+0.83,0.92);
         box(0xb39b7e,0.35,0.09,z-depth/2-0.58,1.25,0.1,1.1);
         p("tube",0xe8d4ac,0.35,0.45,z-depth/2-0.58,0.58,0.09,0.58);
         p("tube",0x524e48,0.35,0.28,z-depth/2-0.58,0.07,0.35,0.07);
@@ -80,12 +74,21 @@ export function estate(o) {
       for (const i of [-1,1]) {
         const bx = i*(w/2-0.62);
         box(0x708752,bx,0.09,curb-1,1.12,0.1,1.96);
-        tree(bx,curb-1,0.76);
       }
       bay(drive,curb-1,false);
       if (w>=7) bay(-1.72,curb-1,variant===1);
     }
   });
+  const curb = d/2;
+  if (house) {
+    if (side) gardenTree(yard,drive,curb-2.97,0.63,2.15+variant*0.1,variant);
+    else gardenTree(yard,-w/2+0.45,curb-0.79,0.41,1.52,variant);
+    if (z-depth/2+curb > 1.35)
+      gardenTree(yard,-w/2+0.75,-curb+0.83,0.68,2.33,variant);
+  } else if (!factory) {
+    for (const i of [-1,1])
+      gardenTree(yard,i*(w/2-0.62),curb-1,0.52,1.94,variant,variant===3);
+  }
   yard.name = name;
   return { yard, ...layout };
 }
