@@ -6,6 +6,7 @@ import {
   modelKey,
 } from "./viewBudget.js";
 import { footprintTest } from "./life.js";
+import { evacuate } from "./bunkers.js";
 import { dailyReport, businessReport } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
 import { loadSack, cargoMotion } from "./models.js";
@@ -917,7 +918,7 @@ function watchTrip(t) {
 }
 function emergencyActions() {
   const e = activeIncident(state);
-  if (!e || e.safe) return [];
+  if (!e || e.safe || e.crew) return [];
   const trip = assigned(state);
   const option = responseOption(state);
   const cost = units[e.service] ? option?.price : e.loss / 4;
@@ -5760,6 +5761,7 @@ function daily() {
 }
 function hour() {
   const h = Math.floor(state.clock);
+  evacuate(state);
   if (h % 6 === 0) state.weather = forecast(state.day, h);
   const fares = ferryTrip(state, state.census.population, pierLinked);
   if (fares) {

@@ -9,6 +9,7 @@ import { lifeDay } from "./stories.js";
 import { initLand } from "./land.js";
 import { payday } from "./banking.js";
 import { utilities, neighbourhoodDay } from "./utilities.js";
+import { aftershock } from "./bunkers.js";
 import { civicDay } from "./civic.js";
 import { network, accessRoute } from "./roads.js";
 import { closeMonth } from "./progress.js";
@@ -428,6 +429,7 @@ export function accrue(s) {
 export function tick(s, random = Math.random) {
   s.notice = "";
   s.day++;
+  aftershock(s, random);
   payday(s);
   s.weather = forecast(s.day, 0);
   for (const o of s.objects)

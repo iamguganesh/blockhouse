@@ -1,3 +1,4 @@
+import { aftershock, isQuake } from "./bunkers.js";
 import { bankDistance } from "./river.js";
 import { units, dispatch } from "./dispatch.js";
 import { ITEMS } from "./config.js";
@@ -95,7 +96,7 @@ export function hire(o, p, residents) {
   return true;
 }
 export function respond(s) {
-  if (units[s.incident?.service]) return;
+  if (isQuake(s.incident) || units[s.incident?.service]) return;
   if (s.incident && !s.incident.safe) {
     const event = s.incident;
     const target = s.objects.find((o) => o.id === event.target);
@@ -158,6 +159,11 @@ export function startIncident(s, rule, target) {
     witness: target.units?.flatMap((u) => u.family || [])[0]?.name,
     guarded: !!target.rich,
   };
+  if (s.economy && rule.type === "shelter") {
+    incident.epicenter = { x: target.x, z: target.z };
+    incident.radius = 24;
+    incident.safe = false;
+  }
   s.incident = incident;
   if (incident.safe)
     incident.response = protectedBy ? ITEMS[rule.type].name : "Estate security";
@@ -166,9 +172,10 @@ export function startIncident(s, rule, target) {
 export function rescue(s) {
   const e = s.incident;
   if (units[e?.service]) return dispatch(s);
-  if (!e || e.safe || s.money < e.loss / 4) return false;
+  if (!e || e.safe || e.crew || s.money < e.loss / 4) return false;
   s.money -= e.loss / 4;
-  e.safe = true;
+  if (isQuake(e)) e.crew = true;
+  else e.safe = true;
   e.response = "Emergency crew";
   return true;
 }
@@ -178,7 +185,9 @@ export function civicDay(s, random = Math.random) {
       o.sales = (o.sales || 0) + o.staff * (o.type === "store" ? 5 : 12);
   const e = s.incident;
   if (e) {
+    if (isQuake(e)) aftershock(s, random);
     const o = s.objects.find((b) => b.id === e.target);
+    if (isQuake(e) && e.crew) e.loss = Math.round(e.loss * 0.5);
     if (o && !e.safe) {
       if (e.service === "security") {
         if (e.warned || e.guarded) e.loss = Math.round(e.loss / 2);
@@ -200,6 +209,8 @@ export function civicDay(s, random = Math.random) {
     s.lastIncident = { ...e, cancelled: !o };
     delete s.incident;
     s.safeUntil = s.day + 3;
+    if (e.result) return "Earthquake · " + e.result.sheltered + " sheltered · " +
+      e.result.survivors + " survived · " + e.result.deaths + " deaths";
     return !o
       ? ""
       : e.risk +

@@ -11,6 +11,7 @@ export function hazard(s, home, person, random) {
   }[e?.service];
   if (
     accident &&
+    !e.epicenter &&
     e.target === home.id &&
     !e.safe &&
     !e.fatality &&
