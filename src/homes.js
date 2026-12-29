@@ -133,14 +133,13 @@ function storey(style, upper, upgraded) {
         box(milk, x, 0.67, 2.27, w, 0.072, 0.09);
     }
     if (!upper) {
-      box(0x819861, 0, -0.135, 0, 4.85, 0.22, 4.84);
-      box(0xc4b3a1, 0, -0.08, -0.2, 3.94, 0.16, 3.56);
+      box(0xa49987, 0, -0.085, -0.2, 3.94, 0.17, 3.56);
       for (let i = 0; i < 3; i++)
-        box(0xe5d4bd, -0.82, 0.012, 1.79 + i * 0.262, 0.92, 0.065, 0.226);
+        box(0xd0c5b3, -0.82, -0.065 - i * 0.019, 1.79 + i * 0.262, 0.92, 0.137 - i * 0.038, 0.25);
       if (modern) {
         for (const x of [-1.86, 1.94]) {
-          p("taper", slate, x, 0.22, 2.12, 0.48, 0.45, 0.48);
-          p("stone", 0x356f49, x, 0.75, 2.12, 0.58, 1.13, 0.58);
+          p("taper", slate, x, 0.09, 2.12, 0.48, 0.45, 0.48);
+          p("stone", 0x356f49, x, 0.62, 2.12, 0.58, 1.13, 0.58);
         }
         box(wood, 0.86, 0.28, 2.24, 1.27, 0.1, 0.35);
         for (const x of [0.39, 1.33])
@@ -151,7 +150,7 @@ function storey(style, upper, upgraded) {
           : style === 4
             ? [0.43, 1.33]
             : [-1.83, 0.49, 1.42]) {
-          box(wood, x, 0.16, 2.12, 0.68, 0.31, 0.52);
+          box(wood, x, 0.09, 2.12, 0.68, 0.44, 0.52);
           for (let j = -1; j <= 1; j++) {
             p(
               "stone",
@@ -182,7 +181,7 @@ export function home(g, o, glass) {
   const modern = o.style === 3 || o.style === 6;
   for (let i = 0; i < o.floors; i++) {
     const floor = storey(o.style, i > 0, o.units[i].quality > 1);
-    floor.position.y = 0.26 + i * 1.7;
+    floor.position.y = 0.14 + i * 1.7;
     g.add(floor);
     const y = floor.position.y + 0.89;
     glass(0.95, y, modern ? 1.995 : 1.635, modern ? 1.29 : 0.88, 0.84);
@@ -193,7 +192,7 @@ export function home(g, o, glass) {
     }
   }
   const cap = crown(o.style);
-  cap.position.y = 0.26 + o.floors * 1.7;
+  cap.position.y = 0.14 + o.floors * 1.7;
   g.add(cap);
 }
 

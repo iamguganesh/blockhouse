@@ -71,3 +71,25 @@ test("adjacent homes share a lawn seam, terrain UVs and seasonal colors", () => 
           0.001,
       );
 });
+
+test("a shallow house connects the steps to the sidewalk without a full garden platform", () => {
+  const home = model({
+    ...make("flat", 0, 0),
+    style: 4,
+    lotW: 3,
+    lotD: 3,
+    roadId: 1,
+  });
+  const link = home.getObjectByName("Sidewalk connection");
+  assert.ok(link);
+  assert.ok(
+    Math.abs(
+      link.position.z + (Math.cos(link.rotation.x) * link.scale.z) / 2 - 2.22,
+    ) < 0.001,
+  );
+  assert.ok(
+    Math.abs(
+      link.position.z - (Math.cos(link.rotation.x) * link.scale.z) / 2 - 1.5,
+    ) < 0.001,
+  );
+});

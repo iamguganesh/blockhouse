@@ -1093,6 +1093,15 @@ export function model(o, exits = [], profile) {
     add(field, 0x586572, -0.35, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
     return g;
   }
+  // Keep the path level with the entrance at one end and curb at the other.
+  function apron(u, width, color, start = 0.07) {
+    const run = 0.72, v = d/2 + run;
+    const delta = height(o.x+c*u+s*v, o.z-s*u+c*v) + 0.18 - b.position.y - start;
+    const slab = add(b, color, u, start-0.025+delta/2, d/2+run/2,
+      width, 0.05, Math.hypot(run, delta));
+    slab.rotation.x = -Math.atan2(delta, run);
+    slab.name = "Sidewalk connection";
+  }
   if (o.lotD >= 5 && o.lotW >= (t === "flat" && !o.roomsPerFloor ? 3 : 5)
       && ["flat", "company", "factory"].includes(t)) {
     const { yard,x,z,span,depth,scaleY,drive,path,factory } = estate(o);
@@ -1100,16 +1109,7 @@ export function model(o, exits = [], profile) {
     const shell = model({...o, lotW:undefined, lotD:undefined, shell:true}).children[0];
     shell.position.set(x,0.06,z);
     shell.scale.set(span/ITEMS[t].w, scaleY, depth/ITEMS[t].d);
-    // Bridge the setback between the reserved lot and the sidewalk, even
-    // when the level foundation sits above a sloping street.
     if (o.roadId) {
-      const apron = (u,width,color) => {
-        const run=0.72, v=d/2+run;
-        const delta=height(o.x+c*u+s*v,o.z-s*u+c*v)+0.18-b.position.y-0.07;
-        const slab=add(b,color,u,0.047+delta/2,d/2+run/2,
-          width,0.05,Math.hypot(run,delta));
-        slab.rotation.x=-Math.atan2(delta,run);
-      };
       apron(drive,factory ? 1.55 : 1.09,factory ? 0x666b6e : 0xbcb8ab);
       if (!factory) apron(path,0.44,0xbcb8ab);
     }
@@ -1589,6 +1589,8 @@ export function model(o, exits = [], profile) {
       return g;
     }
     if (!o.shell) garden(b, o, w, d);
+    if (o.roadId && o.lotW && !o.roomsPerFloor && !o.shell)
+      apron(-0.16 * w, 0.44, 0xbcb8ab, 0.06);
     const house = sub(b, 0, 0, 0);
     // A larger plot adds garden space instead of inflating the roof.
     const span = Math.min(w, 5.8 + ((o.style || 0) % 3) * 0.45),

@@ -49,7 +49,10 @@ export function estate(o) {
 
       box(stone,drive,0.052,curb-1,1.21,0.035,2);
       bay(drive,curb-1,false);
-      box(stone,path,0.065,curb-front/2-0.14,0.44,0.06,front+0.28);
+      const steps = Math.ceil((front + 0.28) / 0.44);
+      const tile = (front + 0.28) / steps;
+      for (let i = 0; i < steps; i++)
+        box(i % 2 ? stone : 0xc6c1b3, path, 0.057, curb-(i+0.5)*tile, 0.44, 0.047, tile-0.014);
       box(variant%2 ? 0x84735f : 0x49683d,0,0.27,-curb+0.08,w,0.46,0.13);
       if (side) {
         box(0x4c703e,w/2-0.08,-0.02+0.25,-1.1,0.14,0.42,d-2.2);
