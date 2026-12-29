@@ -1,3 +1,5 @@
+import { tree } from "./trees.js";
+export { tree, treeSeason } from "./trees.js";
 import { storefront } from "./storefronts.js";
 import { estate } from "./estates.js";
 import { bunkerModel } from "./quakeView.js";
@@ -111,103 +113,6 @@ const DARK = 0x273947,
   WOOD = 0x9b6b43,
   TRIM = 0xfff1dc,
   GLASS = 0x508299;
-const leaves = new Map();
-let season = 0;
-function tint({ material, pine, color }) {
-  material.color.copy(color);
-  if (season === 2 && !pine)
-    material.color.multiply(new THREE.Color().setRGB(3.2, 0.52, 0.28));
-  if (season === 3) {
-    if (material.vertexColors) material.color.setRGB(1.1, 1.22, 1.45);
-    else material.color.lerp(new THREE.Color(0xe2edf4), 0.79);
-  }
-}
-export function treeSeason(index) {
-  season = index;
-  for (const entry of leaves.values()) tint(entry);
-}
-export function tree(g, x, z, pine) {
-  const first = g.children.length;
-  const crown = miniature("crown" + !!pine, (p) => {
-    for (const side of [-1, 1])
-      p(
-        "tube",
-        0x765038,
-        0.19 * side,
-        1.06,
-        0,
-        0.088,
-        0.623,
-        0.088,
-        0,
-        0,
-        -side * 0.71,
-      );
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4,
-        r = pine ? 0.36 : 0.53;
-      if (pine)
-        p(
-          "taper",
-          i % 2 ? 0x376e52 : 0x498353,
-          r * Math.cos(a),
-          1.14 + (i % 3) * 0.25,
-          r * Math.sin(a),
-          0.49,
-          0.63,
-          0.47,
-        );
-      else
-        p(
-          "stone",
-          [0x48834a, 0x70a750, 0x89b954][i % 3],
-          r * Math.cos(a),
-          1.51 + (i % 3) * 0.265,
-          r * Math.sin(a),
-          0.73,
-          0.69,
-          0.76,
-        );
-    }
-  });
-  crown.position.set(x, 0, z);
-  g.add(crown);
-  add(g, 0x7a5236, x, 0.6, z, 0.22, 1.2, 0.22, pole);
-  if (pine)
-    [0, 1, 2].forEach((i) =>
-      add(
-        g,
-        [0x3f7048, 0x4b8052, 0x5a905c][i],
-        x,
-        1.3 + i * 0.5,
-        z,
-        1.5 - i * 0.35,
-        0.9,
-        1.5 - i * 0.35,
-        cone,
-      ),
-    );
-  else
-    [
-      [0, 1.5, 0, 1.3, 0x4f8a52],
-      [0.4, 1.8, 0.15, 0.9, 0x6aa35a],
-      [-0.35, 1.9, -0.2, 0.8, 0x86b866],
-      [0.05, 2.2, 0, 0.7, 0x97c470],
-    ].forEach(([a, y, b, s, c]) => add(g, c, x + a, y, z + b, s, s, s, ball));
-  // Separate the foliage material from the same paint on other buildings.
-  for (const m of g.children.slice(first)) {
-    if (m.geometry === pole) continue;
-    const key = m.material.id + ":" + !!pine;
-    if (!leaves.has(key)) {
-      const material = m.material.clone();
-      animateMaterial(material, "wind");
-      const entry = { material, pine, color: m.material.color.clone() };
-      leaves.set(key, entry);
-      tint(entry);
-    }
-    m.material = leaves.get(key).material;
-  }
-}
 function bench(g, x, z, r) {
   const s = sub(g, x, 0, z, r);
   [-0.12, 0.12].forEach((v) => add(s, WOOD, 0, 0.45, v, 1.4, 0.07, 0.2));
@@ -1897,7 +1802,7 @@ export function model(o, exits = [], profile) {
     lens.name = "Streetlight lens";
     lens.userData.essential = true;
   }
-  if (t === "tree") tree(b, 0, 0, o.id.charCodeAt(o.id.length - 1) % 2);
+  if (t === "tree") tree(b, 0, 0, o.id.charCodeAt(o.id.length - 1) % 2, 0.72, o.x*37+o.z*53);
   if (t === "bench") bench(b, 0, 0, 0);
   if (t === "fence")
     for (let x = -1.4; x <= 1.4; x += 0.35) {

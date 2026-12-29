@@ -38,7 +38,8 @@ import { assess } from "./wellbeing.js";
 import { curbSnap } from "./footways.js";
 import { placementGhost } from "./feel/ghost.js";
 import { feedback } from "./feel/feedback.js";
-import { animateMaterial, skyMotion } from "./feel/atmosphere.js";
+import { woodland } from "./trees.js";
+import { skyMotion } from "./feel/atmosphere.js";
 import { diorama } from "./feel/diorama.js";
 import { citymap } from "./citymap.js";
 import { radius } from "./noise.js";
@@ -488,7 +489,6 @@ function scatter(geo, color, spots, lift, sx, sy) {
   });
   m.computeBoundingSphere();
   foliage.push({ m, spots, source: m.instanceMatrix.array.slice() });
-  if (!reduced && lift > 1 && sy > 1) animateMaterial(m.material, "wind");
   m.userData.groundCover = sy < 1;
   m.castShadow = sy > 1;
   m.receiveShadow = true;
@@ -521,41 +521,10 @@ for (let i = 0; i < 850; i++) {
     woods.push([x,z,0.8+rnd()*0.9]);
 }
 const clearance = forestIndex(woods);
-scatter(
-  new THREE.CylinderGeometry(0.5, 0.7, 1, 7),
-  0x74503a,
-  woods,
-  0.5,
-  0.35,
-  1.2,
-);
-const pines = woods.filter((_, i) => i % 3 !== 0);
-for (const [y, r, h, color] of [
-  [1.54, 2.03, 1.8, 0x245548],
-  [2.1, 1.73, 1.7, 0x327457],
-  [2.75, 1.21, 1.69, 0x4e9060],
-])
-  scatter(new THREE.ConeGeometry(0.5, 1, 9), color, pines, y, r, h);
-const crowns = woods.filter((_, i) => i % 3 === 0);
-const canopy = new THREE.IcosahedronGeometry(0.5, 1);
-for (let j = 0; j < 4; j++)
-  scatter(
-    canopy,
-    [0x448346, 0x68a553, 0x649753, 0x83b55d][j],
-    crowns.map(([x, z, k], i) => {
-      const angle = i * 7 + j * 2.1,
-        r = j === 3 ? 0 : k * 0.58;
-      return [
-        x + r * Math.cos(angle),
-        z + r * Math.sin(angle),
-        k * (0.93 + 0.1 * Math.sin(i * 11 + j)),
-        crowns[i],
-      ];
-    }),
-    j === 3 ? 2.87 : 2.02 + 0.1 * j,
-    1.92,
-    1.82,
-  );
+for (const stand of woodland(woods,height,reduced)) {
+  foliage.push(stand);
+  scene.add(stand.m);
+}
 const shade = new THREE.InstancedMesh(
   new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({
@@ -5696,24 +5665,6 @@ function outline() {
   landKey = key;
   const season = seasonIndex(state.day);
   treeSeason(season);
-  const canopyColors = [
-    [0x448346, 0x68a553, 0x649753, 0x83b55d],
-    [0x216448, 0x438647, 0x589643, 0x76a545],
-    [0xb53d21, 0xdc6726, 0xef9c31, 0xffc749],
-    [0x718e87, 0xadc2ba, 0xc5d9d6, 0xe6f2f7],
-  ];
-  foliage
-    .slice(4, 8)
-    .forEach(({ m }, i) => m.material.color.setHex(canopyColors[season][i]));
-  foliage
-    .slice(1, 4)
-    .forEach(({ m }, i) =>
-      m.material.color.setHex(
-        (season === 3
-          ? [0x356258, 0x83a69e, 0xe2eef4]
-          : [0x245548, 0x327457, 0x4e9060])[i],
-      ),
-    );
   const pos = lg.attributes.position,
     colors = lg.attributes.color;
   for (let i = 0; i < pos.count; i++) {

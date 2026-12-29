@@ -26,8 +26,9 @@ export const motionGLSL = {
     `
  float gust=sin(uCityTime*1.84+dot(cityOrigin.xz,vec2(.35,.22)))+
  .36*sin(uCityTime*3.1+cityOrigin.z*.8);
- transformed.x+=.044*gust*smoothstep(-.58,.65,position.y);
- transformed.z+=.018*gust;
+ float bend=gust*smoothstep(.4,3.6,position.y);
+ transformed.x+=.063*bend;
+ transformed.z+=.024*bend;
  `,
   fan: `
  float phase=uCityTime*5.4;
