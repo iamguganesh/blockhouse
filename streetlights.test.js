@@ -28,3 +28,25 @@ test("bend edits resample the full arc without retaining old fixtures",()=>{
   assert.equal(streetlights([a],patterns[2]).length,2);
   assert.deepEqual(streetlights([]),[]);
 });
+
+import { lightRoads } from "./src/streetlights.js";
+import { roadProfiles, pavement, roadWeather } from "./src/roadmesh.js";
+test("road lighting crosses a join and rain dries gradually without rebuilding pavement",()=>{
+  const a=make("road",0,0,0,10),b=make("road",10,0,0,10);
+  const profiles=roadProfiles([a,b]);
+  lightRoads(profiles,streetlights([a,b],patterns[0],profiles));
+  for(const road of [a,b]){
+    const m=pavement(road,profiles.get(road));
+    const {position,street}=m.geometry.attributes;
+    assert.equal(street.count,position.count);
+    assert.ok(street.array.every(Number.isFinite));
+    assert.ok(Array.from({length:street.count},(_,i)=>street.getZ(i)).some(v=>v>0.7));
+    const shader={uniforms:{},vertexShader:"",fragmentShader:""};
+    m.material.onBeforeCompile(shader);
+    roadWeather("Rain",0,12,10);
+    const {value}=shader.uniforms.roadSky;
+    assert.ok(value.y>0.95);
+    roadWeather("Clear",1,1,11);
+    assert.ok(value.y>0.8 && value.y<0.95);
+  }
+});

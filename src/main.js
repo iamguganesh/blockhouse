@@ -2,7 +2,7 @@ import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
 import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
-import { streetlights, lampView, patterns } from "./streetlights.js";
+import { lightRoads, streetlights, lampView, patterns } from "./streetlights.js";
 import { shops, walkRange, spendAt } from "./shops.js";
 import { demolitionPlan, demolish } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
@@ -89,7 +89,7 @@ import {
   collectionEnabled,
   wasteStart,
 } from "./progression.js";
-import { pavement, roadProfiles } from "./roadmesh.js";
+import { roadWeather, pavement, roadProfiles } from "./roadmesh.js";
 import { tollCost, rates, tollSite } from "./tolls.js";
 import { castShow } from "./models.js";
 import { quote } from "./purchases.js";
@@ -1185,6 +1185,7 @@ function draw() {
   const exits = through.rebuild(state.objects).entries.map((j) => j.x - h.x);
   const profiles = roadProfiles(state.objects);
   const lamps = streetlights(state.objects, state.lampPattern, profiles);
+  lightRoads(profiles,lamps);
   renderLamps(lamps);
   pools.invalidate(lamps);
   retainModels(world, state.objects, (o, old) => {
@@ -6353,6 +6354,7 @@ renderer.setAnimationLoop((now) => {
     : [];
   renderDispatch(dt * speed);
   traffic(dt * speed);
+  roadWeather(state.weather,light,dt*speed,reduced ? 0 : motionTime);
   pools.update(state, light, cam, through);
   sound.update(
     now,

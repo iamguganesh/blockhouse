@@ -158,7 +158,7 @@ export function nightLights(scene) {
         fixed.add(
           halo,
           x,
-          height(x, z) + y,
+          o.base != null && o.type==="lamp" ? o.base+2.803 : height(x, z)+y,
           z,
           r * 0.46,
           r * 0.46,
@@ -166,6 +166,7 @@ export function nightLights(scene) {
           color,
           intensity,
         );
+        if (o.type==="lamp" && o.base != null) return; // Lit directly on pavement.
         const px = x + sin * offset,
           pz = z + c * offset;
         fixed.add(

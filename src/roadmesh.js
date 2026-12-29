@@ -73,15 +73,53 @@ const material = new THREE.MeshLambertMaterial({
   vertexColors: true,
   side: THREE.DoubleSide,
 });
+// The same shader covers pavement and markings. Sample lamps at build time
+// and vary only three shared uniforms as daylight and weather change.
+const roadSky = {value:new THREE.Vector3()};
+export function roadWeather(weather,light,dt,time) {
+  const sky=roadSky.value;
+  sky.x=THREE.MathUtils.smoothstep(1-light,0.14,0.92);
+  sky.y=THREE.MathUtils.damp(sky.y,weather==="Rain"?1:0,weather==="Rain"?0.55:0.075,dt);
+  sky.z=time;
+}
+material.onBeforeCompile = shader => {
+  shader.uniforms.roadSky=roadSky;
+  shader.vertexShader="attribute vec4 street; varying vec4 road;\n"+shader.vertexShader
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nroad=street;");
+  shader.fragmentShader="uniform vec3 roadSky; varying vec4 road;\n"+shader.fragmentShader
+    .replace("#include <opaque_fragment>",`
+      float lamp=road.z*roadSky.x;
+      vec3 amber=vec3(1.,.62,.28);
+      outgoingLight+=lamp*amber*(.14+diffuseColor.rgb*.53);
+      if(roadSky.y>.01 && road.w>0.){
+        vec2 p=road.xy;
+        float pools=.46+.19*sin(3.3*p.x+sin(p.y*4.))+.17*sin(5.*p.y-p.x)
+          +.105*sin(11.*p.x+3.*p.y)+.08*sin(p.y*16.-p.x*6.);
+        float puddle=smoothstep(.56,.75,pools+.24*road.w)*roadSky.y;
+        vec2 cell=floor(p*2.4);
+        float phase=fract(roadSky.z*1.9+fract(sin(dot(cell,vec2(11.7,45.3)))*4375.));
+        float ring=abs(length(fract(p*2.4)-.5)-phase*.43);
+        float ripple=(1.-phase)*(1.-smoothstep(.01,.062,ring));
+        outgoingLight*=1.-.29*roadSky.y;
+        outgoingLight+=puddle*(vec3(.10,.15,.19)*(1.-.87*roadSky.x)
+          +lamp*amber*.36+vec3(.13)*ripple);
+      }
+      #include <opaque_fragment>`);
+};
 // Sweep all pavement, shoulder and lane strips into a single draw call.
 export function pavement(o, profile, preview) {
   const rows = sections(o, profile),
     positions = [],
-    colors = [],
+    colors = [], street=[],
     indices = [];
   const c = Math.cos(o.a),
     s = Math.sin(o.a);
-  function strip(width, color, offset, lift, path = rows) {
+  function surface(x,z,wet) {
+    let nearest=20;
+    for (const [u,v] of profile?.lights || []) nearest=Math.min(nearest,(x-u)**2+(z-v)**2);
+    street.push(o.x+c*x+s*z,o.z-s*x+c*z,(1-nearest/20)**2,wet);
+  }
+  function strip(width, color, offset, lift, path = rows, wet=false) {
     const rgb = new THREE.Color(color);
     for (let i = 0; i < path.length; i++) {
       const [u, v, nx, nz] = path[i],
@@ -94,6 +132,7 @@ export function pavement(o, profile, preview) {
           height(o.x + c * x + s * z, o.z - s * x + c * z) + lift,
           z,
         );
+        surface(x,z,wet ? 0.05+Math.abs(d)/(o.wide?2.2:1.1) : 0);
         colors.push(rgb.r, rgb.g, rgb.b);
       }
       if (i) indices.push(j - 2, j - 1, j, j, j - 1, j + 1);
@@ -165,7 +204,7 @@ export function pavement(o, profile, preview) {
     paving(0, 0.86, 0.09);
     for (const side of [-1, 1]) strip(0.075, 0xb28260, 0.463 * side, 0.094);
   } else if (o.wide) {
-    strip(4.4, 0x414c59, 0, 0.12);
+    for (const side of [-1,1]) strip(2.2,0x414c59,side*1.1,0.12,rows,true);
     for (const side of [-1, 1]) {
       strip(0.56, 0xd2d0c9, side * 2.48, 0.17);
       paving(side * 2.48, 0.51, 0.18);
@@ -176,7 +215,7 @@ export function pavement(o, profile, preview) {
       dashes(side * 1.1, 0.065, 0xeeeade);
     }
   } else {
-    strip(2.2, surfaces[o.surface || "asphalt"].color, 0, 0.1);
+    for (const side of [-1,1]) strip(1.1,surfaces[o.surface || "asphalt"].color,side*0.55,0.1,rows,true);
     for (const side of [-1, 1]) {
       if (o.level >= 2) strip(0.055, 0xf5c043, side * 1.065, 0.15);
       if (o.level >= 3) strip(0.057, 0xfff1bc, side * 0.083, 0.145);
@@ -197,6 +236,7 @@ export function pavement(o, profile, preview) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute("street",new THREE.Float32BufferAttribute(street,4));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, preview || material);

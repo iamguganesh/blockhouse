@@ -63,7 +63,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
           const u=x-o.x,v=z-o.z,c=Math.cos(o.a),s=Math.sin(o.a);
           return Math.abs(u*c-v*s)<o.len/2 && Math.abs(u*s+v*c)<box2(o).d/2;
         })) continue;
-        result.push({type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side});
+        result.push({type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side,base:height(x,z)+(span.r.wide?0.17:span.r.surface && span.r.surface!=="asphalt"?0.12:0.16)});
       }
     }
   }
@@ -86,7 +86,7 @@ export function lampView(scene, template) {
       part.updateMatrix();
       const instances=new T.InstancedMesh(part.geometry,part.material,lamps.length);
       lamps.forEach((o,i)=>{
-        pose.position.set(o.x,height(o.x,o.z)+0.12,o.z);
+        pose.position.set(o.x,o.base-0.025,o.z);
         pose.rotation.y=o.a;
         pose.updateMatrix();
         instances.setMatrixAt(i,matrix.multiplyMatrices(pose.matrix,part.matrix));
@@ -94,4 +94,31 @@ export function lampView(scene, template) {
       group.add(instances);
     }
   };
+}
+
+// Include neighbouring segments so pools of light continue around a bend.
+export function lightRoads(profiles,lamps) {
+  const bins=new Map();
+  for (const o of lamps) {
+    const x=o.x+1.42*Math.sin(o.a), z=o.z+1.42*Math.cos(o.a);
+    const key=Math.floor(x/8)+":"+Math.floor(z/8);
+    if (!bins.has(key)) bins.set(key,[]);
+    bins.get(key).push([x,z]);
+  }
+  for (const [r,profile] of profiles) {
+    const c=Math.cos(r.a),s=Math.sin(r.a), near=new Set();
+    const n=Math.ceil(r.len/4);
+    for(let i=0;i<=n;i++) {
+      const along=(i/n-0.5)*r.len;
+      const x=Math.floor((r.x+c*along)/8), z=Math.floor((r.z-s*along)/8);
+      for(let u=x-1;u<=x+1;u++) for(let v=z-1;v<=z+1;v++) {
+        for(const point of bins.get(u+":"+v)||[]) near.add(point);
+      }
+    }
+    profile.lights=[];
+    for(const [x,z] of near) {
+      const a=(x-r.x)*c-(z-r.z)*s, b=(x-r.x)*s+(z-r.z)*c;
+      if(Math.abs(a)<=r.len/2+5 && Math.abs(b)<7) profile.lights.push([a,b]);
+    }
+  }
 }
