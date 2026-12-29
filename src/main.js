@@ -1,3 +1,4 @@
+import { signIcon } from "./shopSigns.js";
 import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
 import { streetlights, lampView, patterns } from "./streetlights.js";
@@ -5098,7 +5099,7 @@ function bar() {
         card.className = "tile" + (props?.rich ? " premium" : "");
         card.innerHTML =
           '<img alt="" src="' +
-          icons[key] +
+          (name === "Stores" ? signIcon(props.special) : icons[key]) +
           '"><span>₹' +
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +

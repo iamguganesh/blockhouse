@@ -45,7 +45,7 @@ test("one shop covers a whole street until capacity or distance requires another
 
 import { fresh } from "./fixture.js";
 import { people, routines, settle } from "./src/life.js";
-import { distributeCustomers } from "./src/shops.js";
+import { distributeCustomers, shops, shoppingNeed } from "./src/shops.js";
 
 test("a fruit errand passes a closer vegetable store and prefers the nearest fruit seller",()=>{
   const s=fresh();
@@ -145,4 +145,21 @@ test("a walk across the block reaches the requested specialty on the next street
   resolveVisits(s);
   assert.equal(p.shopped,s.day);
   assert.equal(fruit.sales,8);
+});
+
+test("specialty stores enter the daily rotation and attract matching errands", () => {
+  const customer = {id: 12};
+  const rotation = shops.map((_, i) => shoppingNeed(customer, i + 1, shops));
+  assert.equal(new Set(rotation).size, shops.length);
+  for (const spec of shops.slice(6)) {
+    const s = fresh(), shop = {...make("store",14,-3), ...spec};
+    s.objects.push(make("store",6,-3),shop);
+    settle(s);
+    s.clock = 9;
+    const p = people(s)[0];
+    Object.assign(p,{errand:spec.special,errandDay:s.day});
+    routines(s);
+    assert.equal(p.dest,shop.id);
+    assert.equal(p.why,spec.errand);
+  }
 });
