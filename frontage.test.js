@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { frontage, lots, selection } from "./src/frontage.js";
+import { footprintsOverlap, frontage, lots, selection } from "./src/frontage.js";
 import { fresh, make, normalize } from "./src/sim.js";
 import { facility } from "./src/life.js";
 import { growZones, cancelZone } from "./src/zone.js";
@@ -11,17 +11,17 @@ test("one filled street grows mixed sizes with doors facing its pavement", () =>
   const plots = lots(selection(cells, cells[0], null, "Fill"));
   assert.deepEqual(
     plots.map((p) => p[3]),
-    [15, 1],
+    [5, 5, 5],
   );
   const s = fresh();
   s.objects.push(r);
   s.zones = [{ plots, kind: "house" }];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const o = growZones(s, 4);
     assert.ok(Math.abs(facility(o).entrance.x) < 2);
   }
   normalize(s);
-  assert.equal(s.objects.at(-1).lotW, 1);
+  assert.equal(s.objects.at(-1).lotW, 5);
 });
 test("marquee and paint allow a small house but do not spawn behind another lot", () => {
   const four = selection(cells, cells[0], cells[5], "Marquee");
@@ -54,8 +54,8 @@ test("opposite four-row grids pack a full 8 by 8 block from either drag directio
     const selected = selection(grid, a, b, "Marquee");
     assert.equal(selected.length, 64);
     const plots = lots(selected);
-    assert.equal(plots.length, 1);
-    assert.deepEqual(plots[0].slice(3, 5), [15, 15]);
+    assert.equal(plots.length, 4);
+    for (const p of plots) assert.deepEqual(p.slice(3, 5), [7, 7]);
   }
 });
 test("a single curb cell is buildable, obstacles split lots and no rear lots appear", () => {
@@ -112,4 +112,21 @@ test("releasing a partially built zone refunds remaining reservations exactly on
   assert.equal(s.money, 40000);
   assert.equal(s.purchases.flat, 1);
   assert.ok(s.objects.includes(house));
+});
+
+test("a wide street keeps priority over a diagonal side road without duplicate cells", () => {
+  const major = { ...make("road",0,0,0,20), wide:true };
+  const minor = make("road",0,0,0.8,26);
+  const fits = q => ![major,minor].some(r => footprintsOverlap(q,r));
+  const grid = frontage([minor,major],fits);
+  assert.deepEqual(grid,frontage([major,minor],fits));
+  assert.ok(grid.some(q => q.road === minor.id));
+  const boxes = grid.map(q => ({...q,lotW:1.96,lotD:1.96}));
+  boxes.forEach((b,i) => assert.ok(!boxes.slice(i+1).some(q => footprintsOverlap(b,q))));
+});
+
+test("a stepped frontage preserves deep yards and balances five columns", () => {
+  const selected = cells.filter(q => q.strip === cells[0].strip && q.col < 7 &&
+    q.row < (q.col < 5 ? 3 : 2));
+  assert.deepEqual(lots(selected).map(p => p.slice(3,5)), [[5,5],[3,5],[3,3]]);
 });

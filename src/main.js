@@ -3240,7 +3240,7 @@ function placeRoad(points, finish = false) {
   if (finish) close();
   else if (build.type === "road")
     showCells(
-      frontage(state.objects.slice(-segments.length), fits),
+      frontage(state.objects, fits).filter(q => segments.some(r => r.id === q.road)),
       [],
       "house",
     );

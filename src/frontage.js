@@ -27,7 +27,23 @@ export function footprintsOverlap(a, b) {
 export const cell = 2;
 export function frontage(objects, fits) {
   const cells = [];
-  for (const road of objects) {
+  // Reserve whole columns from the curb out. Arterials win, then longer
+  // streets, with insertion order breaking ties on equal roads.
+  const roads = objects.filter(o => o.type === "road").sort((a,b) =>
+    Number(!!b.wide) - Number(!!a.wide) || b.len - a.len);
+  const bins = new Map();
+  function reserve(tile) {
+    const i = Math.floor(tile.x / 3), j = Math.floor(tile.z / 3);
+    for (let u = i-1; u <= i+1; u++)
+      for (let v = j-1; v <= j+1; v++)
+        if (bins.get(u + ":" + v)?.some(other => footprintsOverlap(tile, other)))
+          return false;
+    const key = i + ":" + j;
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(tile);
+    return true;
+  }
+  for (const road of roads) {
     if (
       road.type !== "road" ||
       road.highway ||
@@ -46,7 +62,8 @@ export function frontage(objects, fits) {
             v = (road.wide ? 3.9 : 2.8) + row * cell;
           const x = road.x + c * u - s * v,
             z = road.z - s * u - c * v;
-          if (!fits({ type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 })) break;
+          const tile = { type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 };
+          if (!fits(tile) || !reserve(tile)) break;
           cells.push({
             x,
             z,
@@ -144,71 +161,46 @@ function axes(origin) {
   ];
 }
 export function lots(cells, apartment = false, fits = () => true) {
-  const plots = [],
-    remaining = new Set(cells),
-    min = apartment ? 3 : 1;
-  // Sweep each pavement. Each rectangle starts at an actual curb, so no
-  // rear-only parcels are created. Greedily maximize area at each anchor.
-  const strips = new Map();
-  for (const q of cells)
-    if (q.row === 0) {
-      if (!strips.has(q.strip)) strips.set(q.strip, []);
-      strips.get(q.strip).push(q);
-    }
-  for (const edge of strips.values()) {
-    edge.sort((a, b) => a.col - b.col);
-    const start = edge[0],
-      project = axes(start),
-      grid = new Map();
-    for (const q of remaining) {
-      if (q.strip !== start.strip && Math.cos(q.a - start.a) > -0.99999)
-        continue;
-      const [u, v] = project(q),
-        x = Math.round(u / cell),
-        y = Math.round(v / cell);
-      if (
-        y < 0 ||
-        y > 7 ||
-        Math.abs(x * cell - u) > 0.05 ||
-        Math.abs(y * cell - v) > 0.45
-      )
-        continue;
-      if (q.strip !== start.strip && (y < 4 || q.row !== 7 - y)) continue;
-      grid.set(x * 8 + y, q);
-    }
-    for (const anchor of edge) {
-      if (!remaining.has(anchor)) continue;
-      const base = (anchor.col - start.col) * 8;
-      let limit = 8,
-        best;
-      for (let w = 1; w <= 8; w++) {
-        let d = 0;
-        while (d < limit && remaining.has(grid.get(base + (w - 1) * 8 + d)))
-          d++;
-        if (d < min) break;
-        limit = d;
+  const plots = [], strips = new Map();
+  const min = apartment ? 3 : 1;
+  // A column ends at its first gap. Never borrow another road's backyard.
+  for (const q of cells) {
+    if (!strips.has(q.strip)) strips.set(q.strip, new Map());
+    const cols = strips.get(q.strip);
+    if (!cols.has(q.col)) cols.set(q.col, []);
+    cols.get(q.col)[q.row] = q;
+  }
+  for (const cols of strips.values()) {
+    const depth = x => {
+      let d = 0;
+      while (d < 4 && cols.get(x)?.[d]) d++;
+      return d;
+    };
+    for (const start of [...cols.keys()].sort((a,b) => a-b)) {
+      const d = depth(start);
+      if (d < min) continue;
+      let run = 1;
+      while (depth(start + run) === d) run++;
+      // Balance a long frontage, avoiding a 4+1 split or a thin remainder.
+      const target = apartment && run === 5 ? 4 : Math.ceil(run / Math.ceil(run / 4));
+      const anchor = cols.get(start)[0];
+      let best;
+      for (let w = 1, limit = d; w <= 4; w++) {
+        limit = Math.min(limit, depth(start + w - 1));
+        if (limit < min) break;
         if (w < min) continue;
-        for (; d >= min && w * d > (best?.area || 0); d--) {
-          const end = grid.get(base + (w - 1) * 8 + d - 1);
-          const plot = [
-            (anchor.x + end.x) / 2,
-            (anchor.z + end.z) / 2,
-            anchor.a,
-            w * cell - 1,
-            d * cell - 1,
-            anchor.road,
-          ];
-          if (fits(plot, plots)) {
-            best = { plot, w, d, area: w * d };
-            break;
-          }
+        for (let h = limit; h >= min; h--) {
+          const end = cols.get(start + w - 1)[h - 1];
+          const plot = [(anchor.x + end.x)/2, (anchor.z + end.z)/2,
+            anchor.a, w * cell - 1, h * cell - 1, anchor.road];
+          const score = (h === d && w <= target ? 20 : 0) + w*h;
+          if ((!best || score > best.score) && fits(plot, plots))
+            best = { plot, w, score };
         }
       }
       if (!best) continue;
       plots.push(best.plot);
-      for (let i = 0; i < best.w; i++)
-        for (let j = 0; j < best.d; j++)
-          remaining.delete(grid.get(base + i * 8 + j));
+      for (let i = 0; i < best.w; i++) cols.delete(start+i);
     }
   }
   return plots;
