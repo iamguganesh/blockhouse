@@ -1,3 +1,4 @@
+import { homeDrive } from "./driveways.js";
 import { errandPlanner } from "./errands.js";
 import { shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
 import { arrangeDate, serveDate } from "./evening.js";
@@ -115,11 +116,19 @@ export function people(s) {
       for (const u of o.units) if (u.family) residents.push(...u.family);
   return residents;
 }
+export function carBays(o) {
+  const offset = homeDrive(o);
+  return offset == null ? facility(o) :
+    { capacity: 1, points: [local(o, offset, o.lotD / 2 - 1)], offset };
+}
 export function settle(s) {
+  const lots = [];
   for (const o of s.objects) {
     o.level ??= 1;
     o.cond ??= 100;
-    if (o.type === "parking") o.cars = [];
+    if (o.type === "parking") lots.push(o);
+    if (o.type === "parking" || homeDrive(o) != null) o.cars = [];
+    else if (o.type === "flat") delete o.cars;
   }
   for (const { o, u } of homes(s)) {
     if (!u.occupied) {
@@ -164,7 +173,7 @@ export function settle(s) {
     }
     u.family[0].budgetFactor ??= 0.8 + Math.random() * 0.4;
     delete u.listAfter;
-    const lot = s.objects
+    const lot = o.cars && !o.cars.length && o.cond > 0 ? o : lots
       .filter(
         (b) =>
           b.type === "parking" &&

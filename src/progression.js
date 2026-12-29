@@ -5,7 +5,7 @@ export const stages = [
     "Little Hamlet",
     0,
     "Local roads, shops, homes, water and power",
-    ["store", "lamp", "gate", "parking"],
+    ["store", "lamp", "gate"],
   ],
   [
     500,

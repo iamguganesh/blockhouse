@@ -2,7 +2,7 @@ import { laneGap, obstructed } from "./spacing.js";
 import { wet } from "./climate.js";
 import { speedFactor } from "./streets.js";
 import { stopGap } from "./junctions.js";
-import { facility } from "./life.js";
+import { carBays } from "./life.js";
 import { dist, driveway, network, rampPose } from "./roads.js";
 export { driveway };
 // Separating axes for two oriented footprints, including a small safety margin.
@@ -188,7 +188,7 @@ export function assignCars(state) {
   state.roadLayout = layout;
   state.vehicles = {};
   for (const lot of state.objects.filter((o) => o.cars)) {
-    const { capacity, points } = facility(lot);
+    const { capacity, points } = carBays(lot);
     lot.cars.forEach((id, i) => {
       const bay = points[i],
         old = previous[id];
@@ -214,7 +214,7 @@ export function assignCars(state) {
             lot: lot.id,
             bay,
             road,
-            scale: 3.65 / capacity,
+            scale: lot.type === "flat" ? 0.78 : 3.65 / capacity,
             ...road?.arrival[0],
             velocity: 0,
             angle: -Math.PI / 2,

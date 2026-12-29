@@ -1,3 +1,4 @@
+import { homeDrive } from "./driveways.js";
 import { miniature } from "./miniatures.js";
 
 // Street is local +Z. Keep a continuous pedestrian route to the curb,
@@ -17,7 +18,7 @@ export function estatePlan(o) {
     o.roomsPerFloor ? "Apartment court" : "Office plaza";
   const scaleY = Math.min(1,0.57+span/12);
   const path = house ? x-span*0.16 : factory ? 0 : -0.4;
-  const drive = house ? w/2-0.69 : factory ? 0 : 0.87;
+  const drive = homeDrive(o) ?? (factory ? 0 : 0.87);
   return {w,d,house,factory,variant,side,front,span,depth,x,z,name,scaleY,path,drive};
 }
 export function estate(o) {
@@ -51,7 +52,7 @@ export function estate(o) {
     if (house) {
 
       box(stone,drive,0.052,curb-1,1.21,0.035,2);
-      bay(drive,curb-1,variant !== 1);
+      bay(drive,curb-1,false);
       box(stone,path,0.065,curb-front/2-0.14,0.44,0.06,front+0.28);
       box(variant%2 ? 0x84735f : 0x49683d,0,0.27,-curb+0.08,w,0.46,0.13);
       if (side) {
@@ -81,7 +82,7 @@ export function estate(o) {
         box(0x708752,bx,0.09,curb-1,1.12,0.1,1.96);
         tree(bx,curb-1,0.76);
       }
-      bay(0.87,curb-1,variant!==0);
+      bay(drive,curb-1,false);
       if (w>=7) bay(-1.72,curb-1,variant===1);
     }
   });

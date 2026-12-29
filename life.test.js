@@ -27,20 +27,18 @@ test("v3 save survives upgrade and reload", () => {
   assert.ok(save(s));
   assert.deepEqual(load(), s);
 });
-test("one car per household, capped by lot capacity", () => {
-  const lot = make("parking", 0, 0),
-    flats = Array.from({ length: 5 }, (_, i) => make("flat", i, 5));
-  for (const f of flats) f.units[0].occupied = true;
-  const s = normalize({ objects: [lot, ...flats] });
-  assert.equal(lot.cars.length, 4);
-  lot.level++;
+test("a shared residential driveway releases its bay when a household moves", () => {
+  const home = {...make("flat", 0, 0), lotW: 5, lotD: 5, roomsPerFloor: 5};
+  home.units = [{occupied:true}, {occupied:true}];
+  const s = normalize({ objects: [home] });
+  const [first, next] = home.units;
+  assert.deepEqual(home.cars, [first.family[0].id]);
+  first.occupied = false;
   settle(s);
-  assert.equal(lot.cars.length, 5);
-  flats[0].units[0].occupied = false;
+  assert.deepEqual(home.cars, [next.family[0].id]);
+  next.occupied = false;
   settle(s);
-  assert.equal(lot.cars.length, 4);
-  tick(s);
-  assert.ok(lot.cond < 100);
+  assert.deepEqual(home.cars, []);
 });
 test("paths avoid buildings and detect obstructed doors", () => {
   const f = make("flat", 0, 0);

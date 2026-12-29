@@ -1,5 +1,5 @@
 import { bankDistance } from "./river.js";
-import { contains, facility, local } from "./life.js";
+import { carBays, contains, facility, local } from "./life.js";
 import { WOODS } from "./config.js";
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const mix = (a, b, t) => ({
@@ -314,9 +314,9 @@ export function rampPose(next, prev, goal, remaining, roads) {
 }
 
 export function driveway(objects, lot, index, graph = network(objects)) {
-  const { capacity, points } = facility(lot),
+  const { capacity, points, offset: home } = carBays(lot),
     bay = points[index];
-  const offset = ((index - (capacity - 1) / 2) * 4.6) / capacity;
+  const offset = home ?? ((index - (capacity - 1) / 2) * 4.6) / capacity;
   const obstacles = objects.filter((o) => !o.len && o !== lot);
 
   const clear = (p) =>
@@ -327,11 +327,12 @@ export function driveway(objects, lot, index, graph = network(objects)) {
           objects.some((o) => o.type === "road" && contains(o, p)))));
   const highway = objects.find((o) => o.highway);
   let best = null;
-  for (const sign of [-1, 1]) {
-    const approach = local(lot, offset, sign * 2.9);
+  for (const sign of home == null ? [-1, 1] : [1]) {
+    const approach = local(lot, offset, home == null ? sign * 2.9 : lot.lotD / 2 + 0.45);
     if (!clear(approach)) continue;
     for (const [r, list] of graph) {
       if (r.bridge || r.ring) continue;
+      if (home != null && (r.highway || (lot.roadId && lot.roadId !== r.id))) continue;
       const turn = project(r, approach),
         gap = dist(turn, approach);
       if (gap > 4 || dist(turn, bay) < 2.4) continue;

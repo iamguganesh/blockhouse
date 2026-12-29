@@ -14,7 +14,7 @@ import { civicDay } from "./civic.js";
 import { network, accessRoute } from "./roads.js";
 import { closeMonth } from "./progress.js";
 import { ITEMS, box2 } from "./config.js";
-import { settle } from "./life.js";
+import { facility, settle } from "./life.js";
 const KEY = "blockhouse-v4";
 export function normalize(s) {
   Object.assign(s, {
@@ -25,6 +25,18 @@ export function normalize(s) {
     graphics: s.graphics || "high",
     radius: s.radius ?? (s.v < 4 ? 70 : 22),
   });
+  // Retire standalone lots once, before rebuilding services and reservations.
+  const retired = new Set();
+  s.objects = s.objects.filter(o => {
+    if (o.type !== "parking") return true;
+    retired.add(o.id);
+    if (Number.isFinite(o.capital) && o.capital > 0) s.money += o.capital;
+    return false;
+  });
+  if (s.purchases) delete s.purchases.parking;
+  if (retired.has(s.lastBuild?.id)) delete s.lastBuild;
+  for (const [id, car] of Object.entries(s.vehicles || {}))
+    if (retired.has(car.lot)) delete s.vehicles[id];
   // Retain only the stretch between existing junctions and the new edge.
   const old = s.objects.find(
     (o) => o.fixed && (o.gate || o.highway) && !o.north,
@@ -91,6 +103,12 @@ export function normalize(s) {
         occupied: !!o.occupied,
       }));
       o.units = o.units.map((u) => ({ ...unit(), ...u }));
+      if (retired.size) for (const u of o.units) for (const p of u.family || []) {
+        if (!retired.has(p.dest)) continue;
+        Object.assign(p, facility(o).entrance, {
+          dest: o.id, path: [], activity: "Home", plan: "Home",
+        });
+      }
       o.floors = Math.ceil(o.units.length / (o.roomsPerFloor || 1));
     }
   }
@@ -287,16 +305,12 @@ export function demand(s, flat, u, live = linked(s)) {
   let score = 35 + u.quality * 12;
   for (const [t, r, pts, msg] of [
     ["road", 3, 15, "No road link to town"],
-    ["parking", 6, 10, "No parking nearby"],
     ["park", 8, 12, "No park nearby"],
     ["store", 9, 8, "No store nearby"],
     ["security", 12, 16, "Safety"],
     ["lamp", 5, 5, "Dark at night"],
   ])
-    if (
-      ((flat.rich && t === "security") || near(t, r)) &&
-      !(t === "parking" && u.occupied && !u.parking)
-    ) {
+    if ((flat.rich && t === "security") || near(t, r)) {
       score +=
         pts +
         2 *

@@ -184,7 +184,7 @@ import {
   nearby,
 } from "./progress.js";
 import { shuttle, vanPose } from "./community.js";
-import { assignCars, drive, driveway } from "./traffic.js";
+import { assignCars, drive } from "./traffic.js";
 import {
   footprintsOverlap as hit,
   frontage,
@@ -345,7 +345,6 @@ function animatePlacement(o, privateBuild = false) {
       "lamp",
       "bench",
       "fence",
-      "parking",
       "circle",
       "bridge",
       "park",
@@ -1728,7 +1727,7 @@ function budgets() {
 function policyDesk() {
   const e = state.economy;
   panel(
-    "<b>City policies</b><small>Conservation saves 20% water. Clean air halves pollution exposure. Fees bill water ₹1/kL, power ₹0.04/kWh, parking ₹0.50/car per day and waste ₹0.10/kg. Satisfaction −2.</small>",
+    "<b>City policies</b><small>Conservation saves 20% water. Clean air halves pollution exposure. Fees bill water ₹1/kL, power ₹0.04/kWh and waste ₹0.10/kg. Satisfaction −2.</small>",
     [
       ...Object.entries({
         fares: "Transit fares",
@@ -4417,8 +4416,6 @@ function refresh() {
         (!build.type.startsWith("bus") || roadside(state.objects, build, 4.5)),
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
-    const access =
-      ok && build.type === "parking" && !driveway(layout, build, 0);
     const home = build.type === state.request?.type && requester(state)?.home;
     const guidance = build.type === "store"
       ? "The ring shows nearby homes. Customers can travel farther by car. Needs staff, water and power."
@@ -4442,10 +4439,10 @@ function refresh() {
                     ? "♥ Within reach"
                     : "Outside request area"
                   : "Good spot";
-    const warning = access || blocked(layout);
+    const warning = blocked(layout);
     showMark(build, ok ? (warning ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
-      `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : access ? "No driveway to town. Place a road beside the bays." : warning ? "Warning — blocked entrance" : guidance}`,
+      `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" : guidance}`,
       [
         [
           move ? "Move here" : "Build",
@@ -4674,7 +4671,7 @@ function refresh() {
         cash(o.boxOffice || 0) +
         " lifetime</small>";
     }
-    if (o.cars) {
+    if (o.cars?.length) {
       const statuses = o.cars.map((id) => state.vehicles[id]?.status);
       html +=
         " · " +
@@ -4927,7 +4924,6 @@ const groups = [
       ["road", { surface: "sand" }],
       ["road", { surface: "gravel" }],
       ["path"],
-      ["parking"],
       ["gate"],
     ],
   ],
