@@ -2,17 +2,17 @@ import { yardFence } from "./fences.js";
 import { foundationTiles } from "./paving.js";
 import { miniature } from "./miniatures.js";
 
-const milk = 0xffefd6,
-  wood = 0xab623a,
-  slate = 0x293b49,
-  brick = 0xb74d33;
+const milk = 0xebe5d7,
+  wood = 0x906849,
+  slate = 0x434141,
+  brick = 0x8c5140;
 const designs = [
   // wall, accent, roof
-  [0xf2ce89, 0x316965, 0x314c5c], // gabled cottage
-  [0xfff4dd, 0x985435, 0x394a51], // terrace villa
-  [0xb05241, 0xf8cf89, 0x293848], // twin gables
-  [0x467d78, 0xffcb73, 0xa34430], // veranda
-  [0xd8dada, 0x325268, 0x274758], // split roof
+  [0xd3c5a9, 0x586054, 0x565451], // gabled cottage
+  [0xe6ded0, 0x845b45, 0x635f56], // terrace villa
+  [0x965b46, 0xdccfb8, 0x393e42], // twin gables
+  [0x909786, 0xf3e6cb, 0x845344], // veranda
+  [0xc9c6b9, 0x56564f, 0x454a4e], // split roof
 ];
 function crown(style) {
   const [wall, accent, roof] = designs[style - 2];
@@ -25,6 +25,15 @@ function crown(style) {
       for (const s of [-1, 1]) {
         const blade = (color, y, at, t, depth) =>
           box(color, x + (s * w) / 4, y, at, span, t, depth, 0, 0, -s * angle);
+        // Ridge flashing, metal gutters and overlapping courses of tile.
+        if (s === 1) box(slate, x, h + 0.11, z, 0.12, 0.09, d + 0.39);
+        box(slate, x + s*(w/2 + 0.13), -0.022, z, 0.085, 0.08, d + 0.34);
+        for (let row = 1; row <= 5; row++) {
+          const t = row / 6;
+          box(slate, x + s*(w*t/2 + 0.11*Math.sin(angle)),
+            h*(1-t) + 0.054 + 0.07*Math.cos(angle), z,
+            0.043, 0.028, d + 0.31, 0, 0, -s*angle);
+        }
         blade(roof, h / 2 + 0.04, z, 0.14, d + 0.36);
         blade(milk, h / 2 + 0.02, z + d / 2 + 0.19, 0.107, 0.05);
         for (let i = -3; i <= 3; i++)

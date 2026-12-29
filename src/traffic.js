@@ -67,29 +67,15 @@ function advance(c, dt, visible, bridges, signals) {
     if (
       visible.some(
         (other) =>
-          other !== c && other.status !== "Parked" && dist(other, j) < 3.4,
+          other !== c && !other.queued && !other.done &&
+          other.status !== "Parked" &&
+          Math.abs((other.lift || 0) - (c.lift || 0)) < 1.1 && dist(other, j) < 3.4,
       )
     )
       cap = Math.min(cap, Math.sqrt(Math.max(0, 12 * (gap - 3.8))));
   }
-  for (const other of visible) {
-    if (
-      other === c ||
-      other.queued ||
-      other.external ||
-      other.status === "Parked" ||
-      Math.abs((other.lift || 0) - (c.lift || 0)) > 1.1
-    )
-      continue;
-    const x = other.x - c.x,
-      z = other.z - c.z;
-    const ahead = (x * forward + z * across) * (reverse ? -1 : 1);
-    if (ahead > 0 && ahead < 9 && Math.abs(x * across - z * forward) < 1)
-      cap = Math.min(
-        cap,
-        Math.max(0, (ahead - (other.mode === "Bus" ? 3.12 : 2.25)) * 1.6),
-      );
-  }
+  // Use the same bend and crossing priority as visitors and service vehicles.
+  // A second forward-only stop rule can make both crossing drivers yield.
   const gap = laneGap(c, visible, reverse ? angle + Math.PI : angle);
   cap = Math.min(cap, Math.sqrt(gap * 12));
   const speed = Math.max(
@@ -107,7 +93,7 @@ function advance(c, dt, visible, bridges, signals) {
   rampPose(next, path[c.index - 1], goal, d * (1 - k), bridges);
   if (
     obstructed(c, next, visible) ||
-    visible.some((o) => o !== c && !o.external && overlaps(next, o))
+    visible.some((o) => o !== c && !o.external && o.status !== "Away" && overlaps(next, o))
   ) {
     c.velocity = 0;
     c.braking = true;
@@ -193,7 +179,7 @@ export function assignCars(state) {
       const bay = points[i],
         old = previous[id];
 
-      const key = ["lanes2", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
+      const key = ["lanes3", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
       if (reuse && old?.key === key) {
         state.vehicles[id] = old;
         return;

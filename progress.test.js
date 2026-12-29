@@ -144,3 +144,23 @@ test("switching to automatic after a manual payment carries fractions and credit
   assert.equal(balances(copy).sales, 8);
   assert.equal(autoCollect(copy), 0);
 });
+
+test("completed wishes persist and a different neighbour gets the next turn", () => {
+  const s = fresh(), home = make("flat",0,-4);
+  home.units[0].occupied = true;
+  s.objects.push(home);
+  settle(s);
+  const [a,b] = people(s);
+  a.interest = b.interest = "Gardener";
+  nextRequest(s);
+  const tree = make("tree",4,-4);
+  s.objects.push(tree);
+  fulfill(s, a, tree);
+  s.objects.pop();
+  const resumed = normalize(JSON.parse(JSON.stringify(s)));
+  resumed.day++;
+  nextRequest(resumed);
+  assert.equal(resumed.request.resident, b.id);
+  assert.notEqual(resumed.request.type, "tree");
+  assert.deepEqual(people(resumed).find(p => p.id === a.id).fulfilledWishes, ["tree"]);
+});

@@ -205,6 +205,8 @@ const distance = (points) =>
 export function phase(j, main) {
   return (j.main ?? true) !== main ? "red" : j.stage || "green";
 }
+// Detection must cover every lane that can be stopped by this signal.
+const detectorWidth = j => j.highway ? 2.35 : j.wide ? 2.1 : 1.3;
 export function control(j, cars, dt) {
   j.main ??= true;
   j.stage ??= "green";
@@ -263,7 +265,7 @@ export function control(j, cars, dt) {
     if (Math.abs(x) > 14 || Math.abs(z) > 14 || p.lift > 1) continue;
     const dx = Math.sin(p.angle),
       dz = Math.cos(p.angle);
-    if (x * dx + z * dz < 3 || Math.abs(x * dz - z * dx) > (j.wide ? 2.1 : 1.3))
+    if (x * dx + z * dz < 2 || Math.abs(x * dz - z * dx) > detectorWidth(j))
       continue;
     const arm = j.arms.find(
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
@@ -290,7 +292,7 @@ export function stopGap(net, p, dx, dz) {
     if (
       d < 2 ||
       d > 15 ||
-      Math.abs(x * dz - z * dx) > (j.highway ? 2.35 : j.wide ? 2.1 : 1.3)
+      Math.abs(x * dz - z * dx) > detectorWidth(j)
     )
       continue;
     const arm = j.arms.find(
@@ -388,6 +390,9 @@ export function step(net, cars, seconds, others = [], state) {
     passingLanes(h, entries, lanes, cars, freight, dt);
     const local = cars.filter((c) => c.route).concat(others);
     for (const j of net.lights) control(j, local, dt);
+    // Open a gap in a dense outer lane after a sustained wait. Pace the
+    // approaching driver upstream so the ramp can clear without a red light.
+    const waiting = local.filter(o => o.route && o.mergeWait > 3);
     for (const lane of lanes) {
       lane.sort((a, b) => (a.x - b.x) * a.side);
       for (let j = 0; j < lane.length; j++) {
@@ -410,7 +415,11 @@ export function step(net, cars, seconds, others = [], state) {
               gap = Math.min(gap, truck.x - c.x - 3.15);
           }
         // No stop line on the motorway. Only the joining vehicle must yield.
-        const travel = move(c, dt, c.truck ? 6.5 : c.outer ? 7 : 10, gap);
+        const courtesy = c.outer && waiting.some(o => {
+          const ahead = (o.route.exit - c.x) * c.side;
+          return o.lane === c.lane && ahead > 9 && ahead < 31;
+        });
+        const travel = move(c, dt, courtesy ? 4.5 : c.truck ? 6.5 : c.outer ? 7 : 10, gap);
         if (c.outer && !c.truck && !c.shift) {
           const entry = entries.find((e) => {
             const d = (e.x - c.x) * c.side - 13;
@@ -438,6 +447,7 @@ export function step(net, cars, seconds, others = [], state) {
             }
             entry.index++;
             c.route = choice;
+            c.mergeWait = 0;
             c.paid = false;
             c.booked = c.dined = false;
             c.entry = entry;
@@ -475,12 +485,16 @@ export function step(net, cars, seconds, others = [], state) {
         if (
           lanes[c.lane].some(
             (o) =>
-              Math.abs(o.x + c.side * eta * 7 - r.exit) <
+              Math.abs(o.x + c.side * eta * o.v - r.exit) <
               (o.truck ? 5.1 : 4.45),
           ) ||
           cars.some((o) => o !== c && o.merging && o.route?.exit === r.exit)
-        )
+        ) {
+          c.mergeWait = (c.mergeWait || 0) + dt;
+          c.v = 0;
           continue;
+        }
+        c.mergeWait = 0;
         c.merging = true;
       }
       gap = Math.min(gap, laneGap(c, local));

@@ -13,7 +13,11 @@ Build a local road and connect it to the highway. Add water and power to the sam
 - Use **Paint** for precise footprints. Paint from the curb outwards. A house needs at least 2×2 cells and an apartment needs 3×3. At a bend, tap the outside corner to include the end of the street in your lot. The corner cell needs an adjoining street-facing cell.
 - Open **Zones → Pending zones** to see what is holding up construction.
 
-The grid runs four cells deep on each side. Wider roads take priority, followed by longer streets. Each building fronts one street. Land behind a gap stays clear. A growing building keeps its original address and footprint. High land value speeds upgrades when at least 85% of the property is in use and satisfaction permits growth.
+The grid runs up to four cells deep on each side. Each street gets a chance to claim two rows for homes before gardens extend into the remaining space. Within each pass, wider roads take priority, followed by longer streets. Fill counts curb cells twice when choosing between house layouts to avoid leaving a single unusable column. Each building fronts one street. Land behind a gap stays clear. A growing building keeps its original address and footprint. High land value speeds upgrades when at least 85% of the property is in use and satisfaction permits growth.
+
+After adding a road, keep the road tool open to see tiles beside the new section. In Outdoors, choose a tree or bench and tap a highlighted curb tile to snap to its centre. Tap farther away for free placement.
+
+When a requested place is available inside the gold ring, the request button changes to Visit. The reward arrives on the resident’s first visit. The game remembers completed wishes for each resident.
 
 ## Gardens on sloping land
 

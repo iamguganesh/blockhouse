@@ -398,12 +398,13 @@ lg.rotateX(-Math.PI / 2);
     const bank = bankDistance(x, z);
     p.setY(i, bank < 0 ? Math.max(-3, bank * 1.5) : height(x, z));
     c.set(
-      inside(WOODS, x, z, 1) ? 0x547e58 : p.getY(i) > 4 ? 0x61775d : 0x87af76,
+      inside(WOODS, x, z, 1) ? 0x465c39 : p.getY(i) > 4 ? 0x72764d : 0x858e53,
     ).offsetHSL(
       Math.sin(x * 0.31 + z * 0.17) * 0.012,
       0,
       Math.sin(x * 1.7) * Math.sin(z * 2.3) * 0.025 +
-        Math.sin(x * 0.23) * Math.sin(z * 0.29) * 0.03,
+        Math.sin(x * 0.23) * Math.sin(z * 0.29) * 0.042 +
+        Math.sin(x * 0.093 - z * 0.073) * 0.028,
     );
     if (bank < 2) c.lerp(sand, 1 - THREE.MathUtils.smoothstep(bank, 0, 2));
     cols.push(c.r, c.g, c.b);
@@ -1486,6 +1487,10 @@ function festivalPanel() {
   }
 }
 
+function wishLocation(home) {
+  return home && state.objects.find(o =>
+    o.type === state.request.type && o.cond > 0 && nearby(home, o));
+}
 function board() {
   close();
   const source = requester(state);
@@ -1518,9 +1523,7 @@ function board() {
   const { home, resident } = source,
     type = state.request.type;
   const [wish, reward] = wishes[type];
-  const spot = state.objects.find(
-    (o) => o.type === type && o.cond > 0 && nearby(home, o),
-  );
+  const spot = wishLocation(home);
   const item = ITEMS[type];
   highlight(home);
   panel(
@@ -1529,7 +1532,7 @@ function board() {
       "</b><strong>+ " +
       cash(reward) +
       "</strong><blockquote>“" +
-      wish +
+      (spot ? "Thanks for building the " + item.name.toLowerCase() + "! I’ll visit soon." : wish) +
       "”</blockquote><small>" +
       (spot
         ? "Waiting for a visit. Keep the entrance clear."
@@ -1789,7 +1792,7 @@ function hud() {
       ? "⚑ Festival"
       : "⚑ Report"
     : state.request
-      ? "♥ Request"
+      ? wishLocation(requester(state)?.home) ? "♥ Visit" : "♥ Request"
       : "♥ " + (state.favours || 0);
   req.classList.toggle("active", !!state.request || !!fest);
   if (
@@ -3275,20 +3278,20 @@ function placeRoad(points, finish = false) {
   feel.placed(segments.map(footprint), "road");
   if (treeNotice(segments)) sound.play("trees");
   removeTrees(segments);
-  for (const r of segments)
-    state.objects.push({
-      ...make(r.type, r.x, r.z, r.a, r.len),
-      surface: r.surface,
-      capital: capitalCost(r),
-      tunnel: r.tunnel,
-    });
+  const placed = segments.map(r => ({
+    ...make(r.type, r.x, r.z, r.a, r.len),
+    surface: r.surface,
+    capital: capitalCost(r),
+    tunnel: r.tunnel,
+  }));
+  state.objects.push(...placed);
   build.points = [points.at(-1)];
   roadHover = null;
   changed();
   if (finish) close();
   else if (build.type === "road")
     showCells(
-      frontage(state.objects, fits).filter(q => segments.some(r => r.id === q.road)),
+      frontage(state.objects, fits).filter(q => placed.some(r => r.id === q.road)),
       [],
       "house",
     );
@@ -4359,6 +4362,15 @@ function signalPanel() {
     ["Done", close],
   ]);
 }
+// Keep roadside guides outside the build spec so a tap still places one item.
+const roadsideTiles = new WeakMap();
+function outdoorPoint(tool, p) {
+  const tiles = roadsideTiles.get(tool);
+  const tile = tiles && nearestCell(tiles, p);
+  if (tile && Math.hypot(p.x-tile.x, p.z-tile.z) <= 1.15 &&
+      fits({...tool, x:tile.x, z:tile.z, a:tile.a})) return tile;
+  return p;
+}
 function refresh() {
   if (
     build &&
@@ -4385,6 +4397,13 @@ function refresh() {
   if (build) {
     const it = ITEMS[build.type],
       move = build.original;
+    if (!move && ["tree", "bench"].includes(build.type) && build.x === undefined) {
+      const tiles = frontage(state.objects, fits).filter(q => q.row === 0 &&
+        fits({...build, x:q.x, z:q.z, a:q.a}));
+      roadsideTiles.set(build, tiles);
+      drawZones(state);
+      showCells(tiles, [], "house");
+    }
     if (build.x === undefined)
       return panel(
         it.line && !move
@@ -5423,8 +5442,10 @@ function tap(x, y) {
     return refresh();
   }
   if (build.original || !ITEMS[build.type].line) {
-    build.x = p.x;
-    build.z = p.z;
+    const point = outdoorPoint(build, p);
+    build.x = point.x;
+    build.z = point.z;
+    if (point !== p) build.a = point.a;
     return refresh();
   }
   let pt = [p.x, p.z];
@@ -5514,7 +5535,8 @@ el.onpointermove = (e) => {
     ) {
       const p = landAt(e.clientX, e.clientY);
       if (p) {
-        const spec = { ...build, x: p.x, z: p.z };
+        const point = outdoorPoint(build, p);
+        const spec = { ...build, x: point.x, z: point.z, a: point.a ?? build.a };
         hover = { owner: build, spec, color: fits(spec) ? 0x6dfaff : 0xff6958 };
       } else hover = null;
     }

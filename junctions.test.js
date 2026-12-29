@@ -239,3 +239,37 @@ test("opposing slip lanes keep clearing after a short turn or straight feeder",(
     assert.ok(last>85,"stalled on "+length+" m feeder");
   }
 });
+
+test("two level slip roads serve the near outer lane under the flyover", () => {
+  const n = layout(town().objects);
+  const lower = n.ramps.filter(path => path.every(p => p.lift === 0));
+  assert.equal(lower.length, 2);
+  assert.equal(lower[0][0].z, n.h.z + 1.94);
+  assert.equal(lower[1].at(-1).z, n.h.z + 1.94);
+  assert.ok(lower[0][0].x < lower[1].at(-1).x);
+});
+
+import { atDistance } from "./src/roads.js";
+test("an uninterrupted outer lane opens a gap for a waiting driver", () => {
+  const n = layout(town().objects);
+  const cars = spawn(n.h).filter(c => c.lane === 3);
+  cars.forEach((c,i) => Object.assign(c, {x: -90 + i*5, v:7, truck:false}));
+  const entry = n.entries[0];
+  entry.next = 100;
+  const route = entry.routes.find(r => r.side === 1);
+  const s = route.len - 7.2;
+  const visitor = {...cars[0], id:151, route, s, entry, onRamp:true,
+    ...atDistance(route.points,s)};
+  cars.push(visitor);
+  for (let i = 0; i < 240 && visitor.route; i++) step(n,cars,0.05);
+  assert.ok(!visitor.route);
+  assert.ok(cars.every(c => c.v > 0));
+});
+
+test("an outer lane held at a red light registers on the detector", () => {
+  const j = {x:0, z:0, highway:true, arms:[{a:0,main:false}]};
+  const car = {x:5,z:1.94,angle:-Math.PI/2,v:0};
+  assert.equal(stopGap({lights:[j]},car,-1,0),0);
+  control(j,[car],5);
+  assert.equal(j.stage,"amber");
+});

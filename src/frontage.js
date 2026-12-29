@@ -69,8 +69,9 @@ function streetRuns(objects) {
   return runs;
 }
 export function frontage(objects, fits) {
-  const cells = [];
-  // Reserve whole columns from the curb out. Arterials win, then longer
+  const groups = [];
+  // Reserve two buildable rows on both curbs before extending yards.
+  // Within each pass arterials win, then longer
   // streets, with insertion order breaking ties on equal roads.
   const roads = streetRuns(objects).sort((a,b) =>
     Number(!!b.wide) - Number(!!a.wide) || b.len - a.len);
@@ -86,6 +87,7 @@ export function frontage(objects, fits) {
     bins.get(key).push(tile);
     return true;
   }
+  const yards = [];
   for (const road of roads) {
     if (
       road.type !== "road" ||
@@ -116,31 +118,39 @@ export function frontage(objects, fits) {
           part = 0;
           boundary = parts[0].len;
         }
-        for (let row = 0; row < 4; row++) {
-          const u = (col - (count - 1) / 2) * cell,
-            v = (road.wide ? 3.9 : 2.8) + row * cell;
-          while (u+road.len/2 > boundary && part+1<parts.length)
-            boundary += parts[++part].len;
-          const x = road.x + c * u - s * v,
-            z = road.z - s * u - c * v;
-          const tile = { type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 };
-          if (!fits(tile) || !reserve(tile)) break;
-          if (!row) curb.add(col);
-          cells.push({
-            x,
-            z,
-            a,
-            col,
-            ...(corner ? {corner: true} : {}),
-            row,
-            road: parts[part].id,
-            strip: road.id + ":" + side,
-          });
+        const u = (col - (count - 1) / 2) * cell;
+        while (u+road.len/2 > boundary && part+1<parts.length)
+          boundary += parts[++part].len;
+        const id = parts[part].id;
+        const column = [];
+        groups.push(column);
+        function extend(first) {
+          for (let row = first; row < first + 2; row++) {
+            const v = (road.wide ? 3.9 : 2.8) + row * cell;
+            const x = road.x + c * u - s * v,
+              z = road.z - s * u - c * v;
+            const tile = { type: "flat", x, z, a, lotW: 1.96, lotD: 1.96 };
+            if (!fits(tile) || !reserve(tile)) return false;
+            if (!row) curb.add(col);
+            column.push({
+              x,
+              z,
+              a,
+              col,
+              ...(corner ? {corner: true} : {}),
+              row,
+              road: id,
+              strip: road.id + ":" + side,
+            });
+          }
+          return true;
         }
+        if (extend(0)) yards.push(extend);
       }
     }
   }
-  return cells;
+  for (const extend of yards) extend(2);
+  return groups.flat();
 }
 export function nearestCell(cells, p) {
   let best = 2.3,
@@ -241,13 +251,30 @@ export function lots(cells, apartment = false, fits = () => true, kind = "") {
       while (d < 4 && cols.get(x)?.[d]) d++;
       return d;
     };
-    for (const start of [...cols.keys()].sort((a,b) => a-b)) {
+    const starts = [...cols.keys()].sort((a,b) => a-b);
+    // Count curb cells twice to prefer usable frontage. Score homes from the far end. A greedy first parcel
+    // can leave a single unusable column where the garden depth changes.
+    const remaining = new Map();
+    if (kind === "house") {
+      for (let i = starts.length-1; i >= 0; i--) {
+        const x = starts[i];
+        let area = 0, h = depth(x);
+        for (let w = 2; w <= 4; w++) {
+          h = Math.min(h, depth(x+w-1));
+          if (h < min) break;
+          area = Math.max(area, w*(h+1) + (remaining.get(x+w) || 0));
+        }
+        remaining.set(x, area);
+      }
+    }
+    for (const start of starts) {
       const d = depth(start);
       if (d < min) continue;
       let run = 1;
       while (depth(start + run) === d) run++;
       // Balance a long frontage, avoiding a 4+1 split or a thin remainder.
-      const target = apartment && run === 5 ? 4 : Math.ceil(run / Math.ceil(run / 4));
+      const width = kind === "house" ? 3 : 4;
+      const target = apartment && run === 5 ? 4 : Math.ceil(run / Math.ceil(run / width));
       const anchor = cols.get(start)[0];
       let best;
       for (let w = 1, limit = d; w <= 4; w++) {
@@ -264,7 +291,8 @@ export function lots(cells, apartment = false, fits = () => true, kind = "") {
             (middle.corner ? cols.get(start+1)[0] : middle).road];
           // A one-column step should not split off a whole rowhouse when
           // a wider rectangle uses at least as much of the available land.
-          const score = (h === d && w <= target && (w > 1 || run > 1) ? 20 : 0)
+          const coverage = kind === "house" ? w*(h+1) + (remaining.get(start+w) || 0) : 0;
+          const score = 100*coverage + (h === d && w <= target && (w > 1 || run > 1) ? 20 : 0)
             + w*h + (w > 1 ? 0.5 : 0);
           if ((!best || score > best.score) && fits(plot, plots))
             best = { plot, w, score };

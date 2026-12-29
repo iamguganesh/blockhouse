@@ -249,3 +249,13 @@ test("each storefront shares its geometry and stays within the retail rendering 
     assert.ok(draws <= 4 && triangles < 1800, spec.special);
   }
 });
+
+import { officeStyle } from "./src/skyline.js";
+test("six-metre office rows use several material families", () => {
+  const styles = new Set();
+  for (let x = -30; x <= 30; x += 6) {
+    styles.add(officeStyle(x, 0));
+    check(model({...make("company",x,0),lotW:5,lotD:7}), "office");
+  }
+  assert.ok(styles.size >= 4);
+});

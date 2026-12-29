@@ -43,7 +43,7 @@ export function compactHome(parent, o, glass) {
     [w, d],
     (box, p) => {
       foundationTiles(box, 0, (front + back) / 2, w * 0.98, length + 0.18, 0.047, true);
-      box(0x789458, 0, 0, 0, w, 0.016, d);
+      box(0x808b4a, 0, 0, 0, w, 0.016, d);
       box(
         stone,
         -0.21 * w,
@@ -231,7 +231,7 @@ export function workshopStack({ lotW: w, lotD: d }) {
 export function compactWorkplace(parent, o, glass) {
   const { lotW: w, lotD: d } = o;
   const office = o.type === "company";
-  const style = Math.abs(Math.round(o.x * 17 + o.z * 31) + (o.style || 0)) % 4;
+  const style = Math.floor(Math.abs(Math.sin(o.x * 12.9898 + o.z * 78.233) * 43758.5453)) % 4;
   const levels = office ? 2 + Math.floor(d / 3) + (o.level || 1) - 1 : 1;
   const top = office ? 0.09 + 0.76 * levels : 1.08;
   const apron = Math.min(office ? 0.27 : 0.52, d * 0.21);
@@ -321,7 +321,7 @@ export function compactWorkplace(parent, o, glass) {
             for (let j = 0; j < bays; j++) {
               const z = back + step * (j + 0.5);
               box(
-                0x4e727e,
+                [0x516469, 0x474442, 0x33464e, 0x647068][style],
                 s * 0.45 * w,
                 y + 0.39,
                 z,

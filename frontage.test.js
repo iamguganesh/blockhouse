@@ -209,3 +209,22 @@ test("all four inside corners at a crossing can fit a street-facing home",()=>{
     assert.ok(fits({type:"flat",x,z,a,lotW,lotD}));
   }
 });
+
+test("a narrow block reserves enough depth for houses facing both streets", () => {
+  const roads = [0,12].map(z => make("road", 0, z, 0, 18));
+  const grid = frontage(roads, q => !roads.some(r => footprintsOverlap(q,r)));
+  const inside = grid.filter(q => q.z > 0 && q.z < 12);
+  const houses = lots(inside, false, undefined, "house");
+  for (const road of roads) {
+    const row = houses.filter(p => p[5] === road.id);
+    assert.equal(row.length, 3);
+    assert.ok(row.every(p => p[3] === 5 && p[4] === 3));
+  }
+});
+
+test("a step in garden depth does not strand the last column", () => {
+  const block = cells.filter(q => q.strip === cells[0].strip && q.col < 4 &&
+    (q.col < 3 || q.row < 2));
+  const plots = lots(block, false, undefined, "house");
+  assert.deepEqual(plots.map(p => p.slice(3,5)), [[3,7],[3,3]]);
+});

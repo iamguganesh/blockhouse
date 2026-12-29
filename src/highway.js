@@ -212,6 +212,8 @@ export function highwayTraffic(scene) {
         // Keep the shared fork free of rails and supports across the lanes.
         const high = p.lift > 0.35 && z - net.h.z < 2.8;
         deck(0, 0.115, 1.23, 0.23, 0x414e5a);
+        if (near && index >= 14 && index <= 25)
+          deck(0.56, 0.26, 0.052, 0.018, 0xe7e4d8);
         if ((Math.abs(z - net.h.z) > 2.62 && z - net.h.z < 3.3) || high)
           for (const side of [-1, 1]) {
             deck(0.575 * side, 0.25, 0.058, 0.032, 0xffefbd);

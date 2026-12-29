@@ -30,7 +30,7 @@ export function estate(o) {
   const yard = miniature([name,w,d,variant].join(":"), p => {
     const box = (...args) => p("block", ...args);
     const stone = 0xbcb8ab, asphalt = 0x666b6e;
-    box(house ? [0x81965b,0x738d53,0x879959,0x788d59][variant] : asphalt,
+    box(house ? [0x7b8848,0x708043,0x909653,0x818a4e][variant] : asphalt,
       0,house ? -0.50 : -0.46,0,w,1,d);
     const bay = (bx,bz,occupied) => {
       box(house ? stone : asphalt,bx,0.055,bz,1.07,0.04,1.88);
@@ -58,9 +58,27 @@ export function estate(o) {
         box(i % 2 ? stone : 0xc6c1b3, path, 0.057, curb-(i+0.5)*tile, 0.44, 0.047, tile-0.014);
       yardFence(box, w, d, path, drive, variant);
       if (z-depth/2+curb > 1.35) {
-        box(0xb39b7e,0.35,0.09,z-depth/2-0.58,1.25,0.1,1.1);
-        p("tube",0xe8d4ac,0.35,0.45,z-depth/2-0.58,0.58,0.09,0.58);
-        p("tube",0x524e48,0.35,0.28,z-depth/2-0.58,0.07,0.35,0.07);
+        const rear = z-depth/2;
+        if (variant === 2 && w >= 5 && rear+curb >= 1.85) {
+          // Recessed plunge pool and stone coping.
+          box(0xd0c7b4,0.42,0.07,rear-0.92,2.4,0.09,1.38);
+          box(0x416f73,0.42,0.12,rear-0.92,2.17,0.02,1.16);
+          box(0x66999c,0.42,0.133,rear-0.92,1.97,0.012,1.04);
+          for (const i of [0,1,2])
+            box(0x89b3ae,-0.48+i*0.11,0.145,rear-0.92,0.09,0.012,0.89);
+        } else {
+          if (variant === 0 && w >= 5) {
+            for (const dx of [-0.68,0.68]) for (const dz of [-1.11,-0.14])
+              box(0x77583e,0.35+dx,0.62,rear+dz,0.065,1.16,0.065);
+            for (const dz of [-1.11,-0.14])
+              box(0x77583e,0.35,1.2,rear+dz,1.56,0.075,0.075);
+            for (let j=-4;j<=4;j++)
+              box(0xac885f,0.35+j*0.18,1.27,rear-0.62,0.092,0.068,1.22);
+          }
+          box(0xb39b7e,0.35,0.09,z-depth/2-0.58,1.25,0.1,1.1);
+          p("tube",0xe8d4ac,0.35,0.45,z-depth/2-0.58,0.58,0.09,0.58);
+          p("tube",0x524e48,0.35,0.28,z-depth/2-0.58,0.07,0.35,0.07);
+        }
       }
     } else if (factory) {
       for (const i of [-1,1]) {

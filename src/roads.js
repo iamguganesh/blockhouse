@@ -176,7 +176,7 @@ export function ramp(x, z, side, inbound, tip) {
   // Ease opposing lanes apart where straight feeder ramps converge.
   const flare = Math.max(0, 1 - Math.abs(slope) * 5);
   const high = inbound ? 4.75 : 2.35;
-  // Both branches meet at the same height before joining the street.
+  // The near pair stay at grade. Only the far pair climb over the motorway.
   const shoulder = (depth, offset) =>
     dx - slope * (5.6 - depth) + sign * offset;
   const controls =
@@ -186,10 +186,10 @@ export function ramp(x, z, side, inbound, tip) {
           // Peel away from the outer lane before turning toward the fork.
           [sign * 10, 2.18, 0],
           [sign * 7 + slope * 1.5, 3.22, 0],
-          [shoulder(3.56, 3.25), 3.56, 0.13],
-          [shoulder(3.77, 1.45), 3.77, 0.62],
-          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0.83],
-          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0.44],
+          [shoulder(3.56, 3.25), 3.56, 0],
+          [shoulder(3.77, 1.45), 3.77, 0],
+          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0],
+          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0],
           [dx, 5.6, 0],
         ]
       : [

@@ -42,12 +42,17 @@ export function nextRequest(s) {
     for (const type of Object.keys(wishes)) {
       if (s.economy && requirement({ type }) > (s.peak || 0)) continue;
       if (local.some((b) => b.type === type && b.cond > 0)) continue;
-      const fan = people.find((p) => favourites[p.interest] === type);
+      const available = people.filter(p => !p.fulfilledWishes?.includes(type));
+      if (!available.length) continue;
+      const pool = available.filter(p => p.id !== s.lastRequester);
+      const choices = pool.length ? pool : available;
+      const fan = choices.find((p) => favourites[p.interest] === type);
       const resident =
-        fan || people[(s.day + people.length - 1) % people.length];
+        fan || choices[(s.day + choices.length - 1) % choices.length];
       const score =
+        (resident.id === s.lastRequester ? -30 : 0) +
         (fan ? 4 : 0) +
-        (type === s.lastWish ? 0 : 2) +
+        (type === s.lastWish ? -20 : 2) +
         (s.money >= quote(s, { type }) ? 6 : 0) -
         Math.log(quote(s, { type }));
       candidates.push({ home: home.id, resident: resident.id, type, score });
@@ -70,6 +75,8 @@ export function fulfill(s, p, b) {
   p.mood = Math.min(20, p.mood + 6);
   s.thanks = { name: p.name, type: b.type, reward, day: s.day };
   s.favours = (s.favours || 0) + 1;
+  (p.fulfilledWishes ??= []).push(b.type);
+  s.lastRequester = p.id;
   s.lastWish = b.type;
   s.nextRequestDay = s.day + 1;
   delete s.request;
