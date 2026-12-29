@@ -1212,7 +1212,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   if (["flat", "parking", "park", "store"].includes(t))
-    add(b, 0x8d8275, 0, -1, 0, w, 2, d);
+    add(b, 0x8d8275, 0, o.shell ? -1.05 : -1, 0, w, 2, d);
   if (t === "bank") {
     add(b, 0x9a9a91, 0, -0.48, 0, w, 1, d);
     add(b, 0x1a5063, 0, 1.62, -0.44, 4.54, 3.2, 2.82);

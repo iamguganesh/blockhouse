@@ -1,21 +1,73 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Scene } from "three";
+import { Scene, PlaneGeometry, Float32BufferAttribute } from "three";
 import { gradeLots } from "./src/grading.js";
 import { model } from "./src/models.js";
 import { make } from "./src/sim.js";
 import { height } from "./src/config.js";
-test("graded pad follows the slope after rotation and disappears on demolition",()=>{
-  const scene=new Scene(), grade=gradeLots(scene,null);
-  const o={...make("flat",3,8,0.67),lotW:5,lotD:7};
-  const root=model(o);
-  root.userData.owner=o;
+test("graded pad follows the slope after rotation and disappears on demolition", () => {
+  const scene = new Scene(),
+    grade = gradeLots(scene, null);
+  const o = { ...make("flat", 3, 8, 0.67), lotW: 5, lotD: 7 };
+  const root = model(o);
+  root.userData.owner = o;
   grade([root]);
-  const mesh=scene.children[0], geo=mesh.geometry, p=geo.attributes.position;
-  for(let i=2;i<p.count;i+=3)
-    assert.ok(Math.abs(p.getY(i)-height(p.getX(i),p.getZ(i))+0.025)<0.001);
+  const mesh = scene.children[0],
+    geo = mesh.geometry,
+    p = geo.attributes.position;
+  // The perimeter meets the hillside and interior tiles stay level.
+  for (let i = 0; i < p.count; i++) {
+    const outer = i % 8 === 0 || i % 8 === 7 || i < 8 || i >= p.count - 8;
+    const y = outer
+      ? height(p.getX(i), p.getZ(i)) - 0.025
+      : root.children[0].position.y + 0.04;
+    assert.ok(Math.abs(p.getY(i) - y) < 0.001);
+  }
   grade([root]);
-  assert.equal(mesh.geometry,geo);
+  assert.equal(mesh.geometry, geo);
   grade([]);
-  assert.equal(mesh.visible,false);
+  assert.equal(mesh.visible, false);
+});
+
+test("adjacent homes share a lawn seam, terrain UVs and seasonal colors", () => {
+  const terrain = new PlaneGeometry(20, 20, 20, 20).rotateX(-Math.PI / 2);
+  const paint = new Float32BufferAttribute(
+    new Float32Array(441 * 3).fill(0.25),
+    3,
+  );
+  terrain.setAttribute("color", paint);
+  const scene = new Scene(),
+    grade = gradeLots(scene, null, terrain);
+  const homes = [-3, 3].map((x) => {
+    const o = { ...make("flat", x, 0), lotW: 5, lotD: 5 };
+    const root = model(o);
+    root.userData.owner = o;
+    return root;
+  });
+  grade(homes);
+  const mesh = scene.children[0],
+    { position: p, uv, color } = mesh.geometry.attributes;
+  let shared = 0;
+  for (let i = 0; i < p.count; i++) {
+    assert.ok(Math.abs(uv.getX(i) - (0.5 + p.getX(i) / 20)) < 0.0001);
+    assert.ok(Math.abs(uv.getY(i) - (0.5 - p.getZ(i) / 20)) < 0.0001);
+    assert.equal(color.getY(i), 0.25);
+    if (p.getX(i) === 0 && Math.abs(p.getZ(i)) < 3) {
+      shared++;
+      assert.ok(p.getY(i) > height(0, p.getZ(i)));
+    }
+  }
+  assert.equal(shared, 6);
+  paint.array.fill(0.75);
+  paint.needsUpdate = true;
+  grade(homes);
+  assert.equal(mesh.geometry.attributes.color.getX(0), 0.75);
+  grade(homes.slice(0, 1));
+  const remaining = mesh.geometry.attributes.position;
+  for (let i = 0; i < remaining.count; i++)
+    if (remaining.getX(i) === 0)
+      assert.ok(
+        Math.abs(remaining.getY(i) - height(0, remaining.getZ(i)) + 0.025) <
+          0.001,
+      );
 });

@@ -29,7 +29,7 @@ export function estate(o) {
     const box = (...args) => p("block", ...args);
     const stone = 0xbcb8ab, asphalt = 0x666b6e;
     box(house ? [0x81965b,0x738d53,0x879959,0x788d59][variant] : asphalt,
-      0,-0.46,0,w,1,d);
+      0,house ? -0.50 : -0.46,0,w,1,d);
     const bay = (bx,bz,occupied) => {
       box(house ? stone : asphalt,bx,0.055,bz,1.07,0.04,1.88);
       for (const i of [-1,1]) {

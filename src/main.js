@@ -424,7 +424,7 @@ const land = new THREE.Mesh(
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
-const grade = gradeLots(scene, grass);
+const grade = gradeLots(scene, grass, lg);
 const showPipes = sewerView(scene);
 const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
@@ -5906,6 +5906,7 @@ function daily() {
     draw();
   }
   outline();
+  grade(world.children);
 
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);

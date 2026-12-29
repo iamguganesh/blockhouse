@@ -41,7 +41,7 @@ export function compactHome(parent, o, glass) {
     fenced ? "Picket garden" : "Open garden",
     [w, d],
     (box, p) => {
-      box(0x789458, 0, 0.016, 0, w, 0.032, d);
+      box(0x789458, 0, 0, 0, w, 0.016, d);
       box(
         stone,
         -0.21 * w,
