@@ -28,7 +28,7 @@ export const ITEMS = {
   recycling: I("Recycling centre", 4, 3, 1600, 55),
   firehouse: I("Fire station", 5, 4, 5500, 160),
   pump: I("Flood pump", 3, 3, 4200, 105),
-  shelter: I("Emergency shelter", 6, 5, 8500, 190),
+  shelter: I("Earthquake bunker", 6, 5, 8500, 190),
   factory: I("Factory", 8, 6, 0, 0),
   company: I("Company office", 6, 6, 0, 0),
   circle: I("Roundabout", 10, 10, 6000, 70),

@@ -1,3 +1,4 @@
+import { bunkerModel } from "./quakeView.js";
 import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
 import { home, cottage, garden } from "./homes.js";
@@ -1220,14 +1221,17 @@ export function model(o, exits = [], profile) {
     skyline(o, urban, (...params) => add(urban, GLASS, ...params, box, true));
     return g;
   }
+  if (t === "shelter") {
+    b.add(bunkerModel());
+    return g;
+  }
   dress(b, o);
-  if (["company", "factory", "firehouse", "shelter", "pump"].includes(t)) {
+  if (["company", "factory", "firehouse", "pump"].includes(t)) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
     const color = {
       company: 0x266482,
       factory: 0xb56342,
       firehouse: 0xc33735,
-      shelter: 0x428472,
       pump: 0x338acc,
     }[t];
     const levels = t === "company" ? 6 : t === "factory" ? 2 : 1;

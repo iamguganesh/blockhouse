@@ -206,6 +206,7 @@ export function civicDay(s, random = Math.random) {
         }
       }
     }
+    if (e.result) s.lastQuake = { ...e.result, day: e.day };
     s.lastIncident = { ...e, cancelled: !o };
     delete s.incident;
     s.safeUntil = s.day + 3;

@@ -6,7 +6,8 @@ import {
   modelKey,
 } from "./viewBudget.js";
 import { footprintTest } from "./life.js";
-import { evacuate } from "./bunkers.js";
+import { evacuate, bunkerCapacity, isQuake } from "./bunkers.js";
+import { quakeDust } from "./quakeView.js";
 import { dailyReport, businessReport } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
 import { loadSack, cargoMotion } from "./models.js";
@@ -916,6 +917,45 @@ function watchTrip(t) {
     ["Stop", close],
   ]);
 }
+function quakeStatus(e) {
+  const plan = e.evacuation ?? evacuate(state);
+  if (!plan) return "";
+  return plan.inside + " inside · " + plan.traveling + " on the way · " +
+    plan.outside + " without a place<br>Aftershock at midnight · " +
+    (e.crew ? "Rescue crew on site" : "Crews reduce risk outside");
+}
+function bunkerDesk() {
+  close();
+  screen = bunkerDesk;
+  const bunkers = state.objects.filter(o => o.type === "shelter");
+  const e = activeIncident(state);
+  const active = isQuake(e);
+  const status = active ? quakeStatus(e) : "";
+  const total = bunkers.reduce((n, o) => n + bunkerCapacity(o), 0);
+  const result = state.lastQuake;
+  const unlock = needed("shelter");
+  panel(
+    "<b>Earthquake bunkers</b><strong>" + total.toLocaleString() + " places</strong>" +
+    (unlock ? "<small>Unlock at " + unlock.toLocaleString() + " residents.</small>" : "") +
+    "<small>Place entrances beside local streets. Each level adds 120 places. Residents need a connected route of 26 m or less and time to reach the entrance.</small>" +
+    (active ? "<blockquote>" + status + "</blockquote>" : "") +
+    (result ? "<small>Last earthquake · Day " + result.day + "<br>" +
+      result.exposed + " at risk · " + result.sheltered + " sheltered<br>" +
+      result.survivors + " survived · " + result.deaths + " deaths</small>" : ""),
+    [
+      ["Build bunker", () => placeService("shelter"), !!unlock],
+      ...bunkers.map((o, i) => {
+        const cap = bunkerCapacity(o);
+        const reserved = (active ? e.evacuation.trips : [])
+          .reduce((n, t) => n + (t.site === o.id ? t.count : 0), 0);
+        return ["Locate " + (i + 1) + " · " + (cap ? reserved + "/" + cap +
+          (reserved === cap ? " full" : " reserved") : "Repair needed"), () => focus(o)];
+      }),
+      ["City desk", cityDesk],
+      ["Close", close],
+    ],
+  );
+}
 function emergencyActions() {
   const e = activeIncident(state);
   if (!e || e.safe || e.crew) return [];
@@ -966,7 +1006,7 @@ function alertCard() {
   const trip = assigned(state);
   const theft = e.service === "security";
   const witness = e.witness || "A neighbour";
-  const text = trip
+  const text = isQuake(e) ? quakeStatus(e) : trip
     ? units[e.service] + (trip.wait ? " on scene" : " dispatched")
     : units[e.service] && !responseOption(state)
       ? "No route · Connect a street to the scene"
@@ -980,6 +1020,11 @@ function alertCard() {
   card.innerHTML = `<b>${e.risk} · ${label(b)}</b><small>${text}</small>`;
   for (const [title, fn, off] of [
     ["Locate", () => focus(b)],
+    ...(isQuake(e) ? [["Bunkers", () => {
+      e.dismissed = true;
+      card.hidden = true;
+      bunkerDesk();
+    }]] : []),
     ...emergencyActions(),
     [
       "×",
@@ -2079,6 +2124,7 @@ function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
     ["Town news", updateHistory],
+    ["Bunkers", bunkerDesk],
     ["Planning map", () => {
       close();
       updateAtlas.open(page === 1 ? "Utilities" : page === 2 ? "Land value" : "Jobs");
@@ -2731,6 +2777,7 @@ piece(boom, 0x33546a, -1.5, 0.1, 0, 0.9, 0.77, 0.72);
 piece(boom, 0xffdb88, 0.2, 0.43, 0, 0.82, 0.71, 0.61);
 const cable = piece(boom, 0x374858, 3.3, 0, 0, 0.05, 1, 0.05);
 const loadBlock = piece(boom, 0xd98c58, 3.3, 0, 0, 1.6, 0.5, 0.84);
+const dustFront = quakeDust(scene);
 const beacon = new THREE.Group();
 scene.add(beacon);
 const alertRing = new THREE.Mesh(
@@ -2764,7 +2811,8 @@ flood.material.opacity = 0.72;
 function emergencyMarker(time) {
   const e = activeIncident(state),
     o = properties.get(e?.target)?.o;
-  beacon.visible = !!o && !e.safe;
+  dustFront(e, state.clock, reduced);
+  beacon.visible = !!o && !e.safe && !isQuake(e);
   if (!beacon.visible) return;
   beacon.position.set(o.x, height(o.x, o.z) + 0.45, o.z);
   const y = (o.floors || 1) * 1.8 + 3 + Math.sin(time * 4) * 0.25;
@@ -3536,7 +3584,7 @@ function cityDesk() {
   const o = state.objects.find((b) => b.id === e?.target);
   const firms = state.objects.filter(slots);
   const jobs = residents.filter((p) => p.job).length;
-  const summary =
+  const summary = isQuake(e) ? "<blockquote>Earthquake · " + quakeStatus(e) + "</blockquote>" :
     e && o
       ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? e.response : assigned(state) ? units[e.service] + " dispatched" : units[e.service] && !responseOption(state) ? "No road route to this address" : "Respond before midnight or lose " + cash(e.warned || e.guarded ? Math.round(e.loss / 2) : e.loss)}</blockquote>`
       : last && !last.cancelled
@@ -3547,6 +3595,7 @@ function cityDesk() {
       summary,
     [
       ...(o ? [["Locate", () => focus(o)], ...emergencyActions()] : []),
+      ["Earthquake bunkers", bunkerDesk],
       ...(state.trips || [])
         .filter((t) => t.kind === "waste")
         .map((t) => ["Track waste truck #" + t.id, () => watchTrip(t)]),
@@ -4343,8 +4392,9 @@ function refresh() {
     const access =
       ok && build.type === "parking" && !driveway(layout, build, 0);
     const home = build.type === state.request?.type && requester(state)?.home;
-    const guidance =
-      build.type === "landfill"
+    const guidance = build.type === "shelter"
+      ? "120 places per level · Keep entrances beside a street within 26 m walking distance of homes"
+      : build.type === "landfill"
         ? "Pollution 18 m · " + impact(build)
         : build.type === "solar"
           ? "Road within 7 m · Noise " + radius(build) + " m · " + impact(build)
@@ -4755,7 +4805,10 @@ function refresh() {
       highlight(o, o.type === "clinic" ? 22 : 24);
     const service = protections.find((r) => r.type === o.type);
     if (service && o.cond && !units[o.type]) highlight(o, service.range);
-    if (service && !units[o.type])
+    if (o.type === "shelter") {
+      html += "<small>" + bunkerCapacity(o) + " places · 26 m maximum route along streets</small>";
+      actions.push(["Bunker capacity", bunkerDesk]);
+    } else if (service && !units[o.type])
       html += " · " + service.risk + " cover " + service.range + " m";
     if (privateLot(o)) {
       html += businessReport(state, o);
@@ -4978,6 +5031,8 @@ function bar() {
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
           );
+        if (type === "shelter" && !needed(type))
+          card.querySelector("span").textContent += " · 120 places";
         if (props?.special === "Clocktower Square")
           card.querySelector("span").textContent = "Clocktower · " + cash(quote(state, { type, ...props }));
         if (type === "path")

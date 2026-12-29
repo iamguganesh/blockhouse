@@ -54,7 +54,7 @@ export const stages = [
     50000,
     "Great City",
     170000,
-    "Regional emergency shelter and expanded power grid",
+    "Earthquake bunkers and expanded power grid",
     ["shelter"],
   ],
   [
