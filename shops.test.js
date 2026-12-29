@@ -42,3 +42,31 @@ test("one shop covers a whole street until capacity or distance requires another
   homes[0].units[0].locals=55;
   assert.ok(zoneDemand(city).store>0);
 });
+
+import { fresh } from "./fixture.js";
+import { people, routines, settle } from "./src/life.js";
+import { distributeCustomers } from "./src/shops.js";
+
+test("a fruit errand passes a closer vegetable store and prefers the nearest fruit seller",()=>{
+  const s=fresh();
+  const store=(x,special)=>({...make("store",x,-3),special});
+  const near=store(14,"Fruit shop"),far=store(22,"Fruit shop");
+  s.objects.push(store(6,"Vegetable shop"),far,near);
+  settle(s);
+  s.clock=9;
+  const p=people(s)[0];
+  Object.assign(p,{errand:"Fruit shop",errandDay:s.day});
+  routines(s);
+  assert.equal(p.dest,near.id);
+  assert.equal(p.why,"Buying fresh fruit");
+});
+test("district sales follow specialty and distance without duplicating customers",()=>{
+  const fruit={x:65,z:0,special:"Fruit shop"};
+  const veg={x:4,z:0,special:"Vegetable shop"};
+  const remote={...fruit,x:90};
+  const sales=distributeCustomers([{x:0,z:0,units:[{locals:100}]}],
+    [remote,fruit,veg],()=>3,"Clear",9);
+  assert.equal(sales.get(fruit),5);
+  assert.equal(sales.get(veg),5);
+  assert.ok(!sales.has(remote));
+});

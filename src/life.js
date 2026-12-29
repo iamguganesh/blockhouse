@@ -1,4 +1,4 @@
-import { shops, walkRange } from "./shops.js";
+import { shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
 import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
@@ -375,6 +375,7 @@ function choices(s, p, home, u, open, crowd) {
     return [rest];
   if (p.shopped === s.day && p.plan === "Shopping") return [rest];
   const shopping = hour >= 9 && hour < 13 && p.shopped !== s.day;
+  const need = shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
   for (const b of open) {
@@ -417,13 +418,10 @@ function choices(s, p, home, u, open, crowd) {
       score += 32;
     } else if (t === "store") {
       if (
-        (s.economy &&
-          (!b.connected || b.abandoned || !(b.staff || b.localStaff))) ||
-        !shopping || distance(b,home) > walkRange ||
+        !need || !shopOpen(s,b) || specialty(b) !== need ||
         (hour < 9 + Math.floor(variety(p.id, s.day, "shop") * 3) && s.day !== 1)
       )
         continue;
-      score += 60;
       action = "Shopping";
       why = shops.find(shop => shop.special === b.special)?.errand || "Picking up groceries";
     } else if (t === "flat") {
@@ -627,13 +625,14 @@ function choices(s, p, home, u, open, crowd) {
       score += 55;
       why = "Trying the " + ITEMS[b.type].name.toLowerCase() + " I asked for";
     }
+    if (action === "Shopping") score = 90 - Math.min(40, distance(home,b)*0.35) - Math.min(10,load);
     plans.push({ b, action, point, finish, why, score });
   }
   return [
     ...plans
       .sort((a, b) => b.score - a.score)
       .filter((x) => x.score > 0)
-      .slice(0, 5),
+      .slice(0, need ? plans.length : 5),
     rest,
   ];
 }

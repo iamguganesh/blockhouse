@@ -1,4 +1,4 @@
-import { walkRange } from "./shops.js";
+import { distributeCustomers } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
 export const revenueNames = {
   tax: "Property & income tax",
@@ -192,21 +192,8 @@ export function tradingHour(s, h) {
   if (h === 17) levy(s, "bank", deposits * 0.001 * 0.1);
   for (const m of markets.values()) {
     if (m.homes.length && m.orders) {
-      // Allocate each household only among staffed shops within walking
-      // distance. Carry fractional demand across homes before rounding.
-      const shares = new Map();
-      for (const home of m.homes) {
-        const locals = home.units.reduce((n,u) => n + (u.locals || 0),0);
-        if (!locals) continue;
-        const nearby = m.shops.filter(o => Math.hypot(o.x-home.x,o.z-home.z) <= walkRange);
-        const weight = nearby.reduce((n,o) => n + workers(o),0);
-        for (const shop of nearby)
-          shares.set(shop,(shares.get(shop)||0) + locals*workers(shop)/weight);
-      }
-      for (const [shop, residents] of shares) {
-        const daily = Math.floor(residents * (s.weather === "Rain" ? 0.25 : 0.4));
-        const demand = Math.floor(daily*(h-8)/4) - Math.floor(daily*(h-9)/4);
-        const n = Math.min(4 * workers(shop), demand);
+      const sales = distributeCustomers(m.homes, m.shops, workers, s.weather, h);
+      for (const [shop,n] of sales) {
         if (n > 0 && purchase(s, shop, n)) {
           shop.checkoutStamp = s.day * 24 + h;
           shop.unshownSales = n;
