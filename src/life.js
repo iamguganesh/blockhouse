@@ -1,7 +1,7 @@
 import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
-import { totals } from "./census.js";
+import { countUnit, totals } from "./census.js";
 import { walkingCost, waitForCrossing } from "./footways.js";
 import { junctionGraph } from "./junctions.js";
 const walkCache = new WeakMap();
@@ -694,6 +694,32 @@ export function toss(s, p, b, seconds) {
   p.activity = "Taking a break";
   return true;
 }
+// Map the same household order used by aftershock() onto visible walkers.
+// Statistical households reserve seats too, but need no individual actors.
+function evacuationDestinations(s) {
+  const trips = s.incident?.evacuation?.trips;
+  const destinations = new Map();
+  if (!trips?.length) return destinations;
+  const places = new Map(s.objects.map(o => [o.id, o]));
+  const offset = new Map();
+  for (const trip of trips) {
+    const home = places.get(trip.home), site = places.get(trip.site);
+    if (!home || !site?.cond) continue;
+    const first = offset.get(home) || 0, end = first + trip.count;
+    offset.set(home, end);
+    let index = 0;
+    for (const u of home.units) {
+      if (index >= end) break;
+      if (u.occupied) {
+        for (const [i, person] of (u.family || []).entries())
+          if (index + i >= first && index + i < end) destinations.set(person, site);
+      }
+      index += countUnit(u);
+    }
+  }
+  return destinations;
+}
+
 export function routines(s) {
   // All walkers choosing a destination this hour share the same obstacle map.
   let map;
@@ -703,10 +729,11 @@ export function routines(s) {
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
   const active = new Set(residents);
+  const evacuation = evacuationDestinations(s);
   if (s.community && (hour === 19 || hour === 20 || s.cart)) {
     for (const { o, u } of homes(s))
       for (const p of u.family || []) p.home = o.id;
-    arrangeDate(s, residents, pathTo);
+    arrangeDate(s, evacuation.size ? residents.filter(p => !evacuation.has(p)) : residents, pathTo);
   }
   const showtime = s.objects.some((b) => venues[b.type] && showing(s, b));
   const trips = new Map(),
@@ -728,6 +755,26 @@ export function routines(s) {
           delete p.meeting;
         }
         continue;
+      }
+      const bunker = evacuation.get(p);
+      if (bunker) {
+        if (p.plan === "Sheltering" && p.dest === bunker.id && p.path) continue;
+        const previous = open.find(b => b.id === p.dest);
+        const from = previous && !previous.len && contains(previous, p)
+          ? facility(previous).entrance : p;
+        const path = pathTo(from, facility(bunker).entrance);
+        if (path) {
+          delete p.meeting;
+          delete p.partner;
+          delete p.seat;
+          Object.assign(p, { x: from.x, z: from.z, path, dest: bunker.id,
+            plan: "Sheltering", activity: "Walking", start: stamp, until: stamp,
+            why: "Heading to a reserved bunker place before the aftershock" });
+          continue;
+        }
+      } else if (p.plan === "Sheltering" && s.objects.some(b => b.id === p.dest && b.type === "shelter")) {
+        p.until = p.chosen = -1;
+        delete p.path;
       }
       if (p.plan === "Ice cream date") {
         if (
@@ -855,7 +902,7 @@ export function routines(s) {
         break;
       }
     }
-  rendezvous(s, residents);
+  rendezvous(s, evacuation.size ? residents.filter(p => !evacuation.has(p)) : residents);
   resolveVisits(s);
 }
 export function resolveVisits(s) {

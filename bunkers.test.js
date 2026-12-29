@@ -86,3 +86,23 @@ test("the same set of survival draws favors protected residents", () => {
   }
   assert.ok(deaths[0] > deaths[1] && deaths[1] > deaths[2]);
 });
+
+test("visible residents follow their reservation and shelter until the all-clear", async () => {
+  const { routines, settle, walk, resolveVisits } = await import("./src/life.js");
+  const { s, house } = district(0, 1);
+  house.units[0].occupied = true;
+  settle(s);
+  s.clock = 9;
+  evacuate(s);
+  routines(s);
+  const person = house.units[0].family[0];
+  assert.equal(person.dest, s.objects.at(-1).id);
+  assert.ok(person.path.length > 0);
+  walk(person, 100);
+  resolveVisits(s);
+  assert.equal(person.activity, "Sheltering");
+  delete s.incident;
+  s.clock = 10;
+  routines(s);
+  assert.notEqual(person.dest, s.objects.at(-1).id);
+});
