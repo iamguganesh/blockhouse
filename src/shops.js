@@ -10,6 +10,7 @@ export const shops = [
   ["Bookshop", "Buying a book", 1],
   ["Florist", "Picking up flowers", 0],
   ["Café", "Buying coffee", 2],
+  ["Restaurant", "Eating at a restaurant", 0],
 ].map(([special, errand, shopStyle]) => ({type:"store", special, errand, shopStyle}));
 export const walkRange = 48;
 export function localSale(home, shop, stamp) {

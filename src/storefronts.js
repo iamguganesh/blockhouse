@@ -9,7 +9,8 @@ const ivory = 0xf2e7ce, iron = 0x374046, oak = 0xa76f46;
 export function storefront(group, o, windowPane) {
   const name = specialty(o);
   const hotel = name === "Hotel", cafe = name === "Café";
-  const brick = cafe || name === "Bookshop" || name === "Bakery";
+  const restaurant = name === "Restaurant";
+  const brick = restaurant || cafe || name === "Bookshop" || name === "Bakery";
   const roof = hotel ? 7.05 : name === "Repair service" ? 3.35 :
     name === "Bookshop" ? 3.25 : brick ? 3.04 : 2.68;
   const {color, strokes} = shopSign(name);
@@ -29,7 +30,7 @@ export function storefront(group, o, windowPane) {
     for (const x of [-1.22,-0.22]) box(iron,x,1.1,1.12,0.055,1.58,0.05);
     box(color,1.4,1.03,1.04,1.05,2.06,0.15);
     box(iron,0,2.22,1.09,4.76,0.28,0.26);
-    const striped = !hotel && !["Repair service","Pharmacy","Bookshop"].includes(name);
+    const striped = !restaurant && !hotel && !["Repair service","Pharmacy","Bookshop"].includes(name);
     const n = striped ? 11 : 1;
     for (let i=0;i<n;i++)
       box(i%2 ? ivory : color,4.62*((i+0.5)/n-0.5),2.02,1.43,4.62/n,0.09,0.88,striped ? 0.28 : 0);
@@ -58,7 +59,7 @@ export function storefront(group, o, windowPane) {
     box(iron,0.25,0.87,1.59,0.29,0.25,0.09,-0.2);
     box(0x8fc6c4,0.25,0.87,1.65,0.23,0.16,0.02,-0.2);
     box(iron,-1.5,0.91,-1.78,0.87,1.82,0.06);
-    if (cafe || name === "Bakery") {
+    if (restaurant || cafe || name === "Bakery") {
       box(0x995c45,-1.45,roof+0.51,-0.89,0.64,0.97,0.59);
       box(ivory,-1.45,roof+1.02,-0.89,0.73,0.12,0.69);
       for (const x of [-1.6,-1.3]) p("tube",iron,x,roof+1.18,-0.89,0.22,0.25,0.22);
@@ -85,7 +86,20 @@ export function storefront(group, o, windowPane) {
       box(iron,s*2.38,1.13,-0.38,0.034,0.94,0.06);
       box(0x877362,s*2.38,1.73,1.26,0.072,0.08,0.73,-0.58);
     }
-    if (cafe) {
+    if (restaurant) {
+      // A pair of outdoor tables, plates, benches and a menu board.
+      for (const x of [-1.82,-0.96]) {
+        box(oak,x,0.31,1.45,0.15,0.62,0.15);
+        box(ivory,x,0.64,1.45,0.62,0.08,0.51);
+        for (const s of [-1,1]) {
+          p("tube",0xabc2c3,x,0.7,1.45+s*0.13,0.21,0.035,0.21);
+          box(oak,x,0.21,1.45+s*0.36,0.51,0.42,0.19);
+        }
+      }
+      box(oak,0.74,0.48,1.5,0.4,0.96,0.1,-0.14);
+      box(iron,0.74,0.56,1.56,0.35,0.68,0.05,-0.14);
+      for (let i=0;i<4;i++) box(ivory,0.74,0.75-i*0.1,1.57+i*0.014,0.22,0.022,0.019);
+    } else if (cafe) {
       p("tube",oak,-1.35,0.68,1.49,0.73,0.08,0.73);
       p("tube",iron,-1.35,0.34,1.49,0.1,0.68,0.1);
       for (const s of [-1,1]) {

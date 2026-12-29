@@ -10,6 +10,7 @@ const signs = {
   Bookshop: [0x365580, [0,99,119,119,119,119,28]],
   Florist: [0x9d4667, [8,54,42,54,8,40,24]],
   Café: [0x77432c, [40,20,0,126,125,62,0]],
+  Restaurant: [0x943923, [85,85,87,115,34,34,34]],
 };
 export function shopSign(name) {
   const [color, rows] = signs[name] || signs.Grocer;
