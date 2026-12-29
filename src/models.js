@@ -1779,6 +1779,31 @@ export function model(o, exits = [], profile) {
       ).rotation.y = i * 0.14;
     }
     add(b, 0xffdb88, 0, 22.6, 0, 0.65, 4, 0.65, cone, true);
+  } else if (t === "park" && o.special === "Clocktower Square") {
+    const stone = 0xe1d2b4, copper = 0x347471, brass = 0xf2bc5e;
+    add(b, 0xc3b9aa, 0, 0.05, 0, w, 0.1, d);
+    for (const side of [-1, 1]) {
+      for (const z of [-2.45, 2.45]) {
+        add(b, 0x73905a, side * 2.45, 0.14, z, 1.75, 0.13, 1.75);
+        tree(b, side * 2.45, z, true);
+      }
+      bench(b, side * 2.15, 0.65, -side * Math.PI / 2);
+      add(b, stone, side * 1.48, 0.12, 0, 0.18, 0.04, d);
+    }
+    add(b, stone, 0, 0.22, -0.4, 2.45, 0.26, 2.45, pole);
+    add(b, 0x9c5941, 0, 2.12, -0.4, 1.26, 3.6, 1.26);
+    for (const y of [0.52, 2.45, 3.92])
+      add(b, stone, 0, y, -0.4, 1.51, 0.16, 1.51);
+    for (let i = 0; i < 4; i++) {
+      const face = sub(b, 0, 3.18, -0.4);
+      face.rotation.y = i * Math.PI / 2;
+      add(face, brass, 0, 0, 0.66, 1.03, 0.09, 1.03, pole).rotation.x = Math.PI / 2;
+      add(face, 0xffedc0, 0, 0, 0.72, 0.89, 0.06, 0.89, pole, true).rotation.x = Math.PI / 2;
+      add(face, DARK, 0.09, 0.14, 0.77, 0.052, 0.39, 0.035).rotation.z = -0.57;
+      add(face, DARK, -0.12, 0.04, 0.77, 0.28, 0.065, 0.035).rotation.z = -0.32;
+    }
+    add(b, copper, 0, 4.96, -0.4, 2.18, 2, 2.18, cone);
+    add(b, brass, 0, 5.98, -0.4, 0.24, 0.24, 0.24, ball);
   } else if (t === "park") {
     add(b, 0x8fbf6a, 0, 0.05, 0, w, 0.1, d);
     add(b, 0xd8c3a0, 0, 0.11, 0, 1, 0.03, d);

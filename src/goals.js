@@ -101,6 +101,16 @@ export const goals = [
     "Industry",
   ],
   [
+    "square",
+    "A town worth walking",
+    "park",
+    500,
+    3,
+    2500,
+    "Keep 500 residents, 70% satisfaction and no overloaded local streets for three consecutive days. Claim to unlock Clocktower Square in Outdoors.",
+    "Traffic",
+  ],
+  [
     "festival",
     "A night to remember",
     "lamp",
@@ -133,6 +143,9 @@ export function dayGoals(s) {
       return supply?.need > 0 && supply.received >= supply.need;
     });
   const streak = (old, ok) => (ok ? 1 + (consecutive ? old || 0 : 0) : 0);
+  const streets = s.objects.filter(o => o.type === "road" && !o.highway && o.cond);
+  s.squareDays = streak(s.squareDays, count >= 500 && s.satisfaction >= 70 &&
+    streets.length > 0 && streets.every(o => !(o.load > 100)));
   s.servedDays = streak(s.servedDays, count >= 8 && occupied.every(served));
   s.cleanDays = streak(
     s.cleanDays,
@@ -152,6 +165,7 @@ export function progress(s, residents, connected) {
     profit: 0,
     school: 0,
     clean: s.cleanDays || 0,
+    square: s.squareDays || 0,
     festival: s.successfulFestivals || 0,
   };
   for (const o of s.objects) {

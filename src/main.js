@@ -3701,6 +3701,8 @@ function goToGoal(g) {
       return utilityDesk();
     case "Requests":
       return board();
+    case "Traffic":
+      return updateAtlas.open("Traffic");
     case "Transport":
       return transportDesk();
     case "Finances":
@@ -3860,7 +3862,9 @@ function renderGoals() {
       selectedGoal = null;
       save(state);
       hud();
-      if (amount) note(current.title + " · +" + cash(amount));
+      if (amount) note(current.id === "square"
+        ? "Clocktower Square unlocked in Outdoors · +" + cash(amount)
+        : current.title + " · +" + cash(amount));
     };
 }
 
@@ -4878,6 +4882,8 @@ function bar() {
             items.some(([t, p]) => !p?.commercial && t === u.type),
         )
         .map((u) => [u.type, u]);
+      if (name === "Outdoors" && state.awards?.square?.paid)
+        extra.unshift(["park", { special: "Clocktower Square", level: 2, unlock: 500 }]);
       if (name === "Services")
         for (const rule of protections.slice(1)) extra.push([rule.type]);
       const catalog = [...items, ...extra].filter(
@@ -4971,6 +4977,8 @@ function bar() {
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
           );
+        if (props?.special === "Clocktower Square")
+          card.querySelector("span").textContent = "Clocktower · " + cash(quote(state, { type, ...props }));
         if (type === "path")
           card.querySelector("span").textContent = "Pavement";
         if (name === "Zones" && props?.special && !props.unlock) {
