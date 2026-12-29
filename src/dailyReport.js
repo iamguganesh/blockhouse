@@ -101,6 +101,13 @@ export function businessReport(s, o) {
         " local · " +
         (b.exports || 0) +
         " exported · Dispatch 18:00";
+      if (b.market) {
+        const { orders, stock, local, abroad } = b.market;
+        const trend = orders > stock ? "Short supply" : orders < stock ? "Surplus" : "Balanced";
+        activity += `<br><b>${trend}</b> · ${orders} local orders for ${stock} goods
+          <br>Local price ${money(local)} · Export price ${money(abroad)}
+          <br>Export fee · 2.5% of export sales`;
+      }
       break;
     case "farm":
       activity = Math.round(b.deliveries || 0) + " kg sent to shops";

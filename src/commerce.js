@@ -115,6 +115,15 @@ export function serviceRates(o) {
     parking: o.type === "parking" && o.cond ? (o.cars?.length || 0) * 3.5 : 0,
   };
 }
+// Quote every factory on the same road network before allocating orders.
+// Excess inventory depresses export bids. Local scarcity raises shop bids.
+export function marketQuote(orders, stock) {
+  const balance = (orders - stock) / Math.max(1, orders + stock);
+  const local = Math.round(500 + 175 * balance) / 100;
+  const abroad = Math.round(600 + 90 * Math.min(0, balance)) / 100;
+  return { orders, stock, local, abroad };
+}
+
 // One pass per business hour. Districts are connected street circuits with highway access.
 export function tradingHour(s, h) {
   if (h < 8 || h > 18) return;
@@ -208,6 +217,7 @@ export function tradingHour(s, h) {
     if (h !== 18) continue;
     // Retailers order replacement stock for goods sold. Export the surplus.
     let demand = m.shops.reduce((n, o) => n + book(s, o).customers, 0);
+    const quote = marketQuote(demand, m.mills.reduce((sum, mill) => sum + (mill.stock || 0), 0));
     for (const mill of m.mills) {
       const b = book(s, mill),
         stock = mill.stock || 0;
@@ -215,8 +225,10 @@ export function tradingHour(s, h) {
       demand -= b.deliveries;
       b.exports = stock - b.deliveries;
       if (b.exports) mill.outgoing = (mill.outgoing || 0) + b.exports;
-      sale(s, mill, b.deliveries * 5 + b.exports * 6);
-      levy(s, "exports", b.exports * 0.15, mill, b.exports);
+      b.market = quote;
+      const exportsValue = b.exports * quote.abroad;
+      sale(s, mill, b.deliveries * quote.local + exportsValue);
+      levy(s, "exports", exportsValue * 0.025, mill, b.exports);
       mill.stock = 0;
     }
   }
