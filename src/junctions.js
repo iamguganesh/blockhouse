@@ -322,6 +322,49 @@ function move(c, dt, limit, gap) {
   c.v = Math.min(cap, c.v + dt * 4);
   return Math.min(Math.max(0, gap), c.v * dt);
 }
+// Reserve both lanes throughout a pass. Do not start near slip roads or
+// the wrap seam, where vehicles can enter outside the local sight line.
+function passingLanes(h, entries, lanes, cars, freight, dt) {
+  for (const car of cars) {
+    if (car.route || car.truck) continue;
+    const direction = car.side;
+    if (!car.shift) {
+      if ((!car.outer && !car.passing) ||
+          Math.abs(car.x - h.x) > h.len / 2 - 24 ||
+          entries.some(e => Math.abs(e.x - car.x) < 30)) continue;
+      if (car.passing && lanes[car.lane ^ 2].some(o =>
+        o.truck && (o.x - car.x) * direction > 0 && (o.x - car.x) * direction < 15)) continue;
+      if (car.outer && !lanes[car.lane].some(o => {
+        const ahead = (o.x - car.x) * direction;
+        return o.truck && ahead > 4 && ahead < 12;
+      })) continue;
+      const target = car.lane ^ 2;
+      const clear = o => {
+        const d = (o.x - car.x) * direction;
+        return d > 6 || d < -9;
+      };
+      if (!lanes[target].every(clear) ||
+          freight.some(o => Math.abs(o.z - h.z) < 3 && !clear(o))) continue;
+      car.shift = { target, elapsed: 0 };
+    }
+    const shift = car.shift;
+    shift.elapsed += dt;
+    const t = Math.min(1, shift.elapsed / 1.1);
+    const across = car.outer ? -1.21 : 1.21;
+    car.z = h.z + direction * ((car.outer ? 1.94 : 0.73) + across * t * t * (3 - 2 * t));
+    car.angle = direction * Math.PI / 2 -
+      Math.atan2(across * 6 * t * (1 - t), 1.1 * Math.max(4, car.v));
+    lanes[shift.target].push(car);
+    if (t === 1) {
+      lanes[car.lane].splice(lanes[car.lane].indexOf(car), 1);
+      car.lane = shift.target;
+      car.outer = car.lane >= 2;
+      car.passing = !car.outer;
+      car.shift = null;
+    }
+  }
+}
+
 export function step(net, cars, seconds, others = [], state) {
   const { h, entries } = net;
   if (!h || !seconds) return;
@@ -333,6 +376,7 @@ export function step(net, cars, seconds, others = [], state) {
     net.time += dt;
     for (const lane of lanes) lane.length = 0;
     for (const c of cars) if (!c.route) lanes[c.lane].push(c);
+    passingLanes(h, entries, lanes, cars, freight, dt);
     const local = cars.filter((c) => c.route).concat(others);
     for (const j of net.lights) control(j, local, dt);
     for (const lane of lanes) {
@@ -340,17 +384,25 @@ export function step(net, cars, seconds, others = [], state) {
       for (let j = 0; j < lane.length; j++) {
         const c = lane[j],
           leader = lane[(j + 1) % lane.length];
+        if (c.shift && lanes[c.shift.target] === lane) continue;
         let gap = (leader.x - c.x) * c.side;
         if (gap < 0 || c === leader) gap += h.len;
         gap -= 2.35 + (leader.truck ? 0.6 : 0) + (c.truck ? 0.6 : 0);
-        if (c.lane === 3)
+        if (c.shift) {
+          for (const o of lanes[c.shift.target]) {
+            const ahead = (o.x - c.x) * c.side;
+            if (o !== c && ahead > 0)
+              gap = Math.min(gap, ahead - (o.truck ? 2.95 : 2.35));
+          }
+        }
+        if (c.lane === 3 || c.shift?.target === 3)
           for (const truck of freight) {
             if (Math.abs(truck.z - c.z) < 1.04 && truck.x > c.x)
               gap = Math.min(gap, truck.x - c.x - 3.15);
           }
         // No stop line on the motorway. Only the joining vehicle must yield.
-        const travel = move(c, dt, c.outer ? 7 : 10, gap);
-        if (c.outer && !c.truck) {
+        const travel = move(c, dt, c.truck ? 6.5 : c.outer ? 7 : 10, gap);
+        if (c.outer && !c.truck && !c.shift) {
           const entry = entries.find((e) => {
             const d = (e.x - c.x) * c.side - 13;
             return d >= 0 && d < travel && (!e.next || net.time >= e.next);
