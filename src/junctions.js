@@ -174,6 +174,9 @@ export function layout(objects) {
           side,
           points,
           len,
+          // An immediate bend leaves no queue space between the two
+          // slip lanes and the first turn. Reserve this throat at entry.
+          tight: dist(path[0],path[1]) < 5,
           entryLength: distance(enter),
           exitLength: distance(leave),
           exit: leave.at(-1).x,
@@ -426,7 +429,15 @@ export function step(net, cars, seconds, others = [], state) {
             local.filter(o => o.entry === entry).length < 3))
           ) {
             const choices = entry.routes.filter((r) => r.side === c.side);
-            c.route = choices[entry.index++ % choices.length];
+            const choice = choices[entry.index % choices.length];
+            if (choice.tight && local.some(o => o.entry === entry ||
+                (o.route?.exit === choice.exit && o.route.len-o.s < o.route.exitLength+6))) {
+              // Stay on the through lane, leaving the junction free to drain.
+              c.x += c.side * travel;
+              continue;
+            }
+            entry.index++;
+            c.route = choice;
             c.paid = false;
             c.booked = c.dined = false;
             c.entry = entry;

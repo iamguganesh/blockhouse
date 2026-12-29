@@ -224,3 +224,18 @@ test("peak visitors clear paired highway entrances and a six-junction grid", () 
       assert.ok(car.route!==route || car.s!==s, "immobile driver "+car.id);
   }
 });
+
+test("opposing slip lanes keep clearing after a short turn or straight feeder",()=>{
+  for (const [length,bend] of [[7,true],[9,true],[11,false],[32,false]]) {
+    const roads=[make("road",0,-51+length/2,Math.PI/2,length)];
+    if (bend) roads.push(make("road",10,-51+length,0,20));
+    const net=layout([...fresh().objects,...roads]), cars=spawn(net.h);
+    let last=0;
+    for(let i=0;i<110;i++) {
+      const visiting=cars.filter(c=>c.route);
+      step(net,cars,1);
+      if (visiting.some(c=>!c.route)) last=i;
+    }
+    assert.ok(last>85,"stalled on "+length+" m feeder");
+  }
+});

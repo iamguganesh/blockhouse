@@ -173,6 +173,8 @@ export function ramp(x, z, side, inbound, tip) {
   const dx = tip.x - x;
   // Ease into the street heading before reaching the pavement.
   const slope = (dx - sign * 0.54) / 5.6;
+  // Ease opposing lanes apart where straight feeder ramps converge.
+  const flare = Math.max(0, 1 - Math.abs(slope) * 5);
   const high = inbound ? 4.75 : 2.35;
   // Both branches meet at the same height before joining the street.
   const shoulder = (depth, offset) =>
@@ -186,8 +188,8 @@ export function ramp(x, z, side, inbound, tip) {
           [sign * 7 + slope * 1.5, 3.22, 0],
           [shoulder(3.56, 3.25), 3.56, 0.13],
           [shoulder(3.77, 1.45), 3.77, 0.62],
-          [shoulder(4.08, 0.55), 4.08, 0.83],
-          [shoulder(4.65, 0.11), 4.65, 0.44],
+          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0.83],
+          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0.44],
           [dx, 5.6, 0],
         ]
       : [
@@ -202,8 +204,8 @@ export function ramp(x, z, side, inbound, tip) {
           [sign * 0.82, -0.35, 2.84],
           [shoulder(1.55, 0.22), 1.55, 2.52],
           [shoulder(2.55, 0.14), 2.55, 2.39],
-          [shoulder(4.08, 0.55), 4.08, 0.83],
-          [shoulder(4.65, 0.11), 4.65, 0.44],
+          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0.83],
+          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0.44],
           [dx, 5.6, 0],
         ];
   const result = [];
