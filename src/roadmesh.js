@@ -140,6 +140,24 @@ export function pavement(o, profile, preview) {
       ]);
     }
   }
+  // Set cast-iron grates into the curb. Use the same sweep as the pavement
+  // so details follow slope and bend without separate scene objects.
+  function drains(side, curb, top) {
+    let next = 2.5;
+    for (let i = 1; i < rows.length; i++) {
+      if (distances[i] < next || distances.at(-1) - distances[i] < 1.5) continue;
+      const span = distances[i] - distances[i - 1];
+      if (span < 0.56) continue;
+      const point = d => blend(rows[i - 1], rows[i], 0.5 + d / span);
+      const center = side * (curb + 0.105);
+      strip(0.17, 0x424b4b, center, top, [point(-0.24), point(0.24)]);
+      for (let j = -2; j <= 2; j++)
+        strip(0.14, 0x909892, center, top + 0.008, [
+          point(j * 0.085 - 0.015), point(j * 0.085 + 0.015),
+        ]);
+      next = distances[i] + 9;
+    }
+  }
   if (preview)
     strip(o.type === "path" ? 1 : o.wide ? 5.52 : 3.32, 0xffffff, 0, 0.28);
   else if (o.type === "path") {
@@ -151,6 +169,8 @@ export function pavement(o, profile, preview) {
     for (const side of [-1, 1]) {
       strip(0.56, 0xd2d0c9, side * 2.48, 0.17);
       paving(side * 2.48, 0.51, 0.18);
+      strip(0.09, 0xe6e1d9, side * 2.24, 0.19);
+      drains(side, 2.2, 0.202);
       strip(0.082, 0xf2f1dc, side * 2.13, 0.15);
       strip(0.052, 0xffbd4d, side * 0.07, 0.15);
       dashes(side * 1.1, 0.065, 0xeeeade);
@@ -167,6 +187,7 @@ export function pavement(o, profile, preview) {
       } else {
         strip(0.56, 0xd2cec5, side * 1.38, 0.16);
         paving(side * 1.38, 0.5, 0.17);
+        drains(side, 1.1, 0.193);
         strip(0.09, 0xe6e1d9, side * 1.13, 0.18);
         strip(0.045, 0xeeeade, side * 0.99, 0.125);
       }

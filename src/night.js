@@ -127,7 +127,7 @@ export function nightLights(scene) {
       (o) =>
         o.cond !== 0 &&
         (o.highway ||
-          ["lamp", "nightmarket", "store", "busstop"].includes(o.type)),
+          ["lamp", "nightmarket", "store", "busstop", "company", "factory"].includes(o.type)),
     );
     const needed =
       2 +
@@ -203,6 +203,14 @@ export function nightLights(scene) {
         s.clock >= 8
       )
         light(0, box2(o).d / 2, 1.47, honey, 2, 0.48, 0.4);
+      else if ((o.type === "company" || o.type === "factory") && o.connected && !o.abandoned) {
+        const { w, d } = box2(o);
+        const office = o.type === "company";
+        const narrow = w < 2;
+        const front = d / 2 - (narrow ? Math.min(0.48, d * 0.17) : 0);
+        light(0, front + 0.12, narrow ? 0.74 : 1.72,
+          office ? honey : ice, narrow ? 1.15 : 2.45, office ? 0.38 : 0.46, 0.44);
+      }
       else if (o.type === "nightmarket" && showing(s, o)) {
         for (let i = -2; i <= 2; i++)
           light(
