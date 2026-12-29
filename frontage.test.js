@@ -150,8 +150,24 @@ test("short consecutive and reversed road segments share frontage on both sides"
     for (const cell of side) assert.equal(roads.find(r=>r.id===cell.road).x,Math.round(cell.x)||0);
   }
 });
-test("a stepped street prioritizes a wider house and a real narrow lot uses 90% frontage",()=>{
+test("a stepped street prioritizes a wider house and a narrow office uses 90% frontage",()=>{
   const side=cells.filter(q=>q.strip===cells[0].strip && q.col<3 && (q.col===0||q.row<3));
   assert.deepEqual(lots(side)[0].slice(3,5),[5,5]);
-  assert.deepEqual(lots(side.slice(0,4),false,()=>true,true)[0].slice(3,5),[1.8,7]);
+  assert.deepEqual(lots(side.slice(0,4),false,()=>true,"company")[0].slice(3,5),[1.8,7]);
+});
+
+test("houses require two curb cells and two rows in every selection mode", () => {
+  const homes = selected => lots(selected, false, undefined, "house");
+  const strip = cells.filter(q=>q.strip===cells[0].strip);
+  for(let depth=1;depth<=4;depth++){
+    const thin=strip.filter(q=>q.col===0 && q.row<depth);
+    assert.deepEqual(homes(thin),[]);
+    assert.deepEqual(suggestedParcel(thin,thin[0],3,2),[]);
+    assert.equal(lots(thin,false,undefined,"factory").length,1);
+  }
+  assert.deepEqual(homes(strip.filter(q=>q.row===0)),[]);
+  assert.deepEqual(homes(strip.filter(q=>q.col<2 && q.row<2))[0].slice(3,5),[3,3]);
+  const filled=homes(selection(strip,strip[0],null,"Fill"));
+  assert.ok(filled.every(p=>p[3]>=3 && p[4]>=3));
+  assert.equal(filled.reduce((sum,p)=>sum+(p[3]+1)/2,0),9);
 });

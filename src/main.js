@@ -2935,13 +2935,14 @@ function zonePanel() {
   build.mode ??= "Marquee";
   build.cells ??= frontage(state.objects, fits);
   const { cells, mode, startCell, endCell } = build;
+  const house = build.type === "flat" && !build.roomsPerFloor && !build.office && !build.industrial;
   const chosen =
     mode === "Paint"
       ? build.paint || []
       : mode === "Marquee"
         ? endCell
           ? marquee(cells, startCell, endCell)
-          : suggestedParcel(cells, startCell, build.type === "flat" && !build.roomsPerFloor ? 3 : 4)
+          : suggestedParcel(cells, startCell, house ? 3 : 4, house ? 2 : build.roomsPerFloor ? 3 : 1)
         : selection(cells, startCell, endCell, mode);
   const kind =
     build.type === "farm"
@@ -2965,7 +2966,7 @@ function zonePanel() {
         )
       );
     },
-    ["house", "company", "factory"].includes(kind),
+    kind,
   );
   drawZones(state, plots);
   showCells(cells, chosen, kind);
@@ -2989,6 +2990,8 @@ function zonePanel() {
             lotD,
           })),
         )
+      : kind === "house"
+        ? "Homes need at least 2 × 2 cells along the curb"
       : mode === "Fill"
         ? "Tap a street frontage"
         : mode === "Paint"

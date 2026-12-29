@@ -200,9 +200,10 @@ function axes(origin) {
     -(q.x - origin.x) * s - (q.z - origin.z) * c,
   ];
 }
-export function lots(cells, apartment = false, fits = () => true, useFrontage = false) {
+export function lots(cells, apartment = false, fits = () => true, kind = "") {
   const plots = [], strips = new Map();
-  const min = apartment ? 3 : 1;
+  const min = apartment ? 3 : kind === "house" ? 2 : 1;
+  const useFrontage = kind === "company" || kind === "factory";
   // A column ends at its first gap. Never borrow another road's backyard.
   for (const q of cells) {
     if (!strips.has(q.strip)) strips.set(q.strip, new Map());
@@ -252,18 +253,18 @@ export function lots(cells, apartment = false, fits = () => true, useFrontage = 
 }
 
 // A tap previews one complete parcel around the selected cell. Keep explicit
-// drags and Paint exact, including deliberately narrow row-house footprints.
-export function suggestedParcel(cells, at, width = 4) {
+// drags and Paint exact, subject to the zone minimum.
+export function suggestedParcel(cells, at, width = 4, minimum = 1) {
   if (!at) return [];
   const strip = cells.filter(q => q.strip === at.strip &&
     Math.abs(q.col - at.col) < width);
   let best = [], score = -Infinity;
-  for (let w = width; w >= 1; w--) {
+  for (let w = width; w >= minimum; w--) {
     for (let lo = at.col-w+1; lo <= at.col; lo++) {
       const columns = strip.filter(q => q.col >= lo && q.col < lo+w);
       const d = Math.min(...Array.from({length:w}, (_,i) =>
         columns.filter(q => q.col === lo+i).length));
-      if (d <= at.row) continue;
+      if (d < minimum || d <= at.row) continue;
       const value = w*d*10 - Math.abs(lo+(w-1)/2-at.col);
       if (value > score) {
         best = columns.filter(q => q.row < d);
