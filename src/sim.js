@@ -334,7 +334,8 @@ export function demand(s, flat, u, live = linked(s)) {
   if (u.family?.some((p) => p.health < 70)) score -= 8;
   if (flat.odor) {
     score -= flat.odor;
-    why.push("Sewage smell · add a pumping station on this road network");
+    if (flat.pumpOdor) why.push("Pump smell · Move the station at least 8 m away");
+    if (flat.backupOdor || !flat.pumpOdor) why.push("Sewage smell · Check pumping capacity on this road network");
   }
   if (flat.environment?.air) {
     score -= flat.environment.air;

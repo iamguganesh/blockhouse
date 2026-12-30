@@ -1,3 +1,4 @@
+import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
 import { levy } from "./commerce.js";
@@ -17,6 +18,7 @@ export const units = {
   firehouse: "Fire engine",
   clinic: "Ambulance",
   waste: "Garbage truck",
+  tanker: "Sewage tanker",
   hearse: "Hearse",
   freight: "Freight truck",
 };
@@ -54,6 +56,10 @@ export function invalidateRoutes(s) {
         if (mill) mill[t.order] = (mill[t.order] || 0) + t.quantity;
       }
       if (t.fee && !t.returning) s.money += t.fee;
+      if (t.kind==="tanker" && t.returning && t.liters && from) {
+        from.backlog=(from.backlog||0)+t.liters;
+        sewage(s);
+      }
       if (t.kind === "waste")
         for (const [id, kg] of Object.entries(t.cargo)) {
           const home = lookup(s, id);
@@ -138,6 +144,9 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if (t.kind === "tanker") return "Sewage tanker · " + (t.queued ? "Waiting for traffic" :
+    t.returning ? "Returning with "+Math.round(t.liters)+" L" :
+    t.wait ? "Cleaning drain" : t.emergency ? "To sewage backup" : "Drain maintenance");
   if (t.kind === "icecream" || t.kind === "patrol")
     return (
       vehicleName(s, t) +
@@ -309,7 +318,30 @@ function freight(s) {
     if (!--free) break;
   }
 }
+// One vacuum tanker per station. Prioritise backups over daily drain cleaning.
+function tankerRounds(s) {
+  const stamp = s.day*24+s.clock;
+  for (const pump of s.objects) {
+    if (pump.type!=="sewer" || !pump.capacity || pump.drainId==null ||
+        stamp-(pump.lastDispatch ?? -Infinity)<4 ||
+        s.trips?.some(t=>t.base===pump.id)) continue;
+    const routine = pump.cleanedDay!==s.day && s.clock>=6 && s.clock<21;
+    const stops = s.objects.filter(o=>o.marketId===pump.drainId && o.cond &&
+      (o.backlog>=1 || (routine && o.effluent>0)) &&
+      !s.trips?.some(t=>t.kind==="tanker" && t.to===o.id))
+      .sort((a,b)=>(b.backlog||0)-(a.backlog||0) || (a.cleanedAt||0)-(b.cleanedAt||0));
+    for (const site of stops) {
+      const path=routes(s)(pump,site);
+      if (!path || path.length<2 || !routes(s)(site,pump)) continue;
+      const trip=launch(s,"tanker",pump,site,path);
+      trip.emergency=site.backlog>=1;
+      pump.lastDispatch=stamp;
+      break;
+    }
+  }
+}
 export function schedule(s) {
+  if (s.sewage) tankerRounds(s);
   if (s.economy) freight(s);
   if (s.pickups?.length) {
     serveBurials(s);
@@ -424,6 +456,10 @@ function arrive(s, t) {
     return;
   }
   if (t.returning) {
+    if (t.kind==="tanker") {
+      base.hauled=(base.hauled||0)+t.liters;
+      base.rounds=(base.rounds||0)+1;
+    }
     if (t.kind === "waste") {
       if (s.economy?.fees) levy(s, "waste", weight(t) * 0.1);
       base.processed = (base.processed || 0) + weight(t);
@@ -435,7 +471,13 @@ function arrive(s, t) {
     t.done = true;
     return;
   }
-  if (t.kind === "waste") {
+  if (t.kind==="tanker") {
+    t.liters=Math.min(3000,target.backlog||0);
+    target.backlog=(target.backlog||0)-t.liters;
+    target.cleanedAt=s.day*24+s.clock;
+    base.cleanedDay=s.day;
+    sewage(s);
+  } else if (t.kind === "waste") {
     const amount = Math.max(
       0,
       Math.min(
@@ -566,7 +608,7 @@ export function serviceStep(s, seconds, signals) {
               speedFactor(signals, t)
           : t.kind === "patrol" || t.kind === "icecream"
             ? 3.5 * speedFactor(signals, t)
-            : t.kind === "waste" || t.kind === "hearse"
+            : t.kind === "waste" || t.kind === "tanker" || t.kind === "hearse"
               ? 4.2 * speedFactor(signals, t)
               : 7 *
                 (lookup(s, t.base)?.funding ?? 1) *
@@ -578,7 +620,7 @@ export function serviceStep(s, seconds, signals) {
       t.velocity = Math.min(max, t.velocity + dt * 4, Math.sqrt(12 * gap));
       if (
         signals &&
-        (t.kind === "waste" ||
+        (t.kind === "waste" || t.kind === "tanker" ||
           t.kind === "hearse" ||
           t.kind === "freight" ||
           t.kind === "icecream" ||

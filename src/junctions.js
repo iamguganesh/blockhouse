@@ -9,6 +9,7 @@ import {
   dist,
   parallelLane,
   ramp,
+  rampTip,
   curved,
   atDistance,
   elevation,
@@ -160,19 +161,12 @@ export function layout(objects) {
         });
         path.splice(i, 1, ...arc);
       }
-      for (const [i, k] of [
-        [0, 1],
-        [path.length - 1, path.length - 2],
-      ]) {
-        const a = path[i],
-          b = path[k];
-        a.x += ((b.x - a.x) * (h.z + 5.6 - a.z)) / (b.z - a.z);
-        a.z = h.z + 5.6;
-      }
-      const local = curved(path, 0.86);
       for (const side of [1, -1]) {
-        const enter = ramp(start.x, h.z, side, true, path[0]);
-        const leave = ramp(out.x, h.z, side, false, path.at(-1));
+        const enterTip = rampTip(path[0], path[1], h.z, side);
+        const leaveTip = rampTip(path.at(-1), path.at(-2), h.z, side);
+        const local = curved([enterTip, ...path.slice(1,-1), leaveTip], 0.86);
+        const enter = ramp(start.x, h.z, side, true, enterTip);
+        const leave = ramp(out.x, h.z, side, false, leaveTip);
         ramps.set([start.x, side, 1].join(), enter);
         ramps.set([out.x, side, 0].join(), leave);
         const points = [...enter, ...local.slice(1, -1), ...leave];
@@ -183,7 +177,7 @@ export function layout(objects) {
           len,
           // An immediate bend leaves no queue space between the two
           // slip lanes and the first turn. Reserve this throat at entry.
-          tight: dist(path[0],path[1]) < 5,
+          tight: dist(enterTip,path[1]) < 5,
           entryLength: distance(enter),
           exitLength: distance(leave),
           exit: leave.at(-1).x,
@@ -407,7 +401,10 @@ export function step(net, cars, seconds, others = [], state) {
           leader = lane[(j + 1) % lane.length];
         if (c.shift && lanes[c.shift.target] === lane) continue;
         let gap = (leader.x - c.x) * c.side;
-        if (gap < 0 || c === leader) gap += h.len;
+        // Only the front driver wraps. After a street rebuild several
+        // drivers can share an x coordinate. At a tie the front one must
+        // still see open road, even when it is the last car in the lane.
+        if (j === lane.length - 1) gap += h.len;
         gap -= 2.35 + (leader.truck ? 0.6 : 0) + (c.truck ? 0.6 : 0);
         if (c.shift) {
           for (const o of lanes[c.shift.target]) {
@@ -441,13 +438,13 @@ export function step(net, cars, seconds, others = [], state) {
             !cars.some((o) => o.entry === entry && o.s < 20) &&
             // Through traffic stays on the motorway when the local feeder
             // is already queuing. Let existing drivers finish their trips.
-            (!net.lights.length || (!local.some(o => o.entry === entry && o.v < 0.2 && o.s < 40) &&
-            local.filter(o => o.entry === entry).length < 3))
+            (!local.some(o => o.entry === entry && o.v < 0.2 && o.s < 40) &&
+            local.filter(o => o.entry === entry).length < 3)
           ) {
             const choices = entry.routes.filter((r) => r.side === c.side);
             const choice = choices[entry.index % choices.length];
-            if (choice.tight && local.some(o => o.entry === entry ||
-                (o.route?.exit === choice.exit && o.route.len-o.s < o.route.exitLength+6))) {
+            if (choice.tight && local.some(o => (o.entry === entry && o.route.len-o.s > o.route.exitLength-4) ||
+                (o.route?.exit === choice.exit && o.route.len-o.s > o.route.exitLength-4 && o.route.len-o.s < o.route.exitLength+6))) {
               // Stay on the through lane, leaving the junction free to drain.
               c.x += c.side * travel;
               continue;

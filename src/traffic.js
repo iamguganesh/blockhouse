@@ -76,7 +76,16 @@ function advance(c, dt, visible, bridges, signals) {
   }
   // Use the same bend and crossing priority as visitors and service vehicles.
   // A second forward-only stop rule can make both crossing drivers yield.
-  const gap = laneGap(c, visible, reverse ? angle + Math.PI : angle);
+  let gap = laneGap(c, visible, reverse ? angle + Math.PI : angle);
+  // Wait straight in the approach lane before turning across oncoming
+  // traffic. Starting the turn first leaves the nose blocking both lanes.
+  if (arriving && !c.onRamp && dist(c,c.bay) < 15) {
+    const ahead = (c.bay.x-c.x)*forward + (c.bay.z-c.z)*across;
+    if (ahead >= 1.45 && visible.some(o => o.external && !o.queued && !o.done &&
+        Math.cos(angle-o.angle)<-0.85 && dist(o,c.bay)<12 &&
+        (o.x-c.x)*forward + (o.z-c.z)*across > ahead-2))
+      gap = Math.min(gap, ahead-1.45);
+  }
   cap = Math.min(cap, Math.sqrt(gap * 12));
   const speed = Math.max(
     0,
@@ -142,6 +151,10 @@ export function drive(state, seconds, signals) {
       )
     )
       continue;
+    // Wait in the bay while a visitor or truck is crossing the driveway.
+    // Once reversing starts the car needs room to straighten in its lane.
+    if (commute && visible.some(o => o.external && !o.queued && !o.done &&
+      dist(o,c.road.departure.find(p=>!p.reverse)) < 10)) continue;
     if (!commute) {
       Object.assign(c, c.road.arrival[0]);
       visible.push(c);
@@ -179,7 +192,7 @@ export function assignCars(state) {
       const bay = points[i],
         old = previous[id];
 
-      const key = ["lanes3", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
+      const key = ["lanes4", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
       if (reuse && old?.key === key) {
         state.vehicles[id] = old;
         return;

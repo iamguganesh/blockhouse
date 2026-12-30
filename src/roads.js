@@ -168,29 +168,39 @@ export function lane(points, offset) {
     return { x: p.x - dz * k, z: p.z + dx * k };
   });
 }
+// The flyover lands first. Leave a separate merge farther along the
+// feeder for each ground slip, ending before the first bend or driveway.
+export function rampTip(a, b, z, side) {
+  const depth = side === 1 ? Math.max(5.9, Math.min(8.6, b.z - z - 1.25)) : 5.6;
+  const t = (z + depth - a.z) / (b.z - a.z);
+  return { ...a, x: a.x + (b.x - a.x) * t, z: z + depth };
+}
+
 export function ramp(x, z, side, inbound, tip) {
   const sign = inbound ? -1 : 1;
   const dx = tip.x - x;
   // Ease into the street heading before reaching the pavement.
-  const slope = (dx - sign * 0.54) / 5.6;
-  // Ease opposing lanes apart where straight feeder ramps converge.
-  const flare = Math.max(0, 1 - Math.abs(slope) * 5);
+  const end = tip.z - z;
+  const slope = (dx - sign * 0.54) / end;
   const high = inbound ? 4.75 : 2.35;
-  // The near pair stay at grade. Only the far pair climb over the motorway.
   const shoulder = (depth, offset) =>
-    dx - slope * (5.6 - depth) + sign * offset;
+    dx - slope * (end - depth) + sign * offset;
+  const ground = (fraction, offset) => {
+    const depth = 3.2 + fraction * (end - 3.2);
+    return [shoulder(depth, offset), depth, 0];
+  };
   const controls =
     side === 1
       ? [
           [sign * 13, 1.94, 0],
-          // Peel away from the outer lane before turning toward the fork.
           [sign * 10, 2.18, 0],
-          [sign * 7 + slope * 1.5, 3.22, 0],
-          [shoulder(3.56, 3.25), 3.56, 0],
-          [shoulder(3.77, 1.45), 3.77, 0],
-          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0],
-          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0],
-          [dx, 5.6, 0],
+          [sign * 7 + slope * 1.5, 3.2, 0],
+          ground(0.18, 4.15),
+          ground(0.32, 2.5),
+          ground(0.49, 1.08),
+          ground(0.64, 0.26),
+          ground(0.78, 0.02),
+          [dx, end, 0],
         ]
       : [
           [-sign * 13, -1.94, 0],
@@ -204,8 +214,8 @@ export function ramp(x, z, side, inbound, tip) {
           [sign * 0.82, -0.35, 2.84],
           [shoulder(1.55, 0.22), 1.55, 2.52],
           [shoulder(2.55, 0.14), 2.55, 2.39],
-          [shoulder(4.08, 0.55 + 0.22 * flare), 4.08, 0.83],
-          [shoulder(4.65, 0.11 + 0.13 * flare), 4.65, 0.44],
+          [shoulder(4.08, 0.08), 4.08, 0.83],
+          [shoulder(4.65, 0.02), 4.65, 0.44],
           [dx, 5.6, 0],
         ];
   const result = [];
@@ -295,8 +305,7 @@ function carriageway(line, highway, inbound, drive) {
     travel.splice(inbound ? 0 : travel.length, 0, edge);
     return curved(travel, 0.86);
   }
-  tip.x += ((next.x - tip.x) * (highway.z + 5.6 - tip.z)) / (next.z - tip.z);
-  tip.z = highway.z + 5.6;
+  Object.assign(tip, rampTip(tip, next, highway.z, 1));
   const link = ramp(junction.x, highway.z, 1, inbound, tip);
   const local = curved([...travel, ...(drive || [])], 0.86);
   return inbound
@@ -520,6 +529,7 @@ export function serviceMap(objects) {
             "busstand",
             "recycling",
             "landfill",
+            "sewer",
             "bin",
             "graveyard",
             "clinic",

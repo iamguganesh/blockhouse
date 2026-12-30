@@ -275,10 +275,11 @@ export function serviceVehicle(kind, recycling = false) {
     return g;
   }
   const g = new THREE.Group(),
+    tanker = kind === "tanker",
     waste = kind === "waste",
     police = kind === "security",
     fire = kind === "firehouse";
-  const paint = waste
+  const paint = tanker ? 0x246b73 : waste
     ? recycling
       ? 0x1466a0
       : 0x24986e
@@ -287,7 +288,7 @@ export function serviceVehicle(kind, recycling = false) {
       : police
         ? 0x143969
         : 0xfcfaf2;
-  const accent = waste
+  const accent = tanker ? 0xf1ad40 : waste
     ? recycling
       ? 0x74e1de
       : 0x9ccc54
@@ -338,7 +339,7 @@ export function serviceVehicle(kind, recycling = false) {
     add(g, 0xff3425, 0.44 * side, 0.59, -len / 2, 0.19, 0.16, 0.06, box, true);
     add(g, accent, 0.632 * side, 0.71, 0, 0.04, 0.16, len - 0.07);
   }
-  if (!police) {
+  if (!police && !tanker) {
     add(g, paint, 0, 1.13, -0.65, 1.26, 0.85, 1.87);
     if (fire) {
       for (const side of [-1, 1]) {
@@ -363,7 +364,19 @@ export function serviceVehicle(kind, recycling = false) {
   g.add(
     miniature("equipment:" + kind + ":" + recycling, (p) => {
       const panel = (...args) => p("block", ...args);
-      if (waste) {
+      if (tanker) {
+        // Stainless vacuum tank, bands, top hatch and a coiled suction hose.
+        const drum=(color,z,d,length)=>p("tube",color,0,1.18,z,d,length,d,Math.PI/2);
+        drum(0xb6c5c5,-0.67,1.1,1.74);
+        for (const z of [-1.36,-0.66,0.02]) drum(paint,z,1.14,0.085);
+        drum(DARK,-1.56,0.83,0.09);
+        drum(accent,-1.62,0.47,0.055);
+        p("tube",DARK,0,1.75,-0.68,0.44,0.12,0.44);
+        for (const x of [-0.57,0.57])
+          p("tube",DARK,x,1,-0.66,0.12,1.7,0.12,Math.PI/2);
+        for(let i=0;i<3;i++)
+          p("ring",0x203b3c,0,1.18,-1.63-i*0.04,0.78,0.78,0.5);
+      } else if (waste) {
         for (const side of [-1, 1]) {
           p(
             "tube",
@@ -463,7 +476,7 @@ export function serviceVehicle(kind, recycling = false) {
   const lamps = [-1, 1].map((side) => {
     const light = add(g, TRIM, 0.3 * side, 1.4, cab, 0.47, 0.15, 0.22);
     light.material = new THREE.MeshBasicMaterial({
-      color: waste ? 0xffb422 : side === 1 ? 0x46acff : 0xff342b,
+      color: waste || tanker ? 0xffb422 : side === 1 ? 0x46acff : 0xff342b,
     });
     return light;
   });
@@ -474,7 +487,7 @@ export function serviceVehicle(kind, recycling = false) {
     add(lift, 0xffd252, 0, 0.59, -0.25, 0.69, 0.1, 0.52);
   }
   const crew = sub(g, 0, 0, 0);
-  add(crew, fire || waste ? 0xffba3b : paint, 0, 0.49, 0, 0.38, 0.61, 0.33);
+  add(crew, fire || waste || tanker ? 0xffba3b : paint, 0, 0.49, 0, 0.38, 0.61, 0.33);
   add(crew, 0xbd8763, 0, 0.97, 0, 0.34, 0.35, 0.35, ball);
   add(crew, paint, 0, 1.11, 0, 0.41, 0.2, 0.41, ball);
   for (const side of [-1, 1])

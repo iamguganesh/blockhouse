@@ -212,12 +212,19 @@ export function highwayTraffic(scene) {
           mark(0, 0, 0.93, 0);
           for (const side of [-1, 1]) mark(0.29, side * 0.13, 0.45, side * 0.66);
         }
-        // Keep the shared fork free of rails and supports across the lanes.
-        const high = p.lift > 0.35 && z - net.h.z < 2.8;
-        deck(0, 0.115, 1.23, 0.23, 0x414e5a);
+        // Keep the street clear of bridge rails and supports.
+        const high = p.lift > 0.35 && z - net.h.z < 3.7;
+        const landing = !near && z > net.h.z + 2.75;
+        const taper = landing || (near && index > path.length - 11);
+        deck(0, 0.115, taper ? 1.04 : 1.23, 0.23, 0x414e5a);
+        if (taper) {
+          // Continue the divider down to the two separate street mouths.
+          deck(-0.49, 0.253, 0.053, 0.022, 0xffefbd);
+          deck(0.49, 0.253, 0.05, 0.022, 0xe7e4d8);
+        }
         if (near && index >= 14 && index <= 25)
           deck(0.56, 0.26, 0.052, 0.018, 0xe7e4d8);
-        if ((Math.abs(z - net.h.z) > 2.62 && z - net.h.z < 3.3) || high)
+        if (!taper && ((Math.abs(z - net.h.z) > 2.62 && z - net.h.z < (near ? 6.7 : 3.3)) || high))
           for (const side of [-1, 1]) {
             deck(0.575 * side, 0.25, 0.058, 0.032, 0xffefbd);
             if (high) deck(0.63 * side, 0.36, 0.075, 0.21, 0xb8c4c6);

@@ -1,6 +1,18 @@
 // Road circuits are also the underground catchments. Only circuits linked
 // to the highway can pump wastewater to the regional works outside town.
 const networks = new WeakMap();
+export const odorRadius = 8;
+export function pumpExposure(site, pump) {
+  const distance = Math.hypot(site.x-pump.x,site.z-pump.z);
+  return Math.ceil(16*Math.max(0,1-distance/odorRadius));
+}
+export function pumpBuffer(objects,pump) {
+  const nearby = objects.filter(o => (o.units || o.serviceDemand) && pumpExposure(o,pump));
+  const homes = nearby.filter(o => o.units).length;
+  return "Odour within " + odorRadius + " m when pumping · " +
+    (nearby.length ? homes+" residential and "+(nearby.length-homes)+" business lots at risk" :
+      "No nearby homes or businesses");
+}
 export const pumpRate = 36000;
 export function sewage(s, advance=false) {
   const groups=new Map();
@@ -46,12 +58,23 @@ export function sewage(s, advance=false) {
       o.sewerCoverage=rate;
       total.load+=flow;
       total.backlog+=o.backlog||0;
-      if (!o.units) continue;
+
       // Several hours of storage buffer short storms. A full day's backup
       // costs 12 points, with a ceiling to allow neighbourhood recovery.
-      o.odor=Math.min(20,Math.floor(12*(o.backlog||0)/Math.max(flow,96)));
-      if(o.odor) total.affected+=o.population||0;
+      o.backupOdor=Math.min(20,Math.floor(12*(o.backlog||0)/Math.max(flow,96)));
     }
+  }
+  // Airborne odour crosses district boundaries, unlike the underground pipes.
+  const pumps = s.objects.filter(o => o.type==="sewer" && o.used>0);
+  total.nearPump=0;
+  for (const {sources} of groups.values()) for (const o of sources) {
+    o.pumpOdor=0;
+    for (const p of pumps) o.pumpOdor=Math.max(o.pumpOdor,pumpExposure(o,p));
+    o.odor=Math.min(30,o.pumpOdor+o.backupOdor);
+    if (o.baseLandValue != null)
+      o.landValue=Math.max(0.6,o.baseLandValue-o.pumpOdor/100);
+    if (o.pumpOdor) total.nearPump+=o.population||0;
+    if (o.odor) total.affected+=o.population||0;
   }
   for (const road of s.objects) if (road.type === "road") {
     const area = road.drainId != null && groups.get(road.drainId);

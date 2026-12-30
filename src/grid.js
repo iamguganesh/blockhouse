@@ -195,7 +195,7 @@ export function routeUtilities(s) {
     if (!o.jobs && o.staff) o.staff = 0;
     if (s.economy.policies.cleanAir && o.environment)
       o.environment.air = Math.round(o.environment.air / 2);
-    o.landValue = Math.max(
+    o.landValue = o.baseLandValue = Math.max(
       0.6,
       1 +
         (parks.some((b) => dist(b, o) < 15) ? 0.2 : 0) +

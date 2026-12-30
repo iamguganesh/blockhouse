@@ -139,3 +139,26 @@ test("Trucks clear the ramp with oncoming traffic on a right-angle forest road",
     assert.ok(t.done);
   }
 });
+
+import {drive,assignCars} from "./src/traffic.js";
+test("morning departures, visitors and both freight trips clear a shared feeder",()=>{
+  const s=createCity(),r=make('road',0,-26,Math.PI/2,50),f=make("factory",-4,-15,-Math.PI/2),lot=make("parking",5,-30,Math.PI/2);
+  f.roadId=r.id;
+  s.objects.push(r,f,lot,make("water",4,-15),make("solar",4,-22));
+  settle(s);
+  lot.cars=[1,2,3,4];assignCars(s);s.clock=16;
+  const n=layout(s.objects),cars=spawn(n.h),res=Object.values(s.vehicles);
+  n.interval=2;s.trips=[];
+  for(let i=0;i<2200;i++){
+   if(i===800){assert.ok(res.every(c=>c.status==="Parked"));s.clock=7;f.staff=2;f.incoming=f.outgoing=20;schedule(s)}
+   if(i%100===0&&i>800)schedule(s)
+   const active=res.filter(c=>['Arriving','Leaving'].includes(c.status));
+   step(n,cars,.1,[...s.trips,...active],s);
+   n.visitors=cars.filter(c=>c.route);
+   n.motorway=cars.filter(c=>!c.route&&c.lane===3);
+   serviceStep(s,.1,n);drive(s,.1,n);
+  }
+  assert.ok(res.every(c=>c.status==="Away"));
+  assert.equal(s.trips.length,0);
+  assert.equal(f.incoming+f.outgoing,0);
+});

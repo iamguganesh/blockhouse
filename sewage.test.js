@@ -92,3 +92,37 @@ test("pump preview, service, standby, backlog and repairs agree with the distric
   sewage(s);
   assert.match(pumpReport(s,second,id).title,/Clearing/);
 });
+
+import { schedule, serviceStep } from "./src/dispatch.js";
+import { roofStatus } from "./src/roofStatus.js";
+
+test("a tanker collects a backup once and returns to its station",()=>{
+  const {s,h,pump}=city();
+  h.z=-20;
+  s.objects.push(pump);
+  settle(s);
+  h.backlog=500;
+  schedule(s);
+  schedule(s);
+  assert.equal(s.trips.filter(t=>t.kind==="tanker").length,1);
+  serviceStep(s,45);
+  assert.equal(pump.hauled,500);
+  assert.equal(pump.rounds,1);
+  assert.equal(h.backlog,0);
+});
+
+test("pump odour affects nearby lots and roof warnings follow current service",()=>{
+  const {s,h,pump}=city();
+  pump.x=4;
+  pump.z=-36;
+  s.objects.push(pump);
+  settle(s);
+  assert.ok(h.pumpOdor>0 && h.landValue<h.baseLandValue);
+  assert.deepEqual(roofStatus({...h,satisfaction:10,missing:["Power","Water"]}),
+    ["sad","smell","water","power"]);
+  pump.z=-44;
+  settle(s);
+  assert.equal(h.pumpOdor,0);
+  assert.equal(h.landValue,h.baseLandValue);
+  assert.deepEqual(roofStatus({...h,satisfaction:85,missing:[]}),["happy"]);
+});

@@ -1,6 +1,7 @@
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
-import { pumpReport } from "./sewage.js";
+import { roofLabels } from "./roofStatus.js";
+import { pumpReport, pumpBuffer, odorRadius } from "./sewage.js";
 import { sewerView } from "./sewerView.js";
 import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
@@ -278,6 +279,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 document.body.prepend(renderer.domElement);
+const badges = roofLabels();
 const scene = new THREE.Scene(),
   cam = new THREE.OrthographicCamera(),
   target = new THREE.Vector3();
@@ -649,6 +651,7 @@ let pressure,
   pierLinked = false;
 let hasStreet = false;
 function sync() {
+  badges.sync(world.children);
   hasStreet =
     !!state.awards?.lease ||
     [...linked(state)].some(
@@ -891,6 +894,7 @@ function renderDispatch(dt) {
     });
   }
   if (resolved) {
+    assess(state);
     save(state);
     hud();
     if (screen) screen();
@@ -1781,7 +1785,8 @@ function hud() {
       o.capacityAlert = stage;
     }
   if (state.sewage?.affected && !state.odorWarning)
-    note("Sewage smell · Services → Utilities → Sewage pumping station");
+    note(state.sewage.nearPump ? "Pump smell · Keep stations 8 m from homes and businesses" :
+      "Sewage backup · Check Services → Utilities");
   state.odorWarning = !!state.sewage?.affected;
   if (waiting(state) && needed("graveyard") === 0 && !state.funeralWarning)
     note("Burials waiting · Reports → Capacity");
@@ -2527,7 +2532,7 @@ function utilityDesk() {
         <small>${liters(water.load)} L/day incoming, including ${liters(water.runoff)} L of rain.
         Capacity ${liters(water.capacity)} L/day · ${liters(water.backlog)} L backed up.</small>
         <small>Teal pipes have a pump. Orange pipes need a working station and a highway link.
-        ${water.affected ? water.affected+" residents affected by smell. Add capacity." : ""}</small></section>` : "") +
+        ${water.affected ? water.affected+" residents affected by smell. Check pump distance and backups." : ""}</small></section>` : "") +
       (collectionEnabled(state)
         ? "<small>Connect homes to a landfill by road · Collection from 06:00</small>"
         : "<small>Garbage collection unlocks at " +
@@ -2589,6 +2594,14 @@ function impact(o) {
     affected.reduce((n, b) => n + (b.population || 0), 0) +
     " residents exposed"
   );
+}
+function propertyAlerts(o) {
+  const issues=[];
+  if (o.pumpOdor) issues.push("Pump smell · Move the station at least 8 m away");
+  if (o.backupOdor) issues.push("Sewage backup · Check pump capacity");
+  if (o.missing?.includes("Water")) issues.push("No water");
+  if (o.missing?.includes("Power")) issues.push("No electricity");
+  return issues.length ? "<small>"+issues.join(" · ")+"</small>" : "";
 }
 function homeServices(o) {
   const { air, noise } = o.environment;
@@ -2656,6 +2669,7 @@ function homePanel(o) {
  ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
  ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
  <small>Bins · ${o.waste || 0} kg ${u.account ? " · Savings " + cash(u.account.savings) : ""}</small>
+ ${propertyAlerts(o)}
  ${homeServices(o)}
  ${renewalSummary(o)}`;
   panel(html, [
@@ -3584,7 +3598,7 @@ function fleetDesk() {
   screen = fleetDesk;
   const trips = state.trips || [];
   const bases = state.objects.filter((o) =>
-    ["landfill", "recycling", "security", "clinic", "firehouse"].includes(
+    ["landfill", "recycling", "security", "clinic", "firehouse", "sewer"].includes(
       o.type,
     ),
   );
@@ -4451,7 +4465,7 @@ function refresh() {
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "store") highlight(build, walkRange);
     if (build.type === "bank") highlight(build, 30);
-    if (build.type === "sewer") highlight(build,7);
+    if (build.type === "sewer") highlight(build,odorRadius);
     if (resourceFor(build) && build.type !== "recycling")
       highlight(
         build,
@@ -4477,7 +4491,7 @@ function refresh() {
       funding:funding(state,"water"),
     }, district, true);
     const guidance = pump
-      ? pump.title + "<small>" + pump.detail + "</small>"
+      ? pump.title + "<small>" + pump.detail + "</small><small>" + pumpBuffer(state.objects,build) + "</small>"
       : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
           ? "Build within 8 m of a street used by highway visitors for " +
@@ -4698,6 +4712,12 @@ function refresh() {
       html += '<section class="lotPreview"><b>' + report.title + '</b>' +
         (o.capacity ? '<progress max="' + o.capacity + '" value="' + o.used + '"></progress>' : '') +
         '<small>' + report.detail + '</small></section>';
+      highlight(o,odorRadius);
+      const truck = state.trips?.find(t=>t.kind==="tanker" && t.base===o.id);
+      html += "<small>"+pumpBuffer(state.objects,o)+"</small><small>"+
+        (truck ? tripStatus(state,truck) : "Tanker · Daily drain cleaning and emergency pickups")+
+        " · "+(o.rounds||0)+" trips · "+Math.round(o.hauled||0)+" L collected</small>";
+      if (truck) actions.push(["Follow tanker",()=>watchTrip(truck)]);
       actions.push(["View sewer network",utilityDesk]);
     }
     if (f.capacity) html += " · Capacity " + f.capacity;
@@ -4920,7 +4940,7 @@ function refresh() {
     } else if (service && !units[o.type])
       html += " · " + service.risk + " cover " + service.range + " m";
     if (privateLot(o)) {
-      html += businessReport(state, o);
+      html += propertyAlerts(o) + businessReport(state, o);
       actions.push(["Daily income", dailyIncome]);
       if (o.type === "factory") {
         const t = state.trips?.find((t) => t.mill === o.id);
@@ -5264,6 +5284,11 @@ $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.", [
     ...installOptions(panel, close, note),
+    [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
+      state.hideBadges = !state.hideBadges;
+      save(state);
+      close();
+    }],
     ["Reports", () => cityReports()],
 
     ...undoOptions(),
@@ -6469,6 +6494,7 @@ renderer.setAnimationLoop((now) => {
     speed,
     through.net().busy,
   );
+  badges.render(cam,now,!!(state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage();
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   skyMotion(reduced ? 0 : now * 0.001, light, clock);

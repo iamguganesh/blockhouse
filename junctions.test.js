@@ -273,3 +273,26 @@ test("an outer lane held at a red light registers on the detector", () => {
   control(j,[car],5);
   assert.equal(j.stage,"amber");
 });
+
+test("each ramp has a distinct street endpoint and a distinct motorway endpoint",()=>{
+  const n=layout(town().objects);
+  const street=[], highway=[];
+  for (const path of n.ramps) {
+    const ends=[path[0],path.at(-1)].sort((a,b)=>a.z-b.z);
+    highway.push(ends[0]);
+    street.push(ends[1]);
+  }
+  for (const ends of [street,highway])
+    for (const [i,p] of ends.entries())
+      for(const q of ends.slice(i+1)) assert.ok(dist(p,q)>1);
+  assert.ok(street[0].z-street[2].z>2.5);
+});
+
+test("coincident through drivers separate after a road rebuild",()=>{
+  const n=layout(town().objects);
+  const cars=spawn(n.h).filter(c=>c.lane===3).slice(0,2);
+  for(const c of cars) Object.assign(c,{x:5,v:0});
+  step(n,cars,4);
+  assert.ok(cars.every(c=>c.v>0));
+  assert.ok(dist(...cars)>2.3);
+});

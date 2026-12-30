@@ -1699,3 +1699,19 @@ header button:hover,
   #bar button { font-size: 9px; }
   #bar button img, #bar #demolish svg { max-width: 100%; object-fit: contain; }
 }
+
+.roofLabels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.roofLabels > div:not([hidden]) {
+  display: flex;
+  position: absolute;
+  background: #112733ed;
+  border-radius: 14px;
+  padding: 2px 3px;
+  box-shadow: 0 2px 4px #071c2459;
+}
+.roofLabels svg { width: 20px; height: 20px; }
