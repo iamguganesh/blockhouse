@@ -345,3 +345,55 @@ export function plantingGaps(cells, plots, fits) {
   }
   return trees;
 }
+
+// A full two-cell home can straddle the grid lines of an older street.
+// Search along the actual curb, keeping the tapped ground inside the lot.
+export function infill(objects, tap, fits, ramps=[], compact=false) {
+  if (!tap) return [];
+  let best, score=-Infinity;
+  for (const road of streetRuns(objects)) {
+    const dx=tap.x-road.x, dz=tap.z-road.z;
+    const c=Math.cos(road.a), s=Math.sin(road.a);
+    const along=dx*c-dz*s, across=dx*s+dz*c;
+    const side=Math.sign(across), curb=box2(road).d/2+0.18;
+    const depth=Math.abs(across)-curb;
+    if (depth<0 || depth>(compact?3.8:7.8) || Math.abs(along)>road.len/2) continue;
+    const a=road.a+(side>0?Math.PI:0);
+    function candidate(u,w,d) {
+      const v=side*(curb+d/2);
+      const b={type:"flat", x:road.x+c*u+s*v,z:road.z-s*u+c*v,a,lotW:w,lotD:d};
+      if (Math.abs(u)+w/2>road.len/2+0.001 || !fits({...b,lotW:w+0.1,lotD:d+0.1})) return;
+      if (ramps.some(path=>path.some(p=>footprintsOverlap(b,
+          {x:p.x,z:p.z,a:0,lotW:1.6,lotD:1.6})))) return;
+      return b;
+    }
+    for (let k=0;k<=38;k++) {
+      const shift=(k%2?1:-1)*Math.ceil(k/2)*0.1;
+      const u=along+shift;
+      let w=3.8, d=Math.max(3.8,Math.ceil(depth*10)/10);
+      let lot=candidate(u,w,d);
+      if (!lot) continue;
+      for (const step of compact?[]:[2,1,0.5,0.2,0.1]) {
+        for (const axis of ["width","depth"]) {
+          while (true) {
+            const x=axis==="width"?+(w+step).toFixed(1):w;
+            const y=axis==="depth"?+(d+step).toFixed(1):d;
+            if (x>5.8 || y>7.8) break;
+            const next=candidate(u,x,y);
+            if (!next) break;
+            lot=next; w=x; d=y;
+          }
+        }
+      }
+      const value=w*d-Math.abs(shift)*2-depth*0.1;
+      if (value>score) {
+        let t=u+road.len/2;
+        const segment=road.parts.find(r=>(t-=r.len)<=0) || road.parts.at(-1);
+        best=[lot.x,lot.z,a,w,d,segment.id];
+        score=value;
+      }
+      if (compact || (w===5.8 && d===7.8)) break;
+    }
+  }
+  return best?[best]:[];
+}

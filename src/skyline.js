@@ -30,8 +30,13 @@ export function skyline(o, group, window) {
   const trim = office ? frame : [0xa5644c, 0x516678, 0xca924c][variant];
   const step = office ? 1.27 : 1.63,
     top = step * floors + 0.28;
-  const size = (i) =>
-    i < 2 ? 5.6 : 4.6 - (i >= floors - 2 && floors > 5 ? (office ? setback : 0.68) : 0);
+  // Different floor plates give each family a distinct skyline from above.
+  const size = (i) => {
+    if (i<2) return 5.6;
+    if (!office) return 4.6-(i>=floors-2 && floors>5 ? 0.68 : 0);
+    const base=[4.65,5.25,4.7,4.95,3.95,5.05][variant];
+    return base-(i>=floors-2 ? setback : 0);
+  };
   const tower = miniature(
     "city/" + office + "/" + floors + "/" + variant,
     (p) => {
@@ -43,25 +48,65 @@ export function skyline(o, group, window) {
           y = 0.28 + i * step;
         box(i === 0 ? ink : glass, 0, y + step / 2, 0, w, step, w);
         box(office ? trim : stone, 0, y + 0.06, 0, w + 0.16, 0.13, w + 0.16);
+        if (i>0) {
+          // Recessed glazed bays, occasional closed blinds and terrace rails.
+          for (const side of [-1,1]) {
+            const z=side*(w/2+0.013);
+            const bay=(((i*3+variant+(side>0?1:0))%4)-1.5)*w/5;
+            box(i%3===0 ? 0xb2aa92 : 0x889697,bay,y+step*0.7,z,w/5-mullion,step*0.19,0.025);
+            if (office && variant===1) {
+              box(frame,0,y+0.24,z,w,0.31,0.15);
+              box(0xd3b599,0,y+0.41,z,w,0.055,0.19);
+            }
+            if (office && variant===3)
+              for (const k of [0.68,0.82])
+                box(frame,0,y+k*step,z,w+0.1,0.045,0.34);
+            if (i>=2 && size(i-1)-w>0.43) {
+              const edge=size(i-1)/2-0.12;
+              box(0x555c53,0,y+0.12,side*edge,edge*1.8,0.23,0.24);
+              box(0x52683e,0,y+0.29,side*edge,edge*1.78,0.16,0.22);
+              box(ink,side*edge,y+0.24,0,0.055,0.38,edge*2);
+            }
+          }
+        }
         for (const s of [-1, 1]) {
           for (let j = -2; j <= 2; j++) {
             const x = (j * w) / 5,
               z = s * (w / 2 + 0.04);
             const thick = office ? mullion : 0.23;
+            if (office && i>=2 && variant===4 && j%2===0)
+              box(0xb9c5c2,x,y+step/2,z,0.075,step,0.45);
             box(office ? trim : stone, x, y + step * 0.5, z, thick, step, 0.1);
             box(j === 0 ? trim : stone, z, y + step * 0.5, x, 0.1, step, thick);
           }
-          if (!office) {
+          if (!office && i>0) {
             const x = ((i + variant) % 2 ? 1 : -1) * w * 0.2;
             box(stone, x, y + 0.08, s * (w / 2 + 0.2), w * 0.49, 0.14, 0.44);
-            box(trim, x, y + 0.31, s * (w / 2 + 0.38), w * 0.49, 0.36, 0.07);
+            const rail=s*(w/2+0.38);
+            box(0x73878a,x,y+0.31,rail,w*0.49,0.36,0.055);
+            box(trim,x,y+0.51,rail,w*0.5,0.05,0.08);
+            for (const u of [-0.23,0,0.23])
+              box(stone,x+w*u,y+0.31,rail,0.055,0.38,0.085);
+            if (i%2) box(0x597744,x+0.14*w,y+0.55,rail,0.47,0.19,0.15);
           } else {
             box(ink, 0, y + step * 0.83, s * (w / 2 + 0.02), w, 0.17, 0.05);
             box(ink, s * (w / 2 + 0.02), y + step * 0.83, 0, 0.05, 0.17, w);
           }
         }
       }
-      if (office) {
+      if (office && (variant===2 || variant===5)) {
+        // An offset stair core stands above the roof on the garden offices.
+        const side=variant===2 ? -1 : 1;
+        box(frame,side*2.24,top/2+0.48,-1.46,0.93,top+0.37,1.54);
+        box(ink,side*2.24,top+0.68,-1.46,1.01,0.11,1.62);
+        for(let i=2;i<floors;i++)
+          box(0x27393b,side*2.715,i*step+0.91,-1.46,0.055,0.58,1.18);
+      }
+      if (office && variant===0) {
+        for (const x of [-2.08,2.08])
+          box(frame,x,top/2+0.45,2.13,0.18,top-0.08,0.62);
+      }
+      {
         // Recessed glazed lobby, framed doors and projecting entrance canopy.
         box(0x273438, 0, 0.87, 2.88, 1.34, 1.18, 0.08);
         for (const x of [-0.61, 0, 0.61])
@@ -70,6 +115,10 @@ export function skyline(o, group, window) {
         box(0xe4d3ac, 0, 1.47, 2.96, 1.81, 0.028, 0.04);
       }
       const width = size(floors - 1);
+      for (const side of [-1,1]) {
+        box(trim,0,top+0.16,side*width/2,width+0.1,0.18,0.09);
+        box(trim,side*width/2,top+0.16,0,0.09,0.18,width);
+      }
       box(stone, 0, top, 0, width + 0.2, 0.16, width + 0.2);
       box(ink, 0, top + 0.085, 0, width - 0.16, 0.04, width - 0.16);
       box(trim, -0.55, top + 0.49, -0.51, 1.9, 0.85, 1.65);
@@ -82,8 +131,28 @@ export function skyline(o, group, window) {
         p("tube", ink, -0.6, top + 1.93, -0.6, 0.08, 2.1, 0.08);
         p("tube", 0xf06552, -0.6, top + 3, -0.6, 0.11, 0.22, 0.11);
       }
-      for (const z of [-1, 0, 1])
-        box(0x2c6383, 1.27, top + 0.3, z, 0.79, 0.08, 0.92, 0.19);
+      if (variant%3===0) {
+        for (const z of [-1,0,1]) {
+          box(0x2b4656,1.27,top+0.3,z,0.79,0.08,0.92,0.19);
+          for (const u of [-0.24,0,0.24])
+            box(0x849ca4,1.27+u,top+0.346,z,0.018,0.014,0.92,0.19);
+        }
+      } else if (variant%3===1) {
+        // Glazed roof lantern with raised metal ribs.
+        box(0x879795,1.3,top+0.25,0,0.95,0.26,3.1);
+        box(0x507980,1.3,top+0.43,0,0.84,0.14,2.96);
+        for (let i=-3;i<=3;i++) box(trim,1.3,top+0.51,i*0.48,0.91,0.044,0.05);
+      } else {
+        box(0x94785b,1.29,top+0.14,0,1,0.06,3.22);
+        for (const z of [-1.3,1.3]) {
+          box(0xc6bcab,1.29,top+0.26,z,0.9,0.19,0.38);
+          for (const x of [1.04,1.32,1.58])
+            p("stone",0x64824c,x,top+0.46,z,0.36,0.35,0.38);
+        }
+        for (const z of [-0.8,0.8])
+          for (const x of [0.93,1.63]) box(ink,x,top+0.61,z,0.055,0.9,0.055);
+        for (let i=-4;i<=4;i++) box(0xb38b5e,1.28,top+1.08,i*0.22,0.94,0.07,0.105);
+      }
     },
   );
   group.add(tower);

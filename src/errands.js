@@ -25,9 +25,9 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
   const wait=1+traffic.filter(c=>c?.cab && c.queued).length*0.5;
   let roads;
   const trips = new Map();
-  return (start, from, to, cab=false) => {
+  return (start, from, to, cab=false, requireCar=false) => {
     const end = door(to);
-    const key = [start.x,start.z,from.id,to.id,cab].join("/");
+    const key = [start.x,start.z,from.id,to.id,cab,requireCar].join("/");
     if (!trips.has(key)) {
       let foot = dist(start,end) <= (cab && rain ? 14 : walkingPreference) ? walkTo(start,end) : null;
       let car;
@@ -46,7 +46,7 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
           }
         }
       }
-      foot ??= walkTo(start,end);
+      if (!requireCar) foot ??= walkTo(start,end);
       trips.set(key,foot ? {foot,car} : null);
     }
     const trip = trips.get(key);

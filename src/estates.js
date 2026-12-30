@@ -94,7 +94,14 @@ export function estate(o) {
       box(stone,-0.4,0.065,curb-1,1.35,0.06,2);
       for (const i of [-1,1]) {
         const bx = i*(w/2-0.62);
-        box(0x708752,bx,0.09,curb-1,1.12,0.1,1.96);
+        if (variant===1 || (variant===2 && i===1)) {
+          box(0xb6b0a4,bx,0.09,curb-1,1.12,0.1,1.96);
+          for (const end of [-1,1]) {
+            box(0x696c66,bx,0.24,curb-1+end*0.67,0.87,0.26,0.44);
+            box(0x597444,bx,0.46,curb-1+end*0.67,0.79,0.24,0.4);
+          }
+          box(0x80583e,bx,0.28,curb-1,0.44,0.26,0.84);
+        } else box(0x708752,bx,0.09,curb-1,1.12,0.1,1.96);
       }
       bay(drive,curb-1,false);
       if (w>=7) bay(-1.72,curb-1,variant===1);
@@ -108,7 +115,7 @@ export function estate(o) {
       gardenTree(yard,-w/2+0.75,-curb+0.83,0.68,2.33,variant);
   } else if (!factory) {
     for (const i of [-1,1])
-      gardenTree(yard,i*(w/2-0.62),curb-1,0.52,1.94,variant,variant===3);
+      if (variant!==1 && !(variant===2 && i===1)) gardenTree(yard,i*(w/2-0.62),curb-1,0.52,1.94,variant,variant===3);
   }
   yard.name = name;
   return { yard, ...layout };

@@ -1,3 +1,4 @@
+import { tileAt } from "./land.js";
 import { homeDrive } from "./driveways.js";
 import { errandPlanner } from "./errands.js";
 import { shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
@@ -331,6 +332,7 @@ const hobbies = {
   Host: ["flat", "store"],
   Explorer: ["park", "parking"],
 };
+const district = o => tileAt(o.x,o.z)?.name;
 function choices(s, p, home, u, open, crowd) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour;
@@ -384,10 +386,23 @@ function choices(s, p, home, u, open, crowd) {
   )
     return [rest];
   if (p.shopped === s.day && p.plan === "Shopping") return [rest];
+  // Rotate afternoon visitors across the active households. A new park in
+  // another district is worth a trip even after the city passes 60 objects.
+  if (p.outing && p.dest===p.outing) return [rest];
   const shopping = hour >= 9 && hour < 13 && p.shopped !== s.day;
   const need = shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
+  if (!festival && s.festival?.status!=="live" && hour>=16 && hour<19 &&
+      p.age>=16 && p.health>=80 && p.outingDay!==s.day && p.meetup?.day!==s.day &&
+      (p.id+s.day)%3===hour-16) {
+    const parks=open.filter(b=>b.type==="park" && district(b)!==district(home) &&
+      distance(b,home)>=32 && (crowd.get(b.id)||0)<facility(b).capacity);
+    parks.sort((a,b)=>Number(p.history.some(h=>h.id===a.id))-Number(p.history.some(h=>h.id===b.id)) ||
+      (crowd.get(a.id)||0)-(crowd.get(b.id)||0) || distance(a,home)-distance(b,home));
+    for (const b of parks.slice(0,3)) plans.push({b,action:"Park outing",outing:true,
+      why:"Visiting the park in "+district(b),score:48-(crowd.get(b.id)||0)*3});
+  }
   for (const b of open) {
     if (
       b.highway ||
@@ -650,6 +665,14 @@ function recordVisit(s, p, b, stamp) {
   if (p.visitStart === p.start && p.visitId === b.id) return;
   if (["Home", "Sheltering", "Queuing"].includes(p.activity)) return;
   if (p.plan === "In class") attend(s, p, b);
+  const origin=p.originDistrict;
+  const destination=district(b);
+  if (origin && destination && origin!==destination) {
+    s.districtVisits ??= {};
+    const key=origin+" → "+destination;
+    s.districtVisits[key]=(s.districtVisits[key]||0)+1;
+    p.lastDistrictTrip={day:s.day,key,activity:p.plan};
+  }
   p.visitStart = p.start;
   p.visitId = b.id;
   p.history.unshift({ stamp, id: b.id, action: p.plan });
@@ -838,6 +861,7 @@ export function routines(s) {
         (p.plan === "Festival" && s.festival?.status !== "live") ||
         (hour === 16 && s.festival?.status === "live") ||
         (p.campus && hour === 8) ||
+        (p.outing && !p.path?.length && p.until<stamp) ||
         (p.job &&
           (hour === 8 ||
             hour === 16 ||
@@ -895,8 +919,11 @@ export function routines(s) {
         const cab = !same && !finish && p.age>=16 && from!==b &&
           distance(start,from)<10 && distance(start,b)>(wet(s.weather)?14:24) &&
           !transitNearby(start,b) && !["Festival","Moving in"].includes(action);
-        const trip = cab ? travel(start,from,b,true) :
+        const transit=plan.outing && transitNearby(start,b);
+        if (plan.outing && !cab && !transit) continue;
+        const trip = cab ? travel(start,from,b,true,plan.outing) :
           errand && travel(start, action === "Shopping" ? o : previous, b);
+        if (plan.outing && !transit && !trip?.car) continue;
         if (errand && !trip && action === "Shopping") continue;
         let path = same ? p.path : trip?.path;
         for (const end of targets) {
@@ -914,6 +941,11 @@ export function routines(s) {
         crowd.set(p.dest, (crowd.get(p.dest) || 1) - 1);
         crowd.set(b.id, (crowd.get(b.id) || 0) + 1);
         if (!same) {
+          p.originDistrict=district(start);
+          if (plan.outing) {
+            p.outing=b.id;
+            p.outingDay=s.day;
+          } else delete p.outing;
           if (trip?.car) {
             p.shopCar = trip.car;
             if (trip.car.cab) trip.car.streets=streets;

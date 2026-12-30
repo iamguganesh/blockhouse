@@ -197,7 +197,7 @@ import { shuttle, vanPose } from "./community.js";
 import { assignCars, drive } from "./traffic.js";
 import {
   footprintsOverlap as hit,
-  frontage,
+  frontage, infill,
   plantingGaps,
   suggestedParcel,
   marquee,
@@ -2179,10 +2179,26 @@ function deathReport(page = 0) {
     box.append(card);
   }
 }
+function districtTrips() {
+  close();
+  const routes=Object.entries(state.districtVisits||{}).sort((a,b)=>b[1]-a[1]);
+  const travelling=active.filter(p=>{
+    const b=state.objects.find(o=>o.id===p.dest);
+    return b && p.originDistrict && p.originDistrict!==tileAt(b.x,b.z)?.name &&
+      (p.shopCar || p.ride || p.path?.length);
+  });
+  panel("<b>District travel</b><p>Connect districts by street or transit. Residents travel for work, shopping and afternoon park visits.</p>"+
+    "<strong>"+travelling.length+" travelling now</strong><small>"+
+    (routes.length? "Visits since tracking began<br>"+routes.slice(0,10).map(([pair,n])=>pair+" · "+n).join("<br>"):"No visits recorded yet")+"</small>",[
+      ...travelling.map(p=>[p.name+" · "+doing(p),()=>profile(p)]),
+      ["Back",()=>cityReports()],
+    ]);
+}
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
     ["Town news", updateHistory],
+    ["District travel", districtTrips],
     ["Bunkers", bunkerDesk],
     ["Planning map", () => {
       close();
@@ -2909,6 +2925,7 @@ function clearPlan() {
 }
 function clearSelection() {
   build.startCell = build.endCell = null;
+  build.gapTap = null;
   build.paint = [];
 }
 function zoningQueue() {
@@ -2994,7 +3011,8 @@ function zonePanel() {
           : build.roomsPerFloor
             ? "apartment"
             : "house";
-  const plots = lots(
+  const gapMode = house && mode==="Fit gap";
+  const plots = gapMode ? infill(state.objects,build.gapTap,fits,through.net().ramps,build.compactLot) : lots(
     chosen,
     !!build.roomsPerFloor,
     ([x, z, a, lotW, lotD], accepted) => {
@@ -3011,11 +3029,11 @@ function zonePanel() {
   drawZones(state, plots);
   const gaps = kind === "house" ? plantingGaps(chosen, plots, fits) : [];
   const plantingCost = quote(state, {type:"tree"}, gaps.length);
-  showCells(cells, chosen, kind, gaps);
+  showCells(gapMode?[]:cells, chosen, kind, gaps);
   function confirmZone(plant) {
     if (plant && (!gaps.every(fits) || !spend(plantingCost))) return;
     if (plots.length) (state.zones ??= []).push({
-      kind, grid:true, rich:build.rich, unlock:build.unlock,
+      kind, grid:true, infill:gapMode, rich:build.rich, unlock:build.unlock,
       special:build.special, plots,
     });
     if (plant) {
@@ -3034,7 +3052,11 @@ function zonePanel() {
     }
   }
   const cost = 0;
-  const hint = !cells.length
+  const hint = gapMode ? (plots.length
+    ? plots[0][3]+" × "+plots[0][4]+" m · Street-facing home"
+    : build.gapTap ? "Needs 3.8 × 3.8 m. Tap closer to the curb or try another gap."
+    : "Tap open ground beside a street to fit a house between buildings.")
+    : !cells.length
     ? "Build a street first"
     : plots.length
       ? plots
@@ -3096,7 +3118,11 @@ function zonePanel() {
         () => confirmZone(true),
         state.money < plantingCost,
       ]] : []),
-      ...["Marquee", "Fill", "Paint"].map((m) => [
+      ...(gapMode?[[build.compactLot?"Use full gap":"Use 3.8 × 3.8 m",()=>{
+        build.compactLot=!build.compactLot;
+        refresh();
+      }]]:[]),
+      ...["Marquee", "Fill", "Paint", ...(house?["Fit gap"]:[])].map((m) => [
         m,
         () => {
           clearSelection();
@@ -3117,6 +3143,11 @@ function zonePanel() {
   );
 }
 function zonePick(p, drag = false) {
+  if (build.mode==="Fit gap") {
+    build.gapTap=p;
+    refresh();
+    return;
+  }
   const q = nearestCell(build.cells, p);
   if (!q) return;
   if (build.mode === "Paint") {
@@ -5736,7 +5767,7 @@ el.onpointerdown = (e) => {
     zoneDrag = null;
     if (build?.cells && !build.original && e.button === 0 && !e.shiftKey) {
       const p = landAt(e.clientX, e.clientY);
-      if (build.mode === "Marquee" || nearestCell(build.cells, p))
+      if (build.mode === "Marquee" || (build.mode!=="Fit gap" && nearestCell(build.cells, p)))
         zoneDrag = { p, x: e.clientX, y: e.clientY };
     }
     moved = 0;
