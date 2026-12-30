@@ -46,11 +46,13 @@ function backdrop() {
     towers.setColorAt(i,new T.Color(color));
   });
   group.add(towers);
+  const orbit={value:new T.Vector3()}, drift={value:0};
   const dome=new T.Mesh(new T.SphereGeometry(440,48,24),new T.ShaderMaterial({
-    side:T.BackSide, depthWrite:false, uniforms:{weather:uniform},
+    side:T.BackSide, depthWrite:false, uniforms:{weather:uniform,orbit,drift},
     vertexShader:`varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 dir; uniform vec3 weather;
+    uniform vec3 orbit; uniform float drift;
     float hash(vec2 p){return fract(sin(dot(p,vec2(53.21,17.65)))*1791.49);}
     float noise(vec2 v){
       vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);
@@ -64,10 +66,21 @@ function backdrop() {
       edge=mix(edge,vec3(1.,.57,.29),warm*.78);
       vec3 zenith=mix(vec3(.004,.009,.034),vec3(.09,.35,.68),light);
       vec3 col=mix(edge,zenith,smoothstep(0.,.46,h));
-      vec2 u=d.xz/(.05+h)*1.6;
+      // Horizon glow and a moving sun or moon behind the cloud layer.
+      float alignment=max(0.,dot(d,orbit));
+      float disk=1.-smoothstep(.00008,.00018,1.-alignment);
+      vec3 glow=mix(vec3(.19,.32,.57),vec3(1.,.72,.39),light);
+      col+=glow*(.38*pow(alignment,24.)+.65*pow(alignment,280.)+disk);
+      if(light<.45 && h>.04){
+        vec2 grid=d.xz/(.45+h)*170.;
+        float seed=hash(floor(grid));
+        float star=1.-smoothstep(.035,.19,length(fract(grid)-.5));
+        col+=vec3(.78,.86,1.)*star*step(.985,seed)*(1.-smoothstep(.0,.45,light))*smoothstep(.04,.2,h);
+      }
+      vec2 u=d.xz/(.05+h)*1.6+vec2(.009,.003)*drift;
       float vapor=noise(u)*.58+noise(u*2.2)*.26+noise(u*5.)*.16;
       col=mix(col,mix(vec3(.05,.07,.12),vec3(.94,.91,.84),light),
-        smoothstep(.5,.81,vapor)*smoothstep(.02,.24,h)*.85);
+        smoothstep(.51-.16*cloud,.81-.12*cloud,vapor)*smoothstep(.02,.24,h)*.85);
       col=mix(col,vec3(.46,.53,.58)*(.12+light),cloud*.71);
       for(int k=0;k<3;k++){
         float f=float(k);
@@ -81,7 +94,10 @@ function backdrop() {
   }));
   dome.renderOrder=-100;
   group.add(dome);
-  return {group,update(camera,light,warm,cloud){
+  return {group,update(camera,light,warm,cloud,angle,time){
+    orbit.value.set(-Math.cos(angle),Math.sin(angle),.47).normalize();
+    if(light<.5) orbit.value.negate();
+    drift.value=time;
     uniform.value.set(light,warm,cloud);
     dome.position.copy(camera.position);
   }};
@@ -177,8 +193,8 @@ export function panorama(scene,reduced) {
       const label=ui.querySelector("small");
       if(label.textContent!==text)label.textContent=text;
     },
-    render(renderer,light,warm,cloud){
-      sky.update(camera,light,warm,cloud);
+    render(renderer,light,warm,cloud,angle,time){
+      sky.update(camera,light,warm,cloud,angle,time);
       scene.fog.near=25-cloud*12;
       scene.fog.far=194-cloud*75;
       renderer.render(scene,camera);

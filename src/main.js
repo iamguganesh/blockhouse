@@ -404,6 +404,7 @@ lg.rotateX(-Math.PI / 2);
   const p = lg.attributes.position,
     cols = [],
     c = new THREE.Color(),
+    riverGrass = new THREE.Color(0x48785a),
     sand = new THREE.Color(0xd9c692);
   for (let i = 0; i < p.count; i++) {
     // Bend complete grid rows along the channel. Both detail levels keep
@@ -416,7 +417,7 @@ lg.rotateX(-Math.PI / 2);
     const bank = bankDistance(x, z);
     p.setY(i, bank < 0 ? Math.max(-3, bank * 1.5) : height(x, z));
     c.set(
-      inside(WOODS, x, z, 1) ? 0x445b3d : p.getY(i) > 4 ? 0x727857 : 0x87955f,
+      inside(WOODS, x, z, 1) ? 0x405939 : p.getY(i) > 4 ? 0x818363 : 0x809460,
     ).offsetHSL(
       Math.sin(x * 0.31 + z * 0.17) * 0.012,
       0,
@@ -424,6 +425,8 @@ lg.rotateX(-Math.PI / 2);
         Math.sin(x * 0.23) * Math.sin(z * 0.29) * 0.042 +
         Math.sin(x * 0.093 - z * 0.073) * 0.028,
     );
+    // Cooler, denser grass in the river valley, grading to dry uplands.
+    if (bank < 15) c.lerp(riverGrass, 0.46 * (1-THREE.MathUtils.smoothstep(bank,2,15)));
     if (bank < 2) c.lerp(sand, 1 - THREE.MathUtils.smoothstep(bank, 0, 2));
     cols.push(c.r, c.g, c.b);
   }
@@ -6083,12 +6086,12 @@ el.onpointercancel = (e) => {
 };
 el.onwheel = (e) => zoom(e.deltaY < 0 ? 1.1 : 0.9);
 addEventListener("resize", resize);
-const day = new THREE.Color(0xb9d8d6),
-  night = new THREE.Color(0x24324f);
+const day = new THREE.Color(0xbad9ed),
+  night = new THREE.Color(0x1b2c48);
 scene.background = new THREE.Color();
-const gold = new THREE.Color(0xff9559),
+const gold = new THREE.Color(0xffac69),
   overcast = new THREE.Color(0x9bb0bb);
-scene.fog = new THREE.Fog(0xb9d8d6, 350, 480);
+scene.fog = new THREE.Fog(0xbad9ed, 350, 480);
 const weatherPass = precipitation(scene);
 let motionTime = 0,
   cloudCover = 0,
@@ -6174,8 +6177,8 @@ function outline() {
       b = 0.74 + b * 0.58;
     }
     if (season === 2) {
-      r *= 1.83;
-      g *= 0.77;
+      r *= 1.49;
+      g *= 0.86;
       b *= 0.55;
     }
     if (season === 1) {
@@ -6833,7 +6836,7 @@ renderer.setAnimationLoop((now) => {
   const haze = state.weather === "Fog";
   cloudCover = THREE.MathUtils.damp(
     cloudCover,
-    state.weather === "Clear" ? 0 : 1,
+    state.weather === "Clear" ? 0 : state.weather === "Cloudy" ? 0.57 : 1,
     0.68,
     dt,
   );
@@ -6844,23 +6847,24 @@ renderer.setAnimationLoop((now) => {
     screen === refreshRiver || build?.type === "road",
     pierLinked,
   );
+  const goldenHour = warm * (1 - cloudCover * 0.82);
   scene.background
     .lerpColors(night, day, light)
     .lerp(overcast, cloudCover * light * 0.78)
-    .lerp(gold, warm * 0.44);
+    .lerp(gold, goldenHour * 0.49);
   scene.fog.color.copy(scene.background);
   scene.fog.near = (pitch<0.32 ? 247 : 258) - 36 * mist;
   scene.fog.far = (pitch<0.32 ? 326 : 379) - 77 * mist;
-  hemi.intensity = 0.71 + light * (0.88 - 0.24 * cloudCover);
+  hemi.intensity = 0.84 + light * (0.66 + 0.19 * cloudCover);
   hemi.color
-    .setHex(0x829feb)
+    .setHex(0x879fcc)
     .lerp(snow ? snowSky : clearSky, light)
-    .lerp(gold, warm * 0.32);
+    .lerp(gold, goldenHour * 0.12);
   sun.color
     .setHex(0x9bbcff)
     .lerp(daySun, light)
-    .lerp(gold, warm * 0.95);
-  sun.intensity = 0.22 + light * (1.95 - 1.31 * cloudCover);
+    .lerp(gold, goldenHour * 0.96);
+  sun.intensity = 0.28 + light * (2.02 - 1.44 * cloudCover);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 1.18;
   cam.position.set(
     target.x + 250 * Math.sin(yaw) * Math.cos(pitch),
@@ -6914,7 +6918,7 @@ renderer.setAnimationLoop((now) => {
   skyMotion(reduced ? 0 : now * 0.001, light, clock);
   if(film.active) {
     speech.hidden=true;
-    film.render(renderer,light,warm,cloudCover);
+    film.render(renderer,light,goldenHour,cloudCover,angle,reduced ? 0 : motionTime);
     return;
   }
   const ghost = previewMotion();
