@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { forecast, sky, wet } from "./src/climate.js";
+import { forecast, outlook, sky, wet } from "./src/climate.js";
 import {
   bankDistance,
   riverZ,
@@ -14,7 +14,7 @@ import { fresh, make, normalize, linked } from "./src/sim.js";
 import { balances, closeMonth } from "./src/progress.js";
 import { route } from "./src/life.js";
 
-test("seasons rotate and six-hour forecasts survive reload", () => {
+test("seasons rotate and hourly forecasts survive reload", () => {
   assert.deepEqual(
     [1, 31, 61, 91, 121].map((d) => sky(d, 12).season),
     ["Spring", "Summer", "Autumn", "Winter", "Spring"],
@@ -24,9 +24,52 @@ test("seasons rotate and six-hour forecasts survive reload", () => {
   assert.equal(forecast(91, 6), "Snow");
   assert.ok(wet(forecast(91, 8)));
   for (let d = 1; d <= 120; d++)
-    for (let h = 0; h < 24; h += 6)
-      assert.equal(forecast(d, h), forecast(d, h + 5.999));
+    for (let h = 0; h < 24; h++)
+      assert.equal(forecast(d, h), forecast(d, h + 0.999));
 });
+test("rain has cloud cover, short showers and dry days between fronts", () => {
+  const totals = [0,0,0,0];
+  let duration = 0, lastDay = -10, previous = "Clear";
+  const firstYear = [];
+  for (let d = 1; d <= 1200; d++) {
+    for (let h = 0; h < 24; h++) {
+      const weather = forecast(d,h);
+      if (d <= 120) firstYear.push(weather);
+      if (weather === "Rain") {
+        if (!duration) {
+          assert.equal(previous,"Cloudy");
+          assert.ok(d - lastDay >= 2);
+          totals[Math.floor((d-1)/30)%4]++;
+        }
+        lastDay = d;
+        assert.ok(++duration <= 6);
+      } else if (duration) {
+        assert.equal(weather,"Cloudy");
+        duration = 0;
+      }
+      previous = weather;
+    }
+  }
+  assert.ok(totals[0] > totals[1] && totals[2] > totals[1] && totals[1] > 0);
+  assert.equal(totals[3],0);
+  // Revisit the first year after the season cache has rolled over.
+  firstYear.forEach((w,i)=>assert.equal(forecast(1+Math.floor(i/24),i%24),w));
+});
+
+test("outlook shows short showers and their end across midnight", () => {
+  for (let d=1; d<=120; d++) {
+    const changes=outlook(d,18.5);
+    let current=forecast(d,18);
+    for(let h=19;h<=42;h++) {
+      const next=changes[0];
+      if (next && next.hour===h%24 && next.tomorrow===(h>=24))
+        current=changes.shift().weather;
+      assert.equal(current,forecast(d+Number(h>=24),h%24));
+    }
+    assert.equal(changes.length,0);
+  }
+});
+
 test("river is continuous, dry land replaces old ponds, walkers use crossings", () => {
   for (let x = -162; x <= 162; x++) assert.ok(bankDistance(x, riverZ(x)) < 0);
   assert.ok(bankDistance(-28, 20) > 0);

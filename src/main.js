@@ -77,7 +77,7 @@ import {
 } from "./economy.js";
 import {
   sky,
-  forecast,
+  forecast, outlook,
   seasonIndex,
   seasonDays,
   daySeconds,
@@ -6214,12 +6214,11 @@ function weatherDesk() {
     String(Math.floor(h)).padStart(2, "0") +
     ":" +
     String(Math.floor((h % 1) * 60)).padStart(2, "0");
-  const next = Array.from({ length: 4 }, (_, i) => {
-    const h = (Math.floor(state.clock / 6) + 1 + i) * 6,
-      d = state.day + Math.floor(h / 24),
-      w = forecast(d, h % 24);
-    return "<span>" + fmt(h % 24) + "<b>" + symbols[w] + "</b>" + w + "</span>";
-  }).join("");
+  const changes = outlook(state.day, state.clock, state.weather);
+  const next = changes.slice(0,4).map(({hour,tomorrow,weather}) =>
+    "<span>" + (tomorrow ? "Tomorrow<br>" : "Today<br>") + fmt(hour) +
+    "<b>" + symbols[weather] + "</b>" + weather + "</span>"
+  ).join("") || "<span>No change in the next 24 hours</span>";
   panel(
     "<b>" +
       season +
@@ -6375,7 +6374,7 @@ function daily() {
 function hour() {
   const h = Math.floor(state.clock);
   evacuate(state);
-  if (h % 6 === 0) state.weather = forecast(state.day, h);
+  state.weather = forecast(state.day, h);
   const fares = ferryTrip(state, state.census.population, pierLinked);
   if (fares) {
     note(ports[state.pier.city] + " ferry · +" + cash(fares));

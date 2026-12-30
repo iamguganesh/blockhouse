@@ -1,3 +1,4 @@
+import { forecast } from "./src/climate.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fresh } from "./fixture.js";
@@ -186,6 +187,7 @@ test("a full month includes shopping, gatherings, disagreements and shelter", ()
     assignCars(s);
     for (let hour = 0; hour < 24; hour++) {
       s.clock = hour;
+      s.weather = forecast(s.day, hour);
       routines(s);
       for (const p of people(s)) {
         seen.add(p.activity);
