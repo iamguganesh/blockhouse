@@ -1,3 +1,4 @@
+import { tollView } from "./tollView.js";
 import { plantingSites, avenues } from "./avenues.js";
 import { planningView } from "./planning.js";
 import { panorama } from "./panorama.js";
@@ -444,6 +445,7 @@ const world = new THREE.Group();
 const grade = gradeLots(scene, grass, lg);
 const showPipes = sewerView(scene);
 const plantAvenues=avenues(scene);
+const collectors = tollView(scene);
 const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
 let lines = [],
@@ -1229,6 +1231,7 @@ function draw() {
   const exits = through.rebuild(state.objects, fixtures).entries.map(j => j.x - h.x);
   groundCover();
   renderLamps(lamps);
+  collectors.rebuild(state.objects);
   plantAvenues(state.streetTrees===false ? [] :
     plantingSites(state.objects,fixtures,through.net(),profiles));
   pools.invalidate(lamps);
@@ -3056,7 +3059,7 @@ function zonePanel() {
       : mode === "Marquee"
         ? endCell
           ? marquee(cells, startCell, endCell)
-          : suggestedParcel(cells, startCell, house ? 3 : 4, house ? 2 : build.roomsPerFloor ? 3 : 1)
+          : suggestedParcel(cells, startCell, house ? (build.rows ? 2 : 3) : 4, house ? 2 : build.roomsPerFloor ? 3 : 1)
         : selection(cells, startCell, endCell, mode);
   const kind =
     build.type === "farm"
@@ -3081,7 +3084,7 @@ function zonePanel() {
         )
       );
     },
-    kind,
+    kind, build.rows,
   );
   drawZones(state, plots);
   const gaps = kind === "house" ? plantingGaps(chosen, plots, fits) : [];
@@ -3090,7 +3093,7 @@ function zonePanel() {
   function confirmZone(plant) {
     if (plant && (!gaps.every(fits) || !spend(plantingCost))) return;
     if (plots.length) (state.zones ??= []).push({
-      kind, grid:true, infill:gapMode, rich:build.rich, unlock:build.unlock,
+      kind, grid:true, rows:house && build.rows && !gapMode, infill:gapMode, rich:build.rich, unlock:build.unlock,
       special:build.special, plots,
     });
     if (plant) {
@@ -3111,7 +3114,7 @@ function zonePanel() {
   const cost = 0;
   const hint = gapMode ? (plots.length
     ? plots[0][3]+" × "+plots[0][4]+" m · Street-facing home"
-    : build.gapTap ? "Needs 3.8 × 3.8 m. Tap closer to the curb or try another gap."
+    : build.gapTap ? "Needs at least 3 × 3 m. Tap closer to the curb or try another gap."
     : "Tap open ground beside a street to fit a house between buildings.")
     : !cells.length
     ? "Build a street first"
@@ -3147,7 +3150,7 @@ function zonePanel() {
                 " minimum";
   panel(
     "<b>" +
-      label(build) +
+      (house && build.rows && !gapMode ? "Row homes" : label(build)) +
       "</b> · " +
       hint +
       "<small>" +
@@ -3175,7 +3178,11 @@ function zonePanel() {
         () => confirmZone(true),
         state.money < plantingCost,
       ]] : []),
-      ...(gapMode?[[build.compactLot?"Use full gap":"Use 3.8 × 3.8 m",()=>{
+      ...(house && !gapMode ? [[build.rows ? "Detached homes" : "Row homes", () => {
+        build.rows = !build.rows;
+        refresh();
+      }]] : []),
+      ...(gapMode?[[build.compactLot?"Use full gap":"Limit to 3.8 m",()=>{
         build.compactLot=!build.compactLot;
         refresh();
       }]]:[]),
@@ -3206,6 +3213,16 @@ function zonePick(p, drag = false) {
     return;
   }
   const q = nearestCell(build.cells, p);
+  if (!drag && build.mode === "Marquee" && build.type === "flat" &&
+      !build.roomsPerFloor && !build.office && !build.industrial &&
+      (!build.startCell || build.endCell) &&
+      (!q || !suggestedParcel(build.cells,q,3,2).length)) {
+    clearSelection();
+    build.mode="Fit gap";
+    build.gapTap=p;
+    refresh();
+    return;
+  }
   if (!q) return;
   if (build.mode === "Paint") {
     const list = (build.paint ??= []);
@@ -4478,6 +4495,14 @@ function manageToll(o) {
         : "No visitor route. Check connections and road condition.") +
       " Residents, buses and service vehicles pass free.</small>",
     [
+      ...(g.rate && o.cond!==0 ? [["Watch collectors",()=>{
+        close();
+        target.set(x,0,z);
+        yaw=o.a+0.67;
+        pitch=0.48;
+        cam.zoom=7;
+        zoom(1);
+      }]] : []),
       ...rates.map((rate) => [
         rate ? cash(rate) : "Free",
         () => {
@@ -4730,7 +4755,6 @@ function refresh() {
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "store") highlight(build, walkRange);
     if (ITEMS[build.type]?.radius) highlight(build, ITEMS[build.type].radius);
-    if (build.type === "bank") highlight(build, 30);
     if (build.type === "sewer") highlight(build,odorRadius);
     if (resourceFor(build) && build.type !== "recycling")
       highlight(
@@ -5071,7 +5095,7 @@ function refresh() {
       html += "<small>"+ITEMS[o.type].policing+" · Directing "+count+" junctions</small>";
     }
     if (ITEMS[o.type]?.benefit) {
-      highlight(o, ITEMS[o.type].radius);
+      if (ITEMS[o.type].radius) highlight(o, ITEMS[o.type].radius);
       html += "<small>" + ITEMS[o.type].benefit + " · " + (o.coveredHomes || 0) + " buildings covered</small>";
     }
     if (o.type === "factory") {
@@ -5081,10 +5105,9 @@ function refresh() {
       else html += " · Filtered";
     }
     if (o.type === "bank") {
-      highlight(o, 30);
       const customers = ledger(state, o);
       html +=
-        "<small>30 m · " +
+        "<small>Citywide · " +
         customers.length +
         " accounts · " +
         cash(customers.reduce((n, a) => n + a.savings, 0)) +
@@ -6536,6 +6559,7 @@ renderer.setAnimationLoop((now) => {
   shoppingTraffic(dt*speed);
   if (film.active) film.move(dt,state);
   through(state, dt * speed, buses, film.active ? film.camera : cam);
+  collectors.update(speed ? dt : 0);
   through.net().visitors = through.cars().filter((c) => c.route);
   through.net().visitors.push(...through.net().shoppingCars.filter(c=>!c.done && !c.queued));
   if (through.net().van) through.net().visitors.push(through.net().van);

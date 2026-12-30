@@ -7,7 +7,7 @@ import { estate } from "./estates.js";
 import { bunkerModel } from "./quakeView.js";
 import { animateMaterial } from "./feel/atmosphere.js";
 import { skyline } from "./skyline.js";
-import { home, garden } from "./homes.js";
+import { home, garden, terrace } from "./homes.js";
 import { passenger, bodyProfile } from "./fleet.js";
 import { pavement } from "./roadmesh.js";
 import { stage } from "./stages.js";
@@ -1118,6 +1118,19 @@ export function model(o, exits = [], profile) {
       width, 0.05, Math.hypot(run, delta));
     slab.rotation.x = -Math.atan2(delta, run);
     slab.name = "Sidewalk connection";
+  }
+  if (t==="flat" && o.terrace && !o.roomsPerFloor) {
+    const depth=Math.min(4.8,d);
+    const house=sub(b,0,0,(d-depth)/2);
+    house.scale.set(w/5,0.84,depth/5);
+    terrace(house,o,(x,y,z,w,h)=>add(house,GLASS,x,y,z,w,h,0.022,box,true));
+    if (o.roadId) apron(-1.47*w/5,1.14*w/5,0xbcb8ab,0.15);
+    if (d>depth) {
+      add(b,0x738356,0,0.02,-depth/2,w,0.04,d-depth);
+      for(const side of [-1,1]) add(b,0x455e39,side*(w/2-0.09),0.26,-depth/2,0.18,0.52,d-depth);
+      add(b,0x51683e,0,0.27,-d/2+0.1,w,0.54,0.2);
+    }
+    return g;
   }
   if (o.lotD >= 5 && o.lotW >= (t === "flat" && !o.roomsPerFloor ? 3 : 5)
       && ["flat", "company", "factory"].includes(t)) {

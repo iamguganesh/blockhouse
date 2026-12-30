@@ -70,7 +70,7 @@ export function distribute(s) {
     h.hall = false;
     let filtered = false;
     for (const b of amenities) {
-      if (!(b.cond > 0) || distance(b,h) > ITEMS[b.type].radius) continue;
+      if (!(b.cond > 0) || distance(b,h) > (ITEMS[b.type].radius ?? Infinity)) continue;
       b.coveredHomes++;
       if (b.type === "hall") h.hall = true;
       if (b.type === "purifier") filtered = true;

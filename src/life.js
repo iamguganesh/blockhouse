@@ -62,6 +62,7 @@ export function facility(o) {
     ? seatsAt(o)
     : {
         store: level,
+        hall: 6 + level * 2,
         park: 4 + level * 2,
         parking: 3 + level,
         bench: level + 1,
@@ -70,7 +71,7 @@ export function facility(o) {
   const entrance = local(
     o,
     o.type === "flat"
-      ? (-0.8 * box2(o).w) / 5
+      ? ((o.terrace ? -1.47 : -0.8) * box2(o).w) / 5
       : o.type === "store"
         ? (1.4 * box2(o).w) / 5
         : 0,
@@ -416,11 +417,13 @@ function choices(s, p, home, u, open, crowd, booking) {
       why:"Visiting the park in "+district(b),score:48-(crowd.get(b.id)||0)*3});
   }
   for (const b of open) {
+    // Keep neighbourhood scenery local, even in a large city.
+    const shared = venues[b.type] || ["hall","park","bank","security","graveyard","store","parking"].includes(b.type);
     if (
       b.highway ||
       (b !== home &&
         open.length > 60 &&
-        distance(b, home) > 22 && b.type !== "store" &&
+        !shared && distance(b, home) > 22 &&
         b.type !== "road")
     )
       continue;
@@ -559,6 +562,11 @@ function choices(s, p, home, u, open, crowd, booking) {
       action = "Greeting arrivals";
       why = "Welcoming new neighbours";
       if (hour === 10) score += 6;
+    } else if (t === "hall") {
+      if (hour < 16 || hour >= 20) continue;
+      action = "Community gathering";
+      why = "Meeting neighbours after work";
+      score += p.trait === "Social" ? 17 : 10;
     } else if (t === "bank") {
       if (p.age < 18 || b.id !== u.account?.bank || hour < 10 || hour >= 18)
         continue;
@@ -652,7 +660,7 @@ function choices(s, p, home, u, open, crowd, booking) {
       why = "Curious about the new " + ITEMS[t].name.toLowerCase();
     }
     if (p.trait === "Quiet") score -= load * 2;
-    score -= distance(point || b, p) * 0.27;
+    score -= Math.min(shared ? 30 : Infinity, distance(point || b, p)) * 0.27;
     if (!festival && p.meetup?.day === s.day && !p.meetup.met &&
         b.id === p.meetup.place && hour >= 16 && hour < 18) {
       score += 32;

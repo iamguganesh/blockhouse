@@ -20,6 +20,9 @@ test("A full house fits off-grid between existing homes on a diagonal road",()=>
   assert.ok(lotW>=3.8 && lotD>=3.8);
   assert.equal(infill([road],local(1,-4),fits,[[local(1,-4)]]).length,0);
   homes[1]={...homes[1],...local(4,-5)};
+  const tight=infill([road],local(1,-4),fits)[0];
+  assert.ok(tight[3]>=3 && tight[3]<=3.1);
+  homes[1]={...homes[1],...local(3.6,-5)};
   assert.equal(infill([road],local(1,-4),fits).length,0);
 });
 
@@ -61,4 +64,28 @@ test("Compact infill keeps a full house and leaves room for the opposite street"
   const plot=infill([road],at,fits,[],true)[0];
   assert.deepEqual(plot.slice(3,5),[3.8,3.8]);
   assert.ok(infill([road],at,fits)[0][4]>plot[4]);
+});
+
+test("Row homes share the street evenly without a leftover strip",()=>{
+  const road=make("road",0,0,0,12);
+  const cells=frontage([road],()=>true).filter(q=>q.z<0);
+  const plots=lots(cells,false,()=>true,"house",true);
+  assert.equal(plots.length,3);
+  assert.ok(plots.every(p=>p[3]===3.8 && p[5]===road.id));
+  assert.equal(new Set(plots.map(p=>p[1])).size,1);
+});
+
+test("An occupied home can use a distant bank and keeps its savings",async()=>{
+  const {accounts}=await import("./src/banking.js");
+  const home=make("flat",0,0),bank={...make("bank",88,0),cond:100};
+  const u=home.units[0];
+  Object.assign(u,{occupied:true,family:[{id:"owner"}]});
+  const s={objects:[home,bank]};
+  accounts(s);
+  assert.equal(u.account.bank,bank.id);
+  u.account.savings=50;
+  bank.cond=0;
+  accounts(s);
+  assert.equal(u.account.bank,undefined);
+  assert.equal(u.account.savings,50);
 });

@@ -223,6 +223,7 @@ export function growZones(s, dt, pressure) {
   if (lotW) Object.assign(o, { lotW, lotD, roadId });
   o.zoned = true;
   if (zone.infill) o.infill=true;
+  if (zone.rows || (zone.infill && (lotW<3.8 || lotD<3.8))) o.terrace=true;
   o.rich = !!zone.rich;
   if (zone.kind === "apartment") apartments(o);
   else {

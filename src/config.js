@@ -12,7 +12,7 @@ export const ITEMS = {
     policing:"1×1 · Directs queues and helps blocked drivers reverse within 8 m" },
   trafficHQ: { ...I("Traffic police station", 3, 3, 3200, 75), radius:24,
     policing:"3×3 · Faster jam response and emergency priority within 24 m" },
-  hall: { ...I("Community hall", 4, 3, 2400, 45), radius: 16, benefit: "+8 satisfaction for homes within 16 m" },
+  hall: { ...I("Community hall", 4, 3, 2400, 45), benefit: "+8 satisfaction for homes citywide" },
   purifier: { ...I("Air filtration centre", 4, 3, 4900, 90), radius: 22, benefit: "Halves industrial and landfill air pollution at homes within 22 m" },
   farm: I("Farm", 6, 5, 0, 0),
   nightmarket: I("Night market", 6, 5, 2600, 60),

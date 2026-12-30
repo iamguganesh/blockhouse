@@ -63,6 +63,10 @@ export function mapTolls(entries, objects) {
 export function firstGate(route) {
   return route.gates?.find((g) => g.road.toll?.rate > 0 && g.road.cond !== 0);
 }
+// Transient, lane-specific payment cues never enter the saved city.
+const payments=new WeakMap();
+export const paymentAt=(gate,side)=>payments.get(gate)?.[side] || 0;
+
 export function collectToll(state, car, before) {
   if (car.paid || !car.route?.gates?.length) return;
   for (const { at, road } of car.route.gates) {
@@ -71,6 +75,9 @@ export function collectToll(state, car, before) {
     const rate = gate.rate;
     car.paid = true;
     gate.count = (gate.count || 0) + 1;
+    const side=(car.x-road.x)*Math.sin(road.a)+(car.z-road.z)*Math.cos(road.a)<0?-1:1;
+    if (!payments.has(gate)) payments.set(gate,{});
+    payments.get(gate)[side]=gate.count;
     gate.earned = (gate.earned || 0) + rate;
     gate.month = (gate.month || 0) + rate;
     state.money += rate;

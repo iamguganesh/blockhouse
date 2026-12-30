@@ -56,3 +56,28 @@ test("one charge across multiple gates, and no installation on an isolated stree
   collectToll(s, car, 4);
   assert.equal(s.tollIncome, 5);
 });
+
+test("Only the paid lane animates, once, and reloading does not replay it",async()=>{
+  const {paymentAt}=await import("./src/tolls.js");
+  const {tollView}=await import("./src/tollView.js");
+  const {Group}=await import("three");
+  const scene=new Group(), view=tollView(scene);
+  const road=make("road",0,0,Math.PI/2,24);
+  road.toll={rate:2,offset:0};
+  view.rebuild([road]);
+  const [left,right]=scene.children[0].children;
+  const car={x:-0.6,z:0,s:6,route:{gates:[{road,at:5}]}};
+  const city=fresh();
+  collectToll(city,car,4);
+  view.update(0.6);
+  assert.equal(left.children[1].visible,true);
+  assert.equal(right.children[1].visible,false);
+  assert.equal(paymentAt(road.toll,-1),1);
+  collectToll(city,car,4);
+  view.update(1);
+  assert.equal(left.children[1].visible,false);
+  assert.equal(paymentAt(structuredClone(road.toll),-1),0);
+  road.toll.rate=0;
+  view.rebuild([road]);
+  assert.equal(scene.children[0].children.length,0);
+});

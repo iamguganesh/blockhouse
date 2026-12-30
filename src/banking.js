@@ -11,7 +11,7 @@ export function accounts(s) {
       if (u.account?.owner !== owner)
         u.account = { owner, cash: 0, savings: 0 };
       const bank = banks
-        .filter((b) => dist(o, b) <= 30)
+        .slice()
         .sort((a, b) => dist(o, a) - dist(o, b))[0];
       u.account.bank = bank?.id;
     }

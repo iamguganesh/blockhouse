@@ -88,7 +88,7 @@ test("early permits survive population loss without issuing rank bonuses", () =>
   }
 });
 
-test("local services cover nearby homes once, and stop on failure or relocation", () => {
+test("community halls serve the city once while air filters stay local", () => {
   const s = fresh(), home = make("flat", 0, 0);
   const place = (type, x) => ({...make(type,x,0), cond:100});
   s.objects = [home, place("factory",20)];
@@ -96,7 +96,7 @@ test("local services cover nearby homes once, and stop on failure or relocation"
   assess(s);
   const initial = home.satisfaction, air = home.environment.air;
   assert.ok(air > 0);
-  const hall = place("hall",16), filter = place("purifier",-22);
+  const hall = place("hall",76), filter = place("purifier",-22);
   s.objects.push(hall, filter, place("hall",8), place("purifier",15));
   distribute(s);
   assess(s);
@@ -105,6 +105,8 @@ test("local services cover nearby homes once, and stop on failure or relocation"
   assert.equal(home.environment.air, Math.round(air/2));
   assert.equal(home.satisfaction, initial + 8 + Math.floor(air/2));
   s.objects.splice(-2);
+  distribute(s);
+  assert.equal(home.hall,true);
   hall.cond = 0;
   filter.x = -23;
   distribute(s);

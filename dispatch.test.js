@@ -115,12 +115,12 @@ test("disconnected homes retain uncollected waste across days", () => {
   assert.equal(home.picked, 0);
 });
 test("banks keep resident savings separate from city funds and cash theft", () => {
-  const { s, home } = layout("bank");
+  const { s, home, base } = layout("bank");
   const u = home.units[0],
     balance = s.money;
   payday(s);
-  assert.ok(u.account.bank === undefined);
-  assert.equal(u.account.savings, 0);
+  assert.equal(u.account.bank,base.id);
+  assert.ok(u.account.savings>0);
   const branch = make("bank", 16, 9);
   s.objects.push(branch);
   settle(s);

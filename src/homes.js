@@ -116,6 +116,19 @@ function storey(style, upper, upgraded) {
         box(accent, -1.81 + j * 0.092, 0.8, 1.63, 0.047, 1.61, 0.19);
       if (!upper) box(milk, 0.24, 1.62, 1.91, 3.61, 0.16, 0.65);
     }
+    // Recessed timber trims and planted window boxes on the street elevation.
+    const face=modern?2.02:1.66;
+    box(wood,0.95,0.36,face+0.06,modern?1.46:1.06,0.17,0.21);
+    for(let i=-2;i<=2;i++) {
+      const x=0.95+i*(modern?0.28:0.19);
+      p("stone",i%2?0x60723d:0x49613a,x,0.49,face+0.06,0.26,0.18,0.2);
+      if(i%2) p("oval",style%2?0xf3cf91:0xb05d4a,x,0.56,face+0.12,0.09,0.08,0.085);
+    }
+    if(!modern && style!==5)
+      for(const x of [0.27,1.63]) {
+        box(accent,x,0.9,face,0.22,1.01,0.064);
+        for(let i=-3;i<=3;i++) box(slate,x,0.9+0.12*i,face+0.039,0.17,0.026,0.028);
+      }
     win(0.95, 0.89, modern ? 1.9 : 1.54, modern ? 1.34 : 0.93);
     for (const s of [-1, 1]) {
       for (const z of [-1, 0.55]) {
@@ -279,4 +292,69 @@ export function garden(g, o, w, d, span, depth) {
   );
   yard.name = fenced ? "Picket garden" : "Open garden";
   g.add(yard);
+}
+
+// A continuous building line along the pavement. Keep the front doors
+// aligned when the depth of the rear gardens changes from parcel to parcel.
+export function terrace(g,o,glass) {
+  const style=o.style || 0;
+  const wall=[0xa76750,0xdfd3b9,0xbca48c,0x864e40,0xcac6b9,0x958571,0xddd6c5][style];
+  const stone=0xe4dacc, iron=0x34403f, slate=0x45494b;
+  const levels=o.floors+1; // ground living room plus upstairs bedrooms
+  const top=levels*1.49+0.12;
+  const shell=miniature("terrace/"+style+"/"+levels,p=>{
+    const box=(...v)=>p("block",...v);
+    box(wall,0,top/2,-0.19,4.86,top,3.96);
+    box(iron,0,0.13,-0.19,4.9,0.26,4);
+    for(let i=0;i<levels;i++) {
+      const y=0.93+i*1.49;
+      box(stone,0,y+0.65,-0.19,4.94,0.09,4.08);
+      for(const side of [-1,1]) {
+        const z=side===1?1.79:-2.17;
+        for(const x of [-1.47,0,1.47]) {
+          if(!i && side===1 && x<0) continue;
+          box(stone,x,y,z,1.04,1.09,0.12);
+          box(iron,x,y,z+side*0.065,0.92,0.98,0.08);
+          box(stone,x,y-0.53,z+side*0.08,1.12,0.08,0.21);
+          box(iron,x,y,z+side*0.15,0.045,0.9,0.04);
+          box(iron,x,y+0.16,z+side*0.15,0.89,0.042,0.04);
+        }
+      }
+      if(i===1) {
+        box(stone,0.73,y-0.61,2.1,2.84,0.11,0.68);
+        for(let k=0;k<=12;k++) box(iron,-0.61+k*0.22,y-0.29,2.39,0.032,0.59,0.034);
+        box(iron,0.71,y,2.39,2.73,0.054,0.065);
+        for(const x of [-0.61,2.03]) box(iron,x,y,2.1,0.05,0.054,0.6);
+        box(0x97593e,1.48,y-0.46,2.12,0.74,0.2,0.23);
+        for(const x of [1.23,1.48,1.73]) p("stone",0x596e44,x,y-0.26,2.12,0.33,0.35,0.3);
+      }
+    }
+    box(stone,-1.47,0.83,1.85,1.14,1.55,0.18);
+    box([0x344c45,0x703d31,0x304655][style%3],-1.47,0.81,1.96,0.9,1.36,0.08);
+    box(0xc09356,-1.17,0.75,2.03,0.066,0.12,0.055);
+    box(slate,-1.47,1.65,2.11,1.42,0.09,0.66);
+    box(stone,-1.47,0.09,2.14,1.14,0.18,0.72);
+    if(style%2) {
+      box(slate,0,top+0.04,-0.19,4.95,0.13,4.21);
+      for(const side of [-1,1]) {
+        box(wall,0,top+0.19,-0.19+side*2,4.93,0.28,0.13);
+        box(wall,side*2.4,top+0.19,-0.19,0.13,0.28,4);
+      }
+      for(const x of [-1.36,0,1.36]) for(const z of [-1.04,0.3])
+        box(0x293f52,x,top+0.29,z,1.29,0.076,1.26,0.2);
+    } else {
+      p("gable",wall,0,top,-0.19,4.32,0.86,4.84,0,Math.PI/2);
+      for(const side of [-1,1]) {
+        box(slate,0,top+0.43,-0.19+side*1.05,4.99,0.12,2.31,side*0.385);
+        for(let k=1;k<9;k++) box(0x393c3d,0,top+0.943-k*0.094,-0.19+side*k*0.232,4.99,0.036,0.045);
+      }
+      box(0x925744,1.66,top+0.77,-0.59,0.45,1.08,0.58);
+      box(stone,1.66,top+1.33,-0.59,0.55,0.09,0.7);
+    }
+  });
+  g.add(shell);
+  for(let i=0;i<levels;i++) for(const x of [-1.47,0,1.47]) {
+    if(i || x>=0) glass(x,0.93+i*1.49,1.91,0.84,0.89);
+    glass(x,0.93+i*1.49,-2.29,0.84,0.89);
+  }
 }

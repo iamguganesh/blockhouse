@@ -234,7 +234,7 @@ function axes(origin) {
     -(q.x - origin.x) * s - (q.z - origin.z) * c,
   ];
 }
-export function lots(cells, apartment = false, fits = () => true, kind = "") {
+export function lots(cells, apartment = false, fits = () => true, kind = "", rows = false) {
   const plots = [], strips = new Map();
   const min = apartment ? 3 : kind === "house" ? 2 : 1;
   // Homes own the garden right up to the 10 cm grading strip on each
@@ -277,7 +277,7 @@ export function lots(cells, apartment = false, fits = () => true, kind = "") {
       let run = 1;
       while (depth(start + run) === d) run++;
       // Balance a long frontage, avoiding a 4+1 split or a thin remainder.
-      const width = kind === "house" ? 3 : 4;
+      const width = kind === "house" ? (rows ? 2 : 3) : 4;
       const target = apartment && run === 5 ? 4 : Math.ceil(run / Math.ceil(run / width));
       const anchor = cols.get(start)[0];
       let best;
@@ -346,7 +346,7 @@ export function plantingGaps(cells, plots, fits) {
   return trees;
 }
 
-// A full two-cell home can straddle the grid lines of an older street.
+// A street-facing home can straddle the grid lines of an older street.
 // Search along the actual curb, keeping the tapped ground inside the lot.
 export function infill(objects, tap, fits, ramps=[], compact=false) {
   if (!tap) return [];
@@ -367,18 +367,18 @@ export function infill(objects, tap, fits, ramps=[], compact=false) {
           {x:p.x,z:p.z,a:0,lotW:1.6,lotD:1.6})))) return;
       return b;
     }
-    for (let k=0;k<=38;k++) {
+    for (let k=0;k<=30;k++) {
       const shift=(k%2?1:-1)*Math.ceil(k/2)*0.1;
       const u=along+shift;
-      let w=3.8, d=Math.max(3.8,Math.ceil(depth*10)/10);
+      let w=3, d=Math.max(3,Math.ceil(depth*10)/10);
       let lot=candidate(u,w,d);
       if (!lot) continue;
-      for (const step of compact?[]:[2,1,0.5,0.2,0.1]) {
+      for (const step of compact?[0.8,0.4,0.2,0.1]:[2,1,0.5,0.2,0.1]) {
         for (const axis of ["width","depth"]) {
           while (true) {
             const x=axis==="width"?+(w+step).toFixed(1):w;
             const y=axis==="depth"?+(d+step).toFixed(1):d;
-            if (x>5.8 || y>7.8) break;
+            if (x>(compact?3.8:5.8) || y>(compact?3.8:7.8)) break;
             const next=candidate(u,x,y);
             if (!next) break;
             lot=next; w=x; d=y;
@@ -392,7 +392,7 @@ export function infill(objects, tap, fits, ramps=[], compact=false) {
         best=[lot.x,lot.z,a,w,d,segment.id];
         score=value;
       }
-      if (compact || (w===5.8 && d===7.8)) break;
+      if (compact ? w===3.8 && d===3.8 : w===5.8 && d===7.8) break;
     }
   }
   return best?[best]:[];

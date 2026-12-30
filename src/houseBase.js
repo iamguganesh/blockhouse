@@ -16,6 +16,11 @@ export function cottageSize(w,d) {
 
 export function houseBase(o) {
   const {w,d}=box2(o);
+  if(o.terrace && !o.roomsPerFloor) {
+    const depth=Math.min(4.8,d);
+    return [[0,d/2-depth*0.538,w*0.98,depth*0.8],
+      [-1.47*w/5,d/2-depth*0.072,1.14*w/5,depth*0.144]];
+  }
   const plan=o.lotD>=5 && o.lotW>=(o.roomsPerFloor?5:3)
     ? estatePlan(o) : null;
   if(o.roomsPerFloor) return [plan?[plan.x,plan.z,plan.span,plan.depth]:[0,0,w,d]];

@@ -125,6 +125,24 @@ export function skyline(o, group, window) {
           box(frame,x,top/2+0.45,2.13,0.18,top-0.08,0.62);
       }
       {
+        // Retail bays on both sides of the lobby. Keep canopies and
+        // flower beds inside the podium footprint, even on narrow plots.
+        for(const side of [-1,1]) {
+          const x=side*1.76;
+          box(0x314349,x,0.88,2.853,1.85,1.09,0.07);
+          for(let j=-1;j<=1;j++) {
+            const u=x+j*0.58;
+            box([0x587079,0x6c7b79,0x435a61][(variant+j+1)%3],u,0.88,2.9,0.542,0.94,0.035);
+            box(0xdbc592,u,1.25,2.93,0.48,0.036,0.024);
+          }
+          box(trim,x,1.39,2.91,1.87,0.075,0.16);
+          box(ink,x,0.39,2.915,1.63,0.2,0.15);
+          for(let k=-3;k<=3;k++)
+            p("stone",k%2?0x64784c:0x465f41,x+0.221*k,0.57,2.89,0.26,0.23,0.21);
+          if(office && variant%2) {
+            for(let j=0;j<9;j++) box(frame,side*2.895,1.53,-1.6+0.4*j,0.14,2.4,0.075);
+          }
+        }
         // Recessed glazed lobby, framed doors and projecting entrance canopy.
         box(0x273438, 0, 0.87, 2.88, 1.34, 1.18, 0.08);
         for (const x of [-0.61, 0, 0.61])
