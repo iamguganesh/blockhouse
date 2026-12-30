@@ -8,24 +8,39 @@ const length = path => path.slice(1).reduce((n,p,i) => n+dist(p,path[i]),0);
 
 // Reuse the local road graph within a planning pass. Pickups and drop-offs
 // are short walks to the actual lane, never straight lines through buildings.
-export function errandPlanner(objects, walkTo, door) {
+export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
+  const slow=traffic.filter(c=>c && !c.queued && !c.done && (c.v??c.velocity)<2);
+  // Estimate queue delay in equivalent metres of free-flow driving.
+  function delay(a,b) {
+    const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz);
+    if (len<0.01) return 0;
+    let penalty=0;
+    for (const c of slow) {
+      const x=c.x-a.x, z=c.z-a.z, along=x*dx+z*dz;
+      if (along>=0 && along<len*len && Math.abs(x*dz-z*dx)<1.6*len &&
+          Math.sin(c.angle)*dx+Math.cos(c.angle)*dz>0) penalty+=9;
+    }
+    return penalty;
+  }
+  const wait=1+traffic.filter(c=>c?.cab && c.queued).length*0.5;
   let roads;
   const trips = new Map();
-  return (start, from, to) => {
+  return (start, from, to, cab=false) => {
     const end = door(to);
-    const key = [start.x,start.z,from.id,to.id].join("/");
+    const key = [start.x,start.z,from.id,to.id,cab].join("/");
     if (!trips.has(key)) {
-      let foot = dist(start,end) <= walkingPreference ? walkTo(start,end) : null;
+      let foot = dist(start,end) <= (cab && rain ? 14 : walkingPreference) ? walkTo(start,end) : null;
       let car;
       if (!foot) {
-        roads ??= serviceMap(objects.filter(o => !o.highway));
-        const points = roads(from,to);
+        roads ??= serviceMap(objects);
+        const points = roads(from,to,cab ? delay : undefined);
         if (points?.length > 1) {
           const len = length(points);
+          const queue = cab ? points.slice(1).reduce((n,b,i)=>n+delay(points[i],b),0) : 0;
           const pickup = walkTo(start,points[0]);
           const drop = walkTo(points.at(-1),end);
           if (pickup && drop && len > 4 &&
-              length(pickup)+length(drop)+len*0.36+5 < dist(start,end)) {
+              length(pickup)+length(drop)+(len+queue)*0.36+5+(cab?wait*2:0) < dist(start,end)) {
             foot = pickup;
             car = { points,len,drop };
           }
@@ -38,6 +53,7 @@ export function errandPlanner(objects, walkTo, door) {
     if (!trip) return null;
     const {foot,car} = trip;
     return { path:foot.slice(), car:car && {
+      ...(cab ? {cab:true,wait} : {}),
       route:{points:car.points,len:car.len}, drop:car.drop.slice(),
       s:0,v:0,queued:true,scale:0.82,...atDistance(car.points,0)
     }};
@@ -50,12 +66,17 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
   const c = p.shopCar;
   if (!c || p.path?.length || !dt) return;
   if (c.queued) {
+    if (c.cab) {
+      p.activity="Waiting for a cab";
+      c.wait=Math.max(0,c.wait-dt);
+      if (c.wait || traffic.filter(v=>v.cab && !v.queued && !v.done).length>=4) return;
+    }
     if (traffic.some(o=>o!==c && !o.done && !o.queued && dist(o,c)<3)) {
-      p.activity="Waiting for a ride";
+      if (!c.cab) p.activity="Waiting for a ride";
       return;
     }
     c.queued=false;
-    p.activity="In a car";
+    p.activity=c.cab?"In a cab":"In a car";
   }
   const steps=Math.ceil(dt*20), tick=dt/steps;
   for(let i=0;i<steps;i++) {
@@ -74,6 +95,7 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
     p.z=c.z;
     if(s>=c.route.len) {
       c.done=true;
+      if (c.cab) p.cabTrips=(p.cabTrips||0)+1;
       p.activity="Walking";
       p.path=c.drop;
       delete p.shopCar;

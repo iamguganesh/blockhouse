@@ -738,7 +738,18 @@ export function routines(s) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour,
     residents = activePeople(s);
-  const travel = errandPlanner(s.objects,pathTo,b => facility(b).entrance);
+  const traffic = [...(s.trips||[]),...residents.map(p=>p.shopCar).filter(Boolean),
+    ...Object.values(s.vehicles||{}).filter(c=>["Arriving","Leaving"].includes(c.status))];
+  const travel = errandPlanner(s.objects,pathTo,b => facility(b).entrance,traffic,wet(s.weather));
+  const streets = s.objects.filter(b=>b.cond && ["road","bridge","circle"].includes(b.type))
+    .map(b=>[b.id,b.x,b.z,b.a,b.len].join(",")).join("/");
+  const byId = new Map(s.objects.map(b=>[b.id,b]));
+  function transitNearby(a,b) {
+    return s.lines?.some(line=>{
+      const stops=line.ids.map(id=>byId.get(id)).filter(o=>o?.cond);
+      return stops.some(x=>distance(x,a)<12) && stops.some(x=>distance(x,b)<12);
+    });
+  }
   const active = new Set(residents);
   const evacuation = evacuationDestinations(s);
   if (s.community && (hour === 19 || hour === 20 || s.cart)) {
@@ -769,7 +780,8 @@ export function routines(s) {
       }
       const bunker = evacuation.get(p);
       if (p.shopCar) {
-        if (!bunker && open.some(b=>b.id===p.dest)) continue;
+        if (!bunker && open.some(b=>b.id===p.dest) &&
+            (!p.shopCar.cab || p.shopCar.streets===streets)) continue;
         delete p.shopCar;
         delete p.path;
       }
@@ -879,7 +891,12 @@ export function routines(s) {
         const same = p.dest === b.id && p.plan === action && p.path;
         const errand = !same && (action === "Shopping" ||
           (action === "Home" && previous?.type === "store"));
-        const trip = errand && travel(start, action === "Shopping" ? o : previous, b);
+        const from = previous || o;
+        const cab = !same && !finish && p.age>=16 && from!==b &&
+          distance(start,from)<10 && distance(start,b)>(wet(s.weather)?14:24) &&
+          !transitNearby(start,b) && !["Festival","Moving in"].includes(action);
+        const trip = cab ? travel(start,from,b,true) :
+          errand && travel(start, action === "Shopping" ? o : previous, b);
         if (errand && !trip && action === "Shopping") continue;
         let path = same ? p.path : trip?.path;
         for (const end of targets) {
@@ -897,7 +914,10 @@ export function routines(s) {
         crowd.set(p.dest, (crowd.get(p.dest) || 1) - 1);
         crowd.set(b.id, (crowd.get(b.id) || 0) + 1);
         if (!same) {
-          if (trip?.car) p.shopCar = trip.car;
+          if (trip?.car) {
+            p.shopCar = trip.car;
+            if (trip.car.cab) trip.car.streets=streets;
+          }
           p.x = start.x;
           p.z = start.z;
           delete p.partner;

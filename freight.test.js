@@ -19,6 +19,7 @@ function district() {
 }
 test("Freight follows the highway to the mill and exits loaded through moving traffic without duplicate fees", () => {
   const { s, f } = district();
+  s.objects.push(make("flat",4,-47,-Math.PI/2));
   const n = layout(s.objects),
     cars = spawn(n.h);
   for (let h = 8; h <= 18; h++) {
@@ -161,4 +162,36 @@ test("morning departures, visitors and both freight trips clear a shared feeder"
   assert.ok(res.every(c=>c.status==="Away"));
   assert.equal(s.trips.length,0);
   assert.equal(f.incoming+f.outgoing,0);
+});
+
+import { serviceMap } from "./src/roads.js";
+test("Curb stops inside the interchange cannot divert trucks through the median", () => {
+  const {s,f} = district();
+  const h = s.objects.find(o=>o.highway);
+  s.objects.push(make("flat",4,-47,-Math.PI/2));
+  const route = serviceMap(s.objects);
+  const {ramps} = layout(s.objects);
+  for (const [a,b] of [[h,f],[f,h]]) {
+    const deck = route(a,b).filter(p=>p.lift!=null);
+    assert.ok(deck.length>5);
+    assert.ok(ramps.some(r=>r.length===deck.length && deck.every((p,i)=>
+      Math.hypot(p.x-r[i].x,p.z-r[i].z,p.lift-r[i].lift)<1e-6)));
+  }
+});
+
+test("Reopening a save with a median shortcut requeues the cargo exactly once",()=>{
+  const {s,f}=district();
+  f.incoming=20;
+  schedule(s);
+  const old=s.trips.find(t=>t.kind==="freight");
+  old.path=[old.path[0],{x:0,z:-51},old.path.at(-1)];
+  const saved=JSON.parse(JSON.stringify(s));
+  const mill=saved.objects.find(o=>o.id===f.id);
+  invalidateRoutes(saved);
+  invalidateRoutes(saved);
+  assert.equal(mill.incoming,20);
+  schedule(saved);
+  assert.equal(mill.incoming,0);
+  assert.equal(saved.trips.filter(t=>t.kind==="freight").length,1);
+  assert.ok(saved.trips.find(t=>t.kind==="freight").path.some(p=>p.lift!=null));
 });

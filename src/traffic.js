@@ -192,7 +192,7 @@ export function assignCars(state) {
       const bay = points[i],
         old = previous[id];
 
-      const key = ["lanes4", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
+      const key = ["lanes5", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
       if (reuse && old?.key === key) {
         state.vehicles[id] = old;
         return;

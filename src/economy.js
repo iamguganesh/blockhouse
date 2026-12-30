@@ -315,3 +315,33 @@ export function develop(s, expandHome) {
   }
   return changed;
 }
+
+export const repairPrice = o =>
+  Math.ceil((100-o.cond)*(o.industry ? 4800 : price(o))/300);
+
+const streets = new Set(["road","bridge","circle","path"]);
+const facilities = new Set(["lamp","sewer","water","solar","pump","school","university",
+  "clinic","security","firehouse","recycling","landfill","busstand","busstop",
+  "rail","metro","shelter","bin","graveyard","park"]);
+export function maintain(s) {
+  if (!s.economy) return;
+  const settings = s.maintenance ??= {};
+  const queue = s.objects.filter(o => !o.fixed && !o.feeder && !o.highway &&
+    o.cond <= 65 && ((streets.has(o.type) && settings.roads !== false) ||
+      (facilities.has(o.type) && settings.services !== false)));
+  queue.sort((a,b)=>a.cond-b.cond || Number(streets.has(b.type))-Number(streets.has(a.type)));
+  let count=0, paid=0;
+  for (const o of queue) {
+    const cost=repairPrice(o);
+    if (!(cost>0 && s.money-cost >= 500)) continue;
+    s.money-=cost;
+    paid+=cost;
+    count++;
+    o.cond=100;
+  }
+  if (count) {
+    s.economy.capital+=paid;
+    settings.last={day:s.day,count,paid};
+    s.redevelop=true;
+  }
+}

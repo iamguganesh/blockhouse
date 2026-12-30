@@ -57,7 +57,7 @@ import {
   weekly,
   operating,
   funding,
-  capitalCost,
+  capitalCost, repairPrice,
   expansion,
   extend,
   privateLot,
@@ -458,6 +458,10 @@ const view = new THREE.Frustum(),
 let blockedPlant;
 function groundCover() {
   const surfaces=state.objects.concat((state.pavers||[]).map(q=>({...q,lotW:1,lotD:1})));
+  // The ramp deck is procedural and has no lot in the saved city.
+  for (const path of through.net().ramps)
+    for (let i=0;i<path.length;i+=2)
+      surfaces.push({x:path[i].x,z:path[i].z,a:0,lotW:2.5,lotD:2.5});
   cleared=clearance(surfaces);
   blockedPlant=footprintTest(surfaces,0.25);
   lastView=null;
@@ -1069,33 +1073,38 @@ function bankPanel(bank, page = 0) {
     ],
   );
 }
-const errandFleet = [];
+const errandFleet = [], cabFleet = [];
 function shoppingTraffic(dt) {
   const net=through.net();
   const riders=active.filter(p=>p.shopCar).concat(neighbourhood.riders());
   const cars=riders.map(p=>p.shopCar);
   net.shoppingCars=cars;
-  let shown=0;
+  let shown=0, taxis=0;
   if (cars.length) {
-    const traffic=[...cars,...(net.visitors || []),...(net.buses || []),...(state.trips || []),
+    const traffic=[...cars,...(net.visitors || []).filter(c=>!cars.includes(c)),...(net.buses || []),...(state.trips || []),
       ...Object.values(state.vehicles).filter(c=>["Arriving","Leaving"].includes(c.status))];
     for (const p of riders) {
+      const ride=p.shopCar;
       advanceErrand(p,dt,net,traffic,net.bridges);
+      if (ride.cab && ride.done) state.cabTrips=(state.cabTrips||0)+1;
       const c=p.shopCar;
       if(!c || c.queued) continue;
-      if (!errandFleet[shown]) {
+      const pool=c.cab?cabFleet:errandFleet;
+      const index=c.cab?taxis++:shown++;
+      if (!pool[index]) {
         const m=new THREE.Group();
-        car(m,0,0,[0x416f85,0xc98137,0xf4f0e3][shown%3],0,shown+1);
+        car(m,0,0,c.cab?0xffbc27:[0x416f85,0xc98137,0xf4f0e3][index%3],0,c.cab?4:index%4);
         scene.add(m);
-        errandFleet.push(m);
+        pool.push(m);
       }
-      const m=errandFleet[shown++];
+      const m=pool[index];
       m.visible=true;
       m.scale.setScalar(c.scale);
       m.rotation.y=c.angle;
       m.position.set(c.x,height(c.x,c.z)+0.13+(c.lift||0),c.z);
     }
   }
+  for(let i=taxis;i<cabFleet.length;i++) cabFleet[i].visible=false;
   for(let i=shown;i<errandFleet.length;i++) errandFleet[i].visible=false;
 }
 function traffic(dt) {
@@ -1195,7 +1204,6 @@ function draw() {
   neighbourhood.clear();
   factories = state.objects.filter((o) => o.type === "factory");
   lastView = null;
-  groundCover();
   outline();
   waterway.rebuild(state.objects);
   pierLinked = roadToPier(linked(state));
@@ -1207,6 +1215,7 @@ function draw() {
   const fixtures = lamps.concat(state.objects.filter(o => o.type==="lamp" && o.cond));
   lightRoads(profiles,fixtures);
   const exits = through.rebuild(state.objects, fixtures).entries.map(j => j.x - h.x);
+  groundCover();
   renderLamps(lamps);
   pools.invalidate(lamps);
   retainModels(world, state.objects, (o, old) => {
@@ -2294,6 +2303,7 @@ function doing(p) {
   if (p.ride) return p.activity;
   const b = state.objects.find((o) => o.id === p.dest);
   if (p.movingIn) return "Moving in";
+  if (p.shopCar?.cab && b) return (p.shopCar.queued ? "Cab booked to " : "In a cab to ") + label(b);
   if (p.shopCar && b) return (p.shopCar.queued ? "Waiting for a car to " : "Riding to ") + label(b);
   if (p.plan === "Shopping" && p.path?.length && b) return "Walking to " + label(b);
   if (p.path?.length && b)
@@ -3604,6 +3614,7 @@ function garbageDesk() {
 function fleetDesk() {
   close();
   screen = fleetDesk;
+  const bookings=active.filter(p=>p.shopCar?.cab);
   const trips = state.trips || [];
   const bases = state.objects.filter((o) =>
     ["landfill", "recycling", "security", "clinic", "firehouse", "sewer"].includes(
@@ -3615,7 +3626,7 @@ function fleetDesk() {
   );
   const count = waiting.reduce((n, o) => n + o.waste, 0);
   panel(
-    "<b>Service fleet</b>" +
+    "<b>Service fleet</b><small>Cabs · "+bookings.length+" active bookings · "+(state.cabTrips||0)+" completed</small>" +
       (state.cart
         ? "<small>Ice cream cart · " +
           state.cart.flavour +
@@ -3632,6 +3643,7 @@ function fleetDesk() {
         ? "<small>Connect a landfill to homes by road. Collection starts at 06:00.</small>"
         : "<small>Collection 06:00–21:00 · Emergency calls all day</small>"),
     [
+      ...bookings.map(p=>[p.name+" · "+doing(p),()=>profile(p)]),
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
       ...(state.cart
         ? [
@@ -4820,8 +4832,7 @@ function refresh() {
           },
         ]);
     }
-    const base = o.industry ? 4800 : price(o),
-      repair = Math.ceil(((100 - o.cond) * base) / 300),
+    const repair = repairPrice(o),
       cost = expansion(o);
     html += ` · Level ${o.level} · ${Math.round(o.cond)}% condition`;
     if (o.type === "sewer") {
@@ -5404,6 +5415,24 @@ $("speed").onclick = (e) => {
   speed = { 1: 3, 3: 0, 0: 1 }[speed];
   e.target.textContent = speed ? speed + "×" : "Paused";
 };
+function maintenanceDesk() {
+  close();
+  const settings=state.maintenance ??= {};
+  const last=settings.last;
+  function toggle(key,title) {
+    return [title+" · "+(settings[key]===false?"Off":"On"),()=>{
+      settings[key]=settings[key]===false;
+      save(state);
+      maintenanceDesk();
+    }];
+  }
+  panel("<b>Auto repairs</b><p>At midnight crews repair public assets at 65% condition or lower, worst first. They charge the usual repair price and keep ₹500 in reserve.</p>"+
+    (last ? "<small>Day "+last.day+" · "+last.count+" repaired for ₹"+last.paid+"</small>" : ""),[
+      toggle("roads","Roads, bridges & paths"),
+      toggle("services","Utilities, lamps & services"),
+      ["Done",close],
+    ]);
+}
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.", [
@@ -5414,6 +5443,7 @@ $("menu").onclick = () => {
       close();
     }],
     ["Reports", () => cityReports()],
+    ["Auto repairs", maintenanceDesk],
 
     ...undoOptions(),
     ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
@@ -6156,8 +6186,6 @@ function hour() {
   updateFestival();
   updateRoads();
   schedule(state);
-  if (h === 19 && state.cart && !receipts)
-    note("Ice cream cart · Find it in Services → Fleet");
   staffing(state, residents, true);
   assess(state);
   updateHarvest(state);
@@ -6603,7 +6631,7 @@ renderer.setAnimationLoop((now) => {
     renderer.shadowMap.needsUpdate = true;
     lastShadow = now;
   }
-  through.net().motorway = state.trips?.some((t) => t.kind === "freight")
+  through.net().motorway = state.trips?.length
     ? through.cars().filter((c) => !c.route && c.lane === 3)
     : [];
   renderDispatch(dt * speed);

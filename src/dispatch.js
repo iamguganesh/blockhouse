@@ -548,7 +548,7 @@ export function serviceStep(s, seconds, signals) {
   for (let i = 0; i < steps; i++)
     for (const t of s.trips) {
       if (t.done) continue;
-      const vehicles = t.kind === "freight" ? freightTraffic : traffic;
+      const vehicles = freightTraffic;
       if (t.queued) {
         if (
           vehicles.some(

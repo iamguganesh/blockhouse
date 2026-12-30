@@ -91,6 +91,7 @@ export function network(objects, stops, includeEnds = false) {
     }
   }
   if (stops) {
+    const highway = roads.find(r => r.highway);
     for (const [building] of stops) {
       if (building.highway) {
         const entry = roads.find((r) => r === building);
@@ -121,7 +122,20 @@ export function network(objects, stops, includeEnds = false) {
           limit = gap;
         }
       }
-      if (nearest) stops.set(building, node(nearest.r, nearest.point));
+      if (nearest) {
+        // No stopping in a merge. Use the first safe curb on this feeder.
+        const {r, point} = nearest;
+        if (highway && point.z < highway.z + 10 && Math.abs(Math.sin(r.a)) > 0.1) {
+          const atZ = z => ({x:r.x + (r.z-z)/Math.tan(r.a), z});
+          if (dist(project(r,atZ(highway.z)),atZ(highway.z)) < 0.01) {
+            const curb = project(r,atZ(highway.z+10));
+            if (curb.z < highway.z+6) continue;
+            stops.set(building,node(r,curb));
+            continue;
+          }
+        }
+        stops.set(building, node(r, point));
+      }
     }
   }
   if (includeEnds)
@@ -291,6 +305,9 @@ function carriageway(line, highway, inbound, drive) {
   if (first < 1) return null;
   const junction = line[first - 1];
   line = line.slice(first - 1);
+  // Intermediate curb nodes on the same straight segment are not turns.
+  while (line.length > 2 && dist(junction,line[1])+dist(line[1],line[2])
+      <= dist(junction,line[2])+0.001) line.splice(1,1);
   // Keep the ramp geometry identical to visitor traffic, including diagonals.
   const edge = {
     x: highway.x + (inbound ? -1 : 1) * (highway.len / 2 - 1),
@@ -300,11 +317,7 @@ function carriageway(line, highway, inbound, drive) {
   const travel = parallelLane(line);
   const tip = travel[inbound ? 0 : travel.length - 1],
     next = travel[inbound ? 1 : travel.length - 2];
-  if (next.z <= highway.z + 5.8) {
-    if (drive) return null;
-    travel.splice(inbound ? 0 : travel.length, 0, edge);
-    return curved(travel, 0.86);
-  }
+  if (next.z <= highway.z + 5.8) return null;
   Object.assign(tip, rampTip(tip, next, highway.z, 1));
   const link = ramp(junction.x, highway.z, 1, inbound, tip);
   const local = curved([...travel, ...(drive || [])], 0.86);
@@ -365,7 +378,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
         // Keep the last part straight so neighboring bays remain clear.
         const drive = gap > 0.85 ? [approach, bay] : [bay];
         const arrival =
-          (highway && carriageway(line, highway, true, drive)) ||
+          highway ? carriageway(line, highway, true, drive) :
           curved([...inbound, ...drive]);
         const exit = outbound.reverse();
         const join = exit[0],
@@ -377,10 +390,11 @@ export function driveway(objects, lot, index, graph = network(objects)) {
           join,
           pull,
         ]);
+        const leave = highway ? carriageway(line, highway, false, []) : curved(exit);
+        if (!arrival || !leave) continue;
         const departure = [
           ...reverse.map((p) => ({ ...p, reverse: true })),
-          ...((highway && carriageway(line, highway, false, [])) ||
-            curved(exit)),
+          ...leave,
         ];
         if (
           ![arrival, departure].every((path) =>
@@ -434,8 +448,7 @@ export function accessRoute(graph, home, outbound = false) {
   }
   const highway = best && [...graph.keys()].find((r) => r.highway);
   if (highway) {
-    const route = carriageway(best.line, highway, !outbound, []);
-    if (route) return route;
+    return carriageway(best.line, highway, !outbound, []);
   }
   return best && curved(lane(outbound ? best.line.reverse() : best.line, 0.52));
 }
@@ -540,13 +553,14 @@ export function serviceMap(objects) {
             "factory",
             "company",
             "farm",
-            "bank",
+            "bank", "school", "university", "park", "cinema", "theatre", "comedy",
           ].includes(o.type),
       )
       .map((o) => [o, null]),
   );
-  network(objects, stops);
-  return (source, target) => {
+  const graph = network(objects, stops);
+  const median = new Set([...graph].find(([road])=>road.highway)?.[1]);
+  return (source, target, delay) => {
     const start = stops.get(source),
       end = stops.get(target);
     if (!start || !end) return null;
@@ -558,7 +572,8 @@ export function serviceMap(objects) {
       const n = queue.pop();
       if (n === end) break;
       for (const m of n.edges) {
-        const cost = costs.get(n) + dist(n, m);
+        if (!source.highway && !target.highway && median.has(m)) continue;
+        const cost = costs.get(n) + dist(n, m) + (delay ? delay(n,m) : 0);
         if (cost >= (costs.get(m) ?? Infinity)) continue;
         costs.set(m, cost);
         prev.set(m, n);
@@ -570,14 +585,9 @@ export function serviceMap(objects) {
     for (let n = end; n; n = prev.get(n))
       if (!line.length || dist(n, line[0]) > 0.03)
         line.unshift({ x: n.x, z: n.z });
-    // Freight uses the near carriageway so neither turn crosses oncoming traffic.
-    const inbound = source.highway && target.type === "factory";
-    const highway = inbound
-      ? source
-      : target.highway && source.type === "factory"
-        ? target
-        : null;
-    if (highway && line.length > 1) {
+    const inbound = !!source.highway;
+    const highway = inbound ? source : target.highway ? target : null;
+    if (highway) {
       if (!inbound) line.reverse();
       return carriageway(line, highway, inbound);
     }

@@ -401,7 +401,7 @@ export function step(net, cars, seconds, others = [], state) {
   const count = Math.ceil(seconds * 20),
     dt = seconds / count;
   const lanes = [[], [], [], []];
-  const freight = others.filter((o) => o.kind === "freight" && !o.queued);
+  const freight = others.filter((o) => (o.kind === "freight" || o.from===h.id || o.to===h.id) && !o.queued && o.kind);
   for (let i = 0; i < count; i++) {
     net.time += dt;
     for (const lane of lanes) lane.length = 0;
@@ -513,7 +513,7 @@ export function step(net, cars, seconds, others = [], state) {
       const toFork = remaining - r.exitLength;
       if (toFork > 3.6 && toFork < 11 && freight.length) {
         const throat = atDistance(r.points, r.len-r.exitLength);
-        if (freight.some(t => t.onRamp && t.order === "incoming" && dist(t,throat)<7))
+        if (freight.some(t => t.onRamp && (t.order === "incoming" || t.from===h.id) && dist(t,throat)<7))
           gap = Math.min(gap,toFork-3.6);
       }
       if (!c.merging && remaining <= 7.25) {

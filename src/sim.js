@@ -1,6 +1,6 @@
 import { leased, record, migrate, namedLimit, countUnit } from "./census.js";
 import { assess, growthFactor, unhappy } from "./wellbeing.js";
-import { develop, economyTick, startEconomy } from "./economy.js";
+import { develop, economyTick, startEconomy, maintain } from "./economy.js";
 import { forecast } from "./climate.js";
 import { wasteStart } from "./progression.js";
 import { initPurchases } from "./purchases.js";
@@ -454,6 +454,7 @@ export function tick(s, random = Math.random) {
   for (const o of s.objects)
     if (!o.fixed && !o.feeder && !o.units)
       o.cond = Math.max(0, o.cond - 0.6 / o.level);
+  maintain(s);
 
   const graph = network(s.objects),
     live = linked(s, graph);
