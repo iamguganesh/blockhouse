@@ -92,6 +92,7 @@ export function hire(o, p, residents) {
   )
     return false;
   p.job = o.id;
+  delete p.application;
   delete p.chosen;
   return true;
 }
@@ -129,7 +130,8 @@ export function staffing(s, residents, recruit = false) {
     delete p.job;
     if (!p.movingIn && !(p.age < 18)) available.push(p);
   }
-  const rank = (o, p) => distance(o, p) - (p.degree ? 40 : p.diploma ? 12 : 0);
+  const rank = (o, p) => distance(o, p) - (p.degree ? 40 : p.diploma ? 12 : 0)
+    - (p.application?.office===o.id && s.day-p.application.day<=2 ? 15 : 0);
   if (recruit)
     for (const o of places.values()) {
       if (o.manual || !o.cond || o.staff >= slots(o) || !available.length)
@@ -137,7 +139,9 @@ export function staffing(s, residents, recruit = false) {
       let best = 0;
       for (let i = 1; i < available.length; i++)
         if (rank(o, available[i]) < rank(o, available[best])) best = i;
-      available.splice(best, 1)[0].job = o.id;
+      const worker=available.splice(best,1)[0];
+      worker.job=o.id;
+      delete worker.application;
       o.staff++;
     }
 }

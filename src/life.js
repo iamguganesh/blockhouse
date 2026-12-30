@@ -1,3 +1,4 @@
+import { seeking } from "./dailyLife.js";
 import { tileAt } from "./land.js";
 import { homeDrive } from "./driveways.js";
 import { errandPlanner } from "./errands.js";
@@ -393,6 +394,14 @@ function choices(s, p, home, u, open, crowd) {
   const need = shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
+  if (seeking(p) && hour===13+p.id%2 && p.searchDay!==s.day && p.meetup?.day!==s.day) {
+    const openings=open.filter(b=>b.type==="company" && b.connected!==false &&
+      !b.abandoned && (b.staff||0)+(b.localStaff||0)<(b.jobs||24) &&
+      distance(home,b)<40).sort((a,b)=>distance(home,a)-distance(home,b));
+    if (openings.length) plans.push({b:openings[0],action:"Applying for work",
+      why:"Dropping off an application at a nearby office",score:45});
+    plans.push({b:home,action:"Checking vacancies",why:"Looking for a job on the town listings",score:35});
+  }
   if (!festival && s.festival?.status!=="live" && hour>=16 && hour<19 &&
       p.age>=16 && p.health>=80 && p.outingDay!==s.day && p.meetup?.day!==s.day &&
       (p.id+s.day)%3===hour-16) {
@@ -665,6 +674,10 @@ function recordVisit(s, p, b, stamp) {
   if (p.visitStart === p.start && p.visitId === b.id) return;
   if (["Home", "Sheltering", "Queuing"].includes(p.activity)) return;
   if (p.plan === "In class") attend(s, p, b);
+  if (p.plan==="Checking vacancies" || p.plan==="Applying for work") {
+    p.searchDay=s.day;
+    if (p.plan==="Applying for work") p.application={office:b.id,day:s.day};
+  }
   const origin=p.originDistrict;
   const destination=district(b);
   if (origin && destination && origin!==destination) {
@@ -860,6 +873,7 @@ export function routines(s) {
         venues[previous?.type] ||
         (p.plan === "Festival" && s.festival?.status !== "live") ||
         (hour === 16 && s.festival?.status === "live") ||
+        (seeking(p) && hour===13+p.id%2 && p.searchDay!==s.day && !p.path?.length) ||
         (p.campus && hour === 8) ||
         (p.outing && !p.path?.length && p.until<stamp) ||
         (p.job &&

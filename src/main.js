@@ -1,3 +1,6 @@
+import { interiorView } from "./interiors.js";
+import { indoorAction, entranceProgress, seeking } from "./dailyLife.js";
+import { local } from "./life.js";
 import { finishes, tilePrice, fitPaver, pavingCost, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
@@ -1968,7 +1971,47 @@ function showMark(o, color) {
   mark.material.color.set(color);
   mark.visible = true;
 }
+let roomWatch=null, roomRenderer, roomOpen=false;
+function lookInside(b,unit) {
+  close();
+  target.set(b.x,0,b.z);
+  panel('<b>'+label(b)+'</b><small id="roomStatus"></small>',[
+    ["Next room",()=>{roomWatch.page++;}],
+    ["Outside",close],
+  ]);
+  roomWatch={building:b,unit,page:0};
+}
+function showInterior() {
+  if(roomWatch && (!$("roomStatus") || !state.objects.includes(roomWatch.building))) {
+    if ($("roomStatus")) close();
+    roomWatch=null;
+  }
+  const b=roomWatch?.building || (follow && properties.get(follow.dest)?.o);
+  if(!b || (!roomWatch && (!indoorAction(follow,b,state.clock) ||
+    motionTime-(figures.get(follow)?.userData.entry?.at??motionTime)<1.25))) return false;
+  roomRenderer??=interiorView();
+  const unit=roomWatch?.unit || (b.units && b.units.find(u=>u.family?.includes(follow)));
+  const list=(unit ? unit.family||[] : residents).filter(p=>p.dest===b.id);
+  const asleep=state.clock>=22 || state.clock<6;
+  const localCount=unit ? (asleep?unit.locals:0) :
+    state.clock>=8 && state.clock<(b.type==="store"?13:16)?b.localStaff:0;
+  for(let i=0;i<localCount;i++) list.push({id:100+i,name:unit?"Resident "+(i+1):"Staff "+(i+1),
+    age:30,dest:b.id,job:unit?null:b.id,activity:unit?"Home":"Working",local:true});
+  if(b.type==="store") list.push(...neighbourhood.customers(b));
+  const view=roomRenderer.frame(b,list,state.clock,motionTime,innerWidth/innerHeight,roomWatch?.page,follow);
+  const status=$("roomStatus");
+  if(status) {
+    const caption=view.visible.map(({p,action})=>(p.name||"Customer")+" · "+action).join("   /   ") ||
+      "Nobody inside right now";
+    const message=(view.pages>1?"Room "+(view.page+1)+" of "+view.pages+" · ":"")+caption;
+    if(status.textContent!==message) status.textContent=message;
+    $("panel").querySelector("button").hidden=view.pages<2;
+  }
+  renderer.render(view.scene,view.cam);
+  return true;
+}
 function panel(html, actions = []) {
+  roomWatch=null;
   const p = $("panel");
   if (!html) delete p.dataset.catalog;
   p.hidden = !html;
@@ -2274,7 +2317,7 @@ function overview(tab = "Homes") {
   const actions =
     tab === "People"
       ? people(state).map((p) => [
-          p.name + " · " + p.activity,
+          p.name + " · " + (seeking(p)?"Seeking work · ":"") + doing(p),
           () => profile(p),
         ])
       : assets.map((o, i) => [
@@ -2319,6 +2362,8 @@ function doing(p) {
   if (p.ride) return p.activity;
   const b = state.objects.find((o) => o.id === p.dest);
   if (p.movingIn) return "Moving in";
+  const action=indoorAction(p,b,state.clock);
+  if(action) return action+" · "+label(b);
   if (p.shopCar?.cab && b) return (p.shopCar.queued ? "Cab booked to " : "In a cab to ") + label(b);
   if (p.shopCar && b) return (p.shopCar.queued ? "Waiting for a car to " : "Riding to ") + label(b);
   if (p.plan === "Shopping" && p.path?.length && b) return "Walking to " + label(b);
@@ -2343,7 +2388,7 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         "Follow",
@@ -2728,6 +2773,7 @@ function homePanel(o) {
       !o.rentNotice &&
         o.units.every((unit) => unit.unlisted || unit.rent >= 5000),
     ],
+    ["Look inside",()=>lookInside(o,u)],
     ["Development", () => improve(o)],
     ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
     ["More", () => propertyMenu(o)],
@@ -3899,6 +3945,17 @@ function goToGoal(g) {
   bar();
   refresh();
 }
+function jobSeekers() {
+  close();
+  const applicants=people(state).filter(seeking);
+  panel("<b>Seeking work</b><p>"+(applicants.length?
+    "Follow a resident to watch their day. A recent application improves their chances when that office hires.":
+    "No named residents are looking for work right now.")+"</p>",[
+    ...applicants.map(p=>[p.name+" · "+(p.application && state.day-p.application.day<=2 ?
+      "Applied · ":"")+doing(p),()=>profile(p)]),
+    ["Back",populationReport],
+  ]);
+}
 function populationReport() {
   close();
   const c = censusTotals(state),
@@ -3940,6 +3997,7 @@ function populationReport() {
       (state.housingPremium || 0) +
       "% market rent</small>",
     [
+      ["Seeking work",jobSeekers],
       ["Deaths", () => deathReport()],
       ["Milestones", milestones],
       ["City goals", goalPanel],
@@ -5129,6 +5187,8 @@ function refresh() {
           : []),
       );
   }
+  if (["flat","company","factory","store"].includes(o.type))
+    actions.unshift(["Look inside",()=>lookInside(o)]);
   if (!o.fixed && !o.investor) actions.push(["More", () => propertyMenu(o)]);
   const visitors = residents.filter(
     (p) => p.dest === o.id && !["Home", "Sheltering"].includes(p.activity),
@@ -5544,6 +5604,7 @@ $("menu").onclick = () => {
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function tap(x, y) {
+  if (roomOpen) return;
   ray.setFromCamera(
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
@@ -5752,6 +5813,7 @@ el.addEventListener("pointerleave", () => {
   hover = null;
 });
 el.onpointerdown = (e) => {
+  if (roomOpen) return;
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
     if (
@@ -6479,11 +6541,17 @@ renderer.setAnimationLoop((now) => {
       m.userData.ageBand !== ageBand(p.age) ||
       m.userData.uniform !== uniform
     ) {
+      const priorDoor=m?.userData.door;
       if (m) actors.remove(m);
       m = person(p.id, p.age, p, uniform);
+      m.userData.door=priorDoor;
       actors.add(m);
       m.userData.p = p;
       figures.set(p, m);
+    }
+    if(m.userData.outside) {
+      m.position.copy(m.userData.outside);
+      delete m.userData.outside;
     }
     const walking = p.path?.length;
     const waiting = walk(
@@ -6514,10 +6582,12 @@ renderer.setAnimationLoop((now) => {
     const property = properties.get(p.dest),
       b = property?.o;
     const seated = p.seat;
+    const indoors=indoorAction(p,b,state.clock);
+    const entry=entranceProgress(m.userData,p,indoors,motionTime);
     m.visible =
       !(p.shopCar && !p.shopCar.queued) &&
       !p.ride?.on &&
-      !["Home", "Sheltering"].includes(p.activity) &&
+      (indoors ? entry<1 : !["Home", "Sheltering"].includes(p.activity)) &&
       (p === follow ||
         Math.hypot(x - target.x, z - target.z) <
           (Math.hypot(cam.right, cam.top) * 1.65) / cam.zoom + 6);
@@ -6546,14 +6616,39 @@ renderer.setAnimationLoop((now) => {
     }
     if (p.checkout != null) {
       if (!moving && p.activity === "Shopping") {
-        p.checkout = Math.min(1, p.checkout + (dt * speed) / 2.2);
-        p.carryBag = true;
+        p.checkout = Math.min(1, p.checkout + (dt * speed) / 4);
+        p.carryBag = p.checkout>=0.5;
       } else if (p.activity !== "Shopping") {
         delete p.checkout;
       }
     }
     if (!moving && p.activity !== "Shopping") delete p.carryBag;
-    if (m.visible) gesture(m, p, byId.get(p.partner), motionTime, moving);
+    if (!indoors && m.userData.door) {
+      const door=m.userData.door;
+      door.left??=motionTime;
+      const t=Math.min(1,(motionTime-door.left)/.8);
+      if(t>=1 || Math.hypot(door.x-x,door.z-z)>7) delete m.userData.door;
+      else if(m.visible) {
+        m.userData.outside=m.position.clone();
+        m.position.set(door.x+(x-door.x)*t,m.position.y,door.z+(z-door.z)*t);
+        m.rotation.y=Math.atan2(x-door.x,z-door.z);
+      }
+    }
+    if (indoors && (m.visible || !m.userData.door)) {
+      // Turn into the actual doorway after the curb leg. Keep simulation
+      // coordinates on navigable pavement for the resident's next journey.
+      const {w,d}=box2(b);
+      const yard=b.lotD>=5 && b.lotW>=5;
+      const inset=b.type==="store"?d*.23:b.type==="factory"?(yard?2.35:.25):
+        b.type==="company"?(yard?2:.1):b.lotD>=5?(w>=5?.82:2.05):.36;
+      const u=b.type==="store"?w*.28:b.type==="flat"?-w*.16:0;
+      const door=local(b,u,d/2-inset-.28);
+      m.userData.door=door;
+      m.userData.outside=m.position.clone();
+      m.rotation.y=Math.atan2(door.x-x,door.z-z);
+      m.position.set(x+(door.x-x)*entry,property.base+.15,z+(door.z-z)*entry);
+    }
+    if (m.visible) gesture(m, p, byId.get(p.partner), motionTime, moving || !!indoors);
     if (p === follow) {
       target.x = x;
       target.z = z;
@@ -6679,6 +6774,14 @@ renderer.setAnimationLoop((now) => {
     speed,
     through.net().busy,
   );
+  const viewing=showInterior();
+  if (viewing!==roomOpen) $("view").style.visibility=viewing?"hidden":"";
+  roomOpen=viewing;
+  if(roomOpen) {
+    speech.hidden=true;
+    badges.render(cam,now,true);
+    return;
+  }
   badges.render(cam,now,!!(state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage();
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);

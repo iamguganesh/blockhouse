@@ -2015,6 +2015,8 @@ export function gesture(m, p, partner, time, moving) {
           ? "flowers"
           : [
                 "Working",
+                "Checking vacancies",
+                "Applying for work",
                 "Checking savings",
                 "Checking solar output",
                 "Checking generator output",

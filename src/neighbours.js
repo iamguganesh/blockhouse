@@ -137,5 +137,5 @@ export function neighbourhoodWalkers(scene) {
       gesture(m, p, null, elapsed, !waiting);
     }
   }
-  return { update, clear, riders: () => pool.filter(p=>p.home && p.shopCar) };
+  return { update, clear, customers: o=>pool.filter(p=>p.home && p.dest===o && p.activity==="Shopping"), riders: () => pool.filter(p=>p.home && p.shopCar) };
 }
