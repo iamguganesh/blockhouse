@@ -1,6 +1,6 @@
 import { inspectPlots, zoneNames, zoneDemand } from "./zone.js";
 import { seats } from "./stories.js";
-import { requirement } from "./progression.js";
+import { farmStart, requirement } from "./progression.js";
 
 export function report(s, pressure = zoneDemand(s), linkedStreet) {
   const c = s.census,
@@ -67,7 +67,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
     orders += o.produceNeed || 0;
     supplied += (o.produceNeed || 0) * (o.localShare || 0);
   }
-  if (s.peak >= 500 || crops)
+  if (s.peak >= farmStart || crops)
     add(
       "Produce · kg/day",
       orders,
@@ -186,7 +186,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
           : "Check the home's road, water and power connections before zoning more land.",
         "locate", "Show home"), target: home };
     const choices = demand.filter(([kind, n]) => n > 0 &&
-      (kind !== "farm" || peak >= 500) &&
+      (kind !== "farm" || peak >= farmStart) &&
       !groups.some(g => g.kind === kind || (kind === "house" && g.kind === "apartment")));
     const work = seeking && choices.find(([kind, n]) =>
       n >= 30 && (kind === "company" || kind === "factory"));
@@ -229,7 +229,7 @@ export function reportView(data, page = 0, icons = {}) {
   if (page === 0) {
     body = `<section class="townStats"><span>${format(data.population)} residents</span><span>${format(data.seeking)} seeking work</span></section><small>Higher demand usually means faster construction. At 0%, new lots wait. Every lot needs a highway link, water and power.</small>` +
       data.demand.map(([kind, n]) => {
-        const locked = kind === "farm" && data.peak < 500;
+        const locked = kind === "farm" && data.peak < farmStart;
         const icon = icons[kind === "house" ? "flat" : kind];
         const waiting = data.groups.filter(g => g.kind === kind || (kind === "house" && g.kind === "apartment"))
           .reduce((sum, g) => sum + g.plots.length, 0);
@@ -240,7 +240,7 @@ export function reportView(data, page = 0, icons = {}) {
           ${icon ? `<img src="${icon}" alt="">` : ""}
           <section><label>${names[kind]}<b>${locked ? "Locked" : demandLevel(n) + " · " + n + "%"}</b></label>
           ${meter(n, colors[kind])}</section>${control}
-          <small>${locked ? "Reach 500 residents to unlock farms." : tips[kind][n ? 0 : 1]}</small></article>`;
+          <small>${locked ? "Reach " + farmStart + " residents to unlock farms." : tips[kind][n ? 0 : 1]}</small></article>`;
       }).join("");
   } else if (page === 1) {
     body = "<small>Needed / available. Orange means nearly full. Red means someone is going without or demand exceeds supply.</small>" +

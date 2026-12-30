@@ -166,7 +166,7 @@ test("flyover connects ramps without a junction at the street underneath", () =>
   assert.ok(!live.has(under));
   assert.equal(elevation(roads, { x: 0, z: 0 }, Math.PI / 2), 3);
   assert.equal(elevation(roads, { x: 0, z: 0 }, 0), 0);
-  assert.equal(unlocks.find((o) => o.type === "bridge").unlock, 35000);
+  assert.equal(unlocks.find((o) => o.type === "bridge").unlock, 2000);
 });
 test("roundabout routes vehicles around its island and models render", () => {
   const roads = [

@@ -65,7 +65,7 @@ test("night market pays per open hour and actual guest, then closes at 22", () =
   settle(s);
   s.clock = 17;
   s.meetingDay = 1;
-  assert.equal(requirement(o), 1500);
+  assert.equal(requirement(o), 200);
   assert.equal(curtains(s), 0);
   s.clock = 20;
   const before = s.money;

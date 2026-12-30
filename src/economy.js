@@ -1,3 +1,4 @@
+import { requirement } from "./progression.js";
 import { sewage } from "./sewage.js";
 import { tradingHour, receipt, settleCash, serviceRates } from "./commerce.js";
 import { leased, record, countUnit } from "./census.js";
@@ -287,7 +288,7 @@ export function develop(s, expandHome) {
       o.roomsPerFloor &&
       o.level >= 3 &&
       o.floors < 10 &&
-      s.peak >= 35000 &&
+      s.peak >= requirement({type:"tower"}) &&
       s.jobAccess &&
       score >= 65
     ) {

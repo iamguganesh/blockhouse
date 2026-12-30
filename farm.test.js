@@ -24,7 +24,7 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
   settle(s);
   const farm = growZones(s, 10, { farm: 100 });
   assert.equal(farm.type, "farm");
-  assert.equal(requirement(farm), 500);
+  assert.equal(requirement(farm), 50);
   assert.equal(capitalCost(farm), 0);
   assert.ok(model(farm).children.length);
   settle(s);

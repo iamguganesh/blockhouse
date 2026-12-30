@@ -50,7 +50,7 @@ test("power noise falls with distance and stops on disconnection or breakdown", 
   assert.ok(mood() > near);
   assert.equal(powerMix(s, home, 1).gain, 0);
   const gen = unlocks.find((o) => o.generator);
-  assert.equal(requirement(gen), 500);
+  assert.equal(requirement(gen), 50);
   Object.assign(plant, gen);
   mood();
   assert.ok(home.environment.noise > 0);

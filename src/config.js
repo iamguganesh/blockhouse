@@ -8,6 +8,8 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  hall: { ...I("Community hall", 4, 3, 2400, 45), radius: 16, benefit: "+8 satisfaction for homes within 16 m" },
+  purifier: { ...I("Air filtration centre", 4, 3, 4900, 90), radius: 22, benefit: "Halves industrial and landfill air pollution at homes within 22 m" },
   farm: I("Farm", 6, 5, 0, 0),
   nightmarket: I("Night market", 6, 5, 2600, 60),
   theatre: I("Theatre", 6, 5, 5800, 130),
@@ -129,13 +131,15 @@ export const box2 = (o) =>
       };
 
 export const unlocks = [
+  { type: "hall", group: "Services", special: ITEMS.hall.name, unlock: 350 },
+  { type: "purifier", group: "Services", special: ITEMS.purifier.name, unlock: 1250 },
   {
     type: "solar",
     generator: true,
     level: 1,
     group: "Utilities",
     special: "Generator",
-    unlock: 500,
+    unlock: 50,
   },
   {
     type: "water",
@@ -143,7 +147,7 @@ export const unlocks = [
     level: 1,
     group: "Utilities",
     special: "Water treatment plant",
-    unlock: 1500,
+    unlock: 150,
   },
   {
     type: "solar",
@@ -151,25 +155,25 @@ export const unlocks = [
     level: 1,
     group: "Utilities",
     special: "Solar power station",
-    unlock: 4000,
+    unlock: 400,
   },
   {
-    unlock: 7500,
+    unlock: 800,
     type: "clinic",
     level: 3,
     special: "General hospital",
     group: "Services",
   },
   {
-    unlock: 100000,
+    unlock: 10000,
     type: "park",
     level: 5,
     special: "Centenary spire",
     group: "Outdoors",
   },
-  { unlock: 1000, type: "store", special: "Market hall", level: 3 },
-  { unlock: 2000, type: "park", special: "Festival gardens", level: 3 },
-  { unlock: 20000, type: "circle", group: "Roads", special: "Roundabout" },
-  { unlock: 35000, type: "bridge", group: "Roads", special: "Flyover" },
-  { unlock: 75000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
+  { unlock: 125, type: "store", special: "Market hall", level: 3 },
+  { unlock: 450, type: "park", special: "Festival gardens", level: 3 },
+  { unlock: 1400, type: "circle", group: "Roads", special: "Roundabout" },
+  { unlock: 2000, type: "bridge", group: "Roads", special: "Flyover" },
+  { unlock: 6000, type: "flat", special: "Sky residences", roomsPerFloor: 5 },
 ];

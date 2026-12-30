@@ -1,3 +1,4 @@
+import { ITEMS } from "./config.js";
 import { logDeath, hazard } from "./deaths.js";
 import { plotCount, plotLimit, serveBurials } from "./capacity.js";
 import { indexPower, falloff, strength } from "./noise.js";
@@ -36,6 +37,8 @@ export function distribute(s) {
   const factories = s.objects.filter(
     (o) => o.type === "factory" || o.type === "landfill",
   );
+  const amenities = s.objects.filter(b => ITEMS[b.type]?.benefit);
+  for (const b of amenities) b.coveredHomes = 0;
   const clinics = s.objects.filter((o) => o.type === "clinic" && o.cond > 0);
   for (const b of clinics) {
     b.patients = 0;
@@ -62,6 +65,15 @@ export function distribute(s) {
     );
 
     h.environment = exposure(h, factories);
+    h.hall = false;
+    let filtered = false;
+    for (const b of amenities) {
+      if (!(b.cond > 0) || distance(b,h) > ITEMS[b.type].radius) continue;
+      b.coveredHomes++;
+      if (b.type === "hall") h.hall = true;
+      if (b.type === "purifier") filtered = true;
+    }
+    if (filtered) h.environment.air = Math.round(h.environment.air / 2);
     h.supplies = {};
   }
   if (s.economy) routeUtilities(s);

@@ -20,7 +20,7 @@ function district(count, shelters) {
   return { s, house, street, e };
 }
 test("bunker milestone, overflow, second site and real mortality accounting", () => {
-  assert.equal(requirement({ type: "shelter" }), 50000);
+  assert.equal(requirement({ type: "shelter" }), 3000);
   for (const [sites, expected] of [[0, 0], [1, 120], [2, 200]]) {
     const { s, house, e } = district(200, sites);
     respond(s);

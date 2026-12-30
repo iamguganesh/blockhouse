@@ -52,6 +52,7 @@ export function assess(s) {
       (o.rich || near("security", 14) ? 10 : 0) +
       (near("firehouse", 19) ? 6 : 0) +
       (near("park", 15) ? 7 : 0) +
+      (o.hall ? 8 : 0) +
       (o.school ? 5 : 0) -
       (o.environment?.air || 0) -
       (o.environment?.noise || 0) -

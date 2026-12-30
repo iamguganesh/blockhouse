@@ -94,6 +94,7 @@ import {
 import {
   stages,
   advance,
+  permits,
   tierAt,
   requirement,
   nextStage,
@@ -1858,7 +1859,6 @@ function hud() {
   const trend = changes(state);
   const current = tierAt(state.peak),
     next =
-      stages.find((t) => t.unlock > state.peak) ??
       cityUnlocks.find((t) => t.unlock > state.peak),
     pop = $("population");
   const percent = next
@@ -2801,7 +2801,7 @@ function propertyStatus(o) {
 function improve(o) {
   const used = Math.round(utilization(o) * 100);
   const days = Math.min(7, o.growth || 0);
-  const tower = o.roomsPerFloor && o.floors < 10 && state.peak >= 35000;
+  const tower = o.roomsPerFloor && o.floors < 10 && !needed("tower");
   const goal = o.level < 3 ? "Next level" : tower ? "Extra floor" : "";
   const progress = goal
     ? `<small>${goal} · ${days}/7 days</small><progress max="7" value="${days}"></progress>
@@ -3565,6 +3565,7 @@ function roadPanel() {
 }
 const cityUnlocks = [
   ...stages,
+  ...permits,
   { special: "River ferry", unlock: ferryUnlock },
   ...permitUnlocks,
   ...unlocks,
@@ -4718,6 +4719,7 @@ function refresh() {
     const cover = protections.find((p) => p.type === build.type);
     if (cover && !units[build.type]) highlight(build, cover.range);
     if (build.type === "store") highlight(build, walkRange);
+    if (ITEMS[build.type]?.radius) highlight(build, ITEMS[build.type].radius);
     if (build.type === "bank") highlight(build, 30);
     if (build.type === "sewer") highlight(build,odorRadius);
     if (resourceFor(build) && build.type !== "recycling")
@@ -4744,7 +4746,7 @@ function refresh() {
       ...build, level:move?.level ?? build.level, cond:move?.cond,
       funding:funding(state,"water"),
     }, district, true);
-    const guidance = pump
+    const guidance = ITEMS[build.type]?.benefit || (pump
       ? pump.title + "<small>" + pump.detail + "</small><small>" + pumpBuffer(state.objects,build) + "</small>"
       : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
@@ -4771,7 +4773,7 @@ function refresh() {
                   ? nearby(home, build)
                     ? "♥ Within reach"
                     : "Outside request area"
-                  : "Good spot";
+                  : "Good spot");
     const warning = blocked(layout);
     const offline = pump && district == null;
     showMark(build, ok ? (warning || offline ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
@@ -5048,13 +5050,17 @@ function refresh() {
         "<small>Harvest · " +
         (o.harvest || 0) +
         " kg/day · Best in autumn, lowest in winter · Supplies connected shops</small>";
-    if (o.type === "store" && state.peak >= 500)
+    if (o.type === "store" && !needed("farm"))
       html +=
         "<small>Local produce · " +
         Math.round((o.localShare || 0) * 100) +
         "% of " +
         (o.produceNeed || 0) +
         " kg/day</small>";
+    if (ITEMS[o.type]?.benefit) {
+      highlight(o, ITEMS[o.type].radius);
+      html += "<small>" + ITEMS[o.type].benefit + " · " + (o.coveredHomes || 0) + " buildings covered</small>";
+    }
     if (o.type === "factory") {
       highlight(o, 24);
       html += "<small>Noise 15 m · Pollution 24 m · " + impact(o) + "</small>";
@@ -5455,7 +5461,7 @@ function bar() {
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
         const card = buttons[i + (name === "Services" ? 2 : 0)];
-        const key = props?.roomsPerFloor ? "apartments" : type;
+        const key = props?.roomsPerFloor ? "apartments" : ({hall:"bank", purifier:"recycling"}[type] || type);
         card.title = card.textContent;
         card.setAttribute("aria-label", card.title);
         card.className = "tile" + (props?.rich ? " premium" : "");

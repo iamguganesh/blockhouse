@@ -10,8 +10,8 @@ export const tiles = Array.from({ length: 121 }, (_, id) => {
   const tier = Math.max(0, Math.abs(col - 4) - 1) + Math.max(0, row - 2);
   const need =
     id >= 54
-      ? [4000, 7500, 12000, 20000, 35000][Math.min(4, Math.max(0, tier - 4))]
-      : [0, 100, 500, 1500, 4000, 7500, 12000][tier];
+      ? [400, 750, 1200, 1800, 2500][Math.min(4, Math.max(0, tier - 4))]
+      : [0, 50, 125, 250, 400, 750, 1200][tier];
   return {
     id,
     x,

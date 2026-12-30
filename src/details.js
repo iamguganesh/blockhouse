@@ -63,6 +63,33 @@ export function dress(g, o) {
   if (["flat", "store"].includes(t)) return;
   const detail = miniature("lot:" + t, (p) => {
     switch (t) {
+      case "hall":
+      case "purifier": {
+        const hall = t === "hall", trim = hall ? 0xaa6242 : 0x337e7c;
+        p("block", 0xaaa9a0, 0, -0.48, 0, 4, 1.1, 3);
+        p("block", hall ? 0xe7cfac : 0xb0bfc0, 0, 0.84, -0.2, 3.6, 1.6, 2.2);
+        p("block", dark, 0, 0.79, 0.91, 3.26, 1.37, 0.04);
+        p("block", trim, 0, 1.66, -0.1, 3.86, 0.16, 2.62);
+        for (const side of sides) {
+          p("block", 0x6095aa, side*0.21, 0.7, 0.95, 0.38, 1.23, 0.05);
+          if (hall) {
+            for (let i=0; i<3; i++)
+              p("block", 0x568294, side*(0.65+i*0.38), 0.86, 0.95, 0.33, 1.06, 0.04);
+            flowers(p, side*1.12, 0.2, 1.24, 6);
+            p("block", wood, side*0.5, 0.86, 1.15, 0.1, 1.58, 0.1);
+          } else {
+            fan(p, side*0.91, 1.94, -0.2);
+            for (let i=0; i<9; i++)
+              p("block", steel, side*1.04, 0.29+i*0.127, 0.97, 0.96, 0.064, 0.12);
+          }
+        }
+        if (hall) {
+          p("block", 0x497687, 0, 1.92, -0.25, 2.9, 0.4, 1.2);
+          p("block", dark, 0, 2.16, -0.25, 3.15, 0.11, 1.45);
+          badge(p, 0, 1.67, 1.24, "H", trim, 0.54);
+        }
+        break;
+      }
       case "park":
         for (const x of sides) {
           flowers(p, x * 1.87, 0.22, 3.13, 9);

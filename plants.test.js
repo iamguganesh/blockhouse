@@ -8,8 +8,8 @@ import { capitalCost, operating } from "./src/economy.js";
 import { serviceIssue } from "./src/grid.js";
 import { model } from "./src/models.js";
 for (const [type, threshold] of [
-  ["water", 1500],
-  ["solar", 4000],
+  ["water", 150],
+  ["solar", 400],
 ])
   test(
     type + " regional plant has its own milestone, model and network capacity",

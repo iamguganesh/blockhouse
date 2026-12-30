@@ -7,7 +7,7 @@ export const bankDistance = (x, z) => Math.abs(z - riverZ(x)) - halfWidth;
 export const quay = { x: -10, z: riverZ(-10) - halfWidth };
 export const ports = ["Cedar Bay", "Eastport"];
 export const pierFee = 1800;
-export const ferryUnlock = 1500;
+export const ferryUnlock = 300;
 export function roadToPier(roads) {
   for (const r of roads) {
     if (r.type !== "road" || r.highway || r.cond === 0) continue;

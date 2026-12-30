@@ -24,7 +24,7 @@ test("guide leads beginners from the highway to a serviced home", () => {
       assert.doesNotMatch(reportView(data, page), /undefined|NaN|Infinity/);
     if (pieces.length) s.objects.push(pieces.shift());
   }
-  assert.match(reportView(report(s, pressure)), /500 residents to unlock farms/);
+  assert.match(reportView(report(s, pressure)), /50 residents to unlock farms/);
   s.objects[1].attached = false;
   assert.equal(report(s, pressure).next.target, s.objects[1]);
 });

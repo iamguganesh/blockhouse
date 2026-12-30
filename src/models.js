@@ -1152,6 +1152,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   dress(b, o);
+  if (t === "hall" || t === "purifier") return g;
   if (["company", "factory", "firehouse", "pump"].includes(t)) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
     const color = {
@@ -1688,7 +1689,7 @@ export function model(o, exits = [], profile) {
     for (let i = 0; i <= n; i++)
       add(b, 0xffffff, -2.3 + (i * 4.6) / n, 0.09, 0, 0.04, 0.02, 2.6);
   }
-  if (t === "park" && o.unlock === 100000) {
+  if (t === "park" && (o.unlock === 100000 || o.special === "Centenary spire")) {
     add(b, 0x4b878c, 0, 0.25, 0, 6, 0.5, 6, pole);
     for (let i = 0; i < 9; i++) {
       const width = 3.3 - i * 0.26;

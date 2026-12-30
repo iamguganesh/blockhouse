@@ -1,3 +1,4 @@
+import { farmStart } from "./progression.js";
 import { walkRange } from "./shops.js";
 import { leased } from "./census.js";
 import { growthFactor } from "./wellbeing.js";
@@ -74,7 +75,7 @@ export function zoneDemand(s) {
         s.objects.filter((o) => o.type === "company").length * 45,
     ),
     farm:
-      s.peak >= 500
+      s.peak >= farmStart
         ? clamp(
             Math.min(
               workers * 20,
@@ -119,8 +120,8 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
       if (z.kind === "store")
         return "More customers needed · fill housing first";
       if (z.kind === "farm")
-        return s.peak < 500
-          ? "Unlock agriculture at 500 residents"
+        return s.peak < farmStart
+          ? `Unlock agriculture at ${farmStart} residents`
           : s.census?.seeking
             ? "Low crop demand · grow housing or shops"
             : "Attract more workers";
