@@ -16,6 +16,15 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
     if (!nodes.has(id)) nodes.set(id,[]);
     nodes.get(id).push({r,sign});
   }
+  // A feeder runs to the motorway centreline. Its first few metres are
+  // occupied by through lanes and two ramp mouths, not usable sidewalk.
+  const highway = objects.find(o=>o.highway);
+  const mouths = highway ? roads.flatMap(r=>{
+    const dz = Math.sin(r.a);
+    if (Math.abs(dz)<0.001) return [];
+    const t=(r.z-highway.z)/dz;
+    return Math.abs(t)<=r.len/2+0.1 ? [r.x+t*Math.cos(r.a)] : [];
+  }) : [];
   const manual = objects.filter(o => o.type==="lamp");
   function trace({r,sign}) {
     const spans = [];
@@ -56,6 +65,10 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
         const offset=side*(roadWidth/2-0.14);
         const x=last.x+(at-span.at)*dx-offset*dz;
         const z=last.z+(at-span.at)*dz+offset*dx;
+        if (highway && Math.abs(x-highway.x)<=highway.len/2+1) {
+          const depth=Math.abs(z-highway.z);
+          if (depth<3.8 || (depth<9.8 && mouths.some(at=>Math.abs(x-at)<15))) continue;
+        }
         if (manual.some(o=>Math.hypot(o.x-x,o.z-z)<2)) continue;
         // Leave intersecting carriageways clear.
         if (roads.some(o=>{

@@ -1,3 +1,4 @@
+import { rampGeometry } from "./rampMesh.js";
 import { hospitality } from "./hospitality.js";
 import { passenger, fleetStyles } from "./fleet.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -45,6 +46,13 @@ export function highwayTraffic(scene) {
   const palette = [
     0xe8debd, 0x4276a4, 0xfccc63, 0xc54837, 0xf5f6f7, 0x4e867f, 0x49516b,
   ];
+  // One draw call for active indicators and brake lamps, even in daylight.
+  const markers = new THREE.InstancedMesh(box,new THREE.MeshBasicMaterial(),count*4);
+  markers.frustumCulled=false;
+  markers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const amber=new THREE.Color(0xffaf28), red=new THREE.Color(0xff2512);
+  markers.setColorAt(0,red);
+  scene.add(markers);
   const dummy = new THREE.Object3D();
   const paints = palette.map((hex) => new THREE.Color(hex));
   for (let i = 0; i < count; i++) {
@@ -69,6 +77,11 @@ export function highwayTraffic(scene) {
     key = "",
     net;
   const lens = new THREE.SphereGeometry(0.5, 10, 6);
+  const decks = new THREE.Mesh(new THREE.BufferGeometry(),
+    new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  decks.name="Interchange decks";
+  decks.receiveShadow=decks.castShadow=true;
+  scene.add(decks);
   const signals = new THREE.Group();
   scene.add(signals);
   const intersections = new THREE.Mesh(
@@ -157,6 +170,9 @@ export function highwayTraffic(scene) {
           ).rotation.z = -k * sign * 0.7;
       }
     }
+    decks.geometry.dispose();
+    decks.geometry=rampGeometry(net.ramps,net.h?.z);
+    decks.visible=net.ramps.length>0;
     for (const path of net.ramps) {
       const near = path.every((point) => point.z > net.h.z);
       for (let k = 1; k < path.length; k++) {
@@ -169,21 +185,6 @@ export function highwayTraffic(scene) {
           y1 = height(q.x, q.z) + q.lift;
         const len = Math.hypot(p.x - q.x, p.z - q.z);
         const pitch = Math.atan2(y1 - y0, len);
-        const deck = (offset, up, width, depth, color) => {
-          const u = x - Math.sin(a) * offset,
-            v = z + Math.cos(a) * offset;
-          const y = (y0 + y1) / 2 - height(u, v) + up;
-          block(
-            u,
-            y,
-            v,
-            Math.hypot(len, y1 - y0) + 0.11,
-            depth,
-            width,
-            a,
-            color,
-          ).rotation.z = pitch;
-        };
         // Mark each slip lane in travel order, following the deck pitch.
         const index = path[0].z < path.at(-1).z
           ? k : path.length - k;
@@ -214,21 +215,6 @@ export function highwayTraffic(scene) {
         }
         // Keep the street clear of bridge rails and supports.
         const high = p.lift > 0.35 && z - net.h.z < 3.7;
-        const landing = !near && z > net.h.z + 2.75;
-        const taper = landing || (near && index > path.length - 11);
-        deck(0, 0.115, taper ? 1.04 : 1.23, 0.23, 0x414e5a);
-        if (taper) {
-          // Continue the divider down to the two separate street mouths.
-          deck(-0.49, 0.253, 0.053, 0.022, 0xffefbd);
-          deck(0.49, 0.253, 0.05, 0.022, 0xe7e4d8);
-        }
-        if (near && index >= 14 && index <= 25)
-          deck(0.56, 0.26, 0.052, 0.018, 0xe7e4d8);
-        if (!taper && ((Math.abs(z - net.h.z) > 2.62 && z - net.h.z < (near ? 6.7 : 3.3)) || high))
-          for (const side of [-1, 1]) {
-            deck(0.575 * side, 0.25, 0.058, 0.032, 0xffefbd);
-            if (high) deck(0.63 * side, 0.36, 0.075, 0.21, 0xb8c4c6);
-          }
         if (
           high &&
           k % 6 === 0 &&
@@ -408,7 +394,7 @@ export function highwayTraffic(scene) {
       );
     }
     const r = net.h;
-    shadows.visible = !!r;
+    shadows.visible = markers.visible = !!r;
     for (const m of [...parts, ...trim]) m.visible = !!r;
     if (!r) return;
     const others = [
@@ -425,7 +411,7 @@ export function highwayTraffic(scene) {
     for (const { main, name, mesh, j } of lamps)
       mesh.visible = phase(j, main) === name;
     let trucks = 0;
-    shadows.count = 0;
+    shadows.count = markers.count = 0;
     for (let i = 0; i < count; i++) {
       const car = cars[i],
         { x, z, angle, truck } = car;
@@ -437,6 +423,23 @@ export function highwayTraffic(scene) {
       if (camera && !view.intersectsSphere(bounds)) continue;
       const c = Math.sin(angle),
         n = -Math.cos(angle);
+      const marker = (along, across, color) => {
+        dummy.position.set(x+c*along-n*across, y+(truck?0.46:0.39), z-n*along-c*across);
+        dummy.rotation.set(0,angle,0);
+        dummy.scale.set(0.16,0.09,0.085);
+        dummy.updateMatrix();
+        markers.setColorAt(markers.count,color);
+        markers.setMatrixAt(markers.count++,dummy.matrix);
+      };
+      if (!car.route) {
+        const end=truck ? 1.46 : 0.89;
+        if (car.braking) for(const side of [-1,1]) marker(-end,side*0.31,red);
+        if (car.shift && car.shift.elapsed % 0.55 < 0.32) {
+          const side=car.outer ? 0.4 : -0.4;
+          marker(end,side,amber);
+          marker(-end,side,amber);
+        }
+      }
       const put = (j, dx, dy, w, h, d) => {
         const pitch = car.slope || 0;
         dummy.rotation.set(0, angle - Math.PI / 2, pitch, "YXZ");
@@ -484,6 +487,7 @@ export function highwayTraffic(scene) {
     for (const m of parts) m.count = trucks;
     for (const m of trim) m.instanceMatrix.needsUpdate = true;
     shadows.instanceMatrix.needsUpdate = true;
+    markers.instanceMatrix.needsUpdate = markers.instanceColor.needsUpdate = true;
     for (const m of parts) m.instanceMatrix.needsUpdate = true;
   };
   update.cars = () => cars;

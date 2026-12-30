@@ -69,8 +69,10 @@ function batch(scene, capacity, uniforms) {
  f*=.38+1.4/(1.+90.*r);
  }else if(kind==2.){
  float t=(1.-q.y)*.5;
- float width=.35+.65*t;
- f=(1.-smoothstep(.2,1.,abs(q.x)/width))*(1.-t)*(1.-t)*smoothstep(0.,.12,t);
+ float width=.48+.52*t;
+ float spread=abs(q.x)/width;
+ float pair=exp(-12.*pow(abs(spread-.42),2.));
+ f=(.6+.4*pair)*(1.-smoothstep(.38,1.,spread))*(1.-t)*(1.-t)*smoothstep(0.,.16,t);
  }else{
  f*=1.+wet*.48;
  }
@@ -123,7 +125,7 @@ export function nightLights(scene) {
     capacity = 0,
     dirty = true,
     stamp;
-  const moving = batch(scene, 160 * 5, uniforms);
+  const moving = batch(scene, 180 * 7, uniforms);
   const view = new T.Frustum(),
     matrix = new T.Matrix4(),
     bounds = new T.Sphere(new T.Vector3(), 5);
@@ -188,7 +190,7 @@ export function nightLights(scene) {
       }
       if (o.highway) {
         for (let x = -o.len / 2; x < o.len / 2; x += 3) {
-          if (x % 18 !== 0 || entries.some((e) => Math.abs(o.x + x - e.x) <= 4))
+          if (x % 18 !== 0 || entries.some((e) => Math.abs(o.x + x - e.x) <= 12))
             continue;
           for (const side of [-1, 1])
             light(x, side * 2.15, 3, ice, 4, 0.55, -side * 0.65);
@@ -283,32 +285,33 @@ export function nightLights(scene) {
               ? 1.48
               : 0.9;
     const y = height(x, z) + (v.lift || 0);
-    const cx = x + dx * (l + 1.54),
-      cz = z + dz * (l + 1.54);
+    const reach = v.braking ? 0.86 : 1.84;
+    const cx = x + dx * (l + reach),
+      cz = z + dz * (l + reach);
     if (!v.slope && !v.lift)
-      moving.add(beam, cx, height(cx, cz) + 0.37, cz, 1.03, 1.62, a, ice, 0.56);
+      moving.add(beam, cx, height(cx, cz) + 0.37, cz, 0.91, reach, a, [0.90,0.93,1], 0.39);
     for (const side of [-0.32, 0.32]) {
       moving.add(
         halo,
         x + dx * l + side * dz,
         y + 0.64,
         z + dz * l - side * dx,
-        0.49,
-        0.49,
+        0.35,
+        0.35,
         0,
         ice,
-        0.93,
+        0.77,
       );
       moving.add(
         halo,
         x - dx * l + side * dz,
         y + 0.58,
         z - dz * l - side * dx,
-        0.38,
-        0.38,
+        v.braking ? 0.42 : 0.28,
+        v.braking ? 0.42 : 0.28,
         0,
         coral,
-        v.braking ? 1.25 : 0.78,
+        v.braking ? 1.25 : 0.57,
       );
     }
   }

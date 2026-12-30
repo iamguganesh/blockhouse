@@ -111,3 +111,28 @@ test("runoff follows inlet spacing and drainage changes without rebuilding the r
   assert.equal(drain.version,version);
   assert.equal(pavement({...r,tunnel:true},{}).geometry.attributes.drain.getZ(0),0);
 });
+
+test("local lamp posts stay off the motorway and all four ramp approaches",()=>{
+  const h={...make("road",0,-51,0,432),highway:true};
+  for (const pattern of patterns) for(const skew of [0,0.28,-0.28]){
+    const link=make("road",5*Math.sin(skew),-51+5*Math.cos(skew),Math.PI/2+skew,10);
+    const far=make("road",0,0,0,20);
+    const lights=streetlights([h,link,far],pattern);
+    assert.ok(lights.length>0);
+    assert.ok(lights.every(l=>Math.abs(l.z-h.z)>9.8));
+  }
+});
+
+test("interchange geometry follows four smooth ramps and is cleared after demolition",()=>{
+  const scene=new Scene(), traffic=highwayTraffic(scene);
+  const h={...make("road",0,-51,0,432),highway:true};
+  const n=traffic.rebuild([h,make("road",0,-31,Math.PI/2,40)]);
+  const mesh=scene.getObjectByName("Interchange decks");
+  assert.equal(n.ramps.length,4);
+  assert.ok(mesh.visible && mesh.geometry.index.count>0);
+  for(const attr of Object.values(mesh.geometry.attributes))
+    assert.ok(attr.array.every(Number.isFinite));
+  traffic.rebuild([h]);
+  assert.ok(!mesh.visible);
+  assert.equal(mesh.geometry.index.count,0);
+});

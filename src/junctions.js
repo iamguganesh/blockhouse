@@ -334,29 +334,47 @@ function move(c, dt, limit, gap) {
   c.v = Math.min(cap, c.v + dt * 4);
   return Math.min(Math.max(0, gap), c.v * dt);
 }
-// Reserve both lanes throughout a pass. Do not start near slip roads or
-// the wrap seam, where vehicles can enter outside the local sight line.
+// Reserve both lanes throughout a pass. A slow queue can be bypassed
+// near an interchange if the target lane and the merge will stay clear.
 function passingLanes(h, entries, lanes, cars, freight, dt) {
+  const slow = lanes.map(lane=>lane.filter(c=>c.v<4));
   for (const car of cars) {
-    if (car.route || car.truck) continue;
+    if (car.route) continue;
+    // Keep heavy vehicles in their normal lane unless an actual
+    // obstruction has brought them to a sustained stop.
+    if (car.truck && !car.shift && !car.passing && !(car.held>2)) continue;
     const direction = car.side;
     if (!car.shift) {
-      if ((!car.outer && !car.passing) ||
-          Math.abs(car.x - h.x) > h.len / 2 - 24 ||
-          entries.some(e => Math.abs(e.x - car.x) < 30)) continue;
-      if (car.passing && lanes[car.lane ^ 2].some(o =>
-        o.truck && (o.x - car.x) * direction > 0 && (o.x - car.x) * direction < 15)) continue;
-      if (car.outer && !lanes[car.lane].some(o => {
-        const ahead = (o.x - car.x) * direction;
-        return o.truck && ahead > 4 && ahead < 12;
-      })) continue;
+      if (Math.abs(car.x-h.x)>h.len/2-24) continue;
+      const near = entries.some(e=>Math.abs(e.x-car.x)<30);
       const target = car.lane ^ 2;
+      const blocked = o => {
+        const ahead = (o.x-car.x)*direction;
+        return ahead>0 && ahead<16 && (o.v ?? o.velocity ?? 0)<4;
+      };
+      const queued = slow[car.lane].some(blocked) ||
+        (car.lane===3 && freight.some(o=>Math.abs(o.z-car.z)<1 && blocked(o)));
+      if (!queued) {
+        if (near || (!car.outer && !car.passing) || (car.outer && car.truck)) continue;
+        if (car.outer && !lanes[car.lane].some(o => {
+          const ahead = (o.x-car.x)*direction;
+          return o.truck && ahead>4 && ahead<12;
+        })) continue;
+      }
+      // Never move out in front of an entering driver. Returning to
+      // the slow lane also requires room past the truck being overtaken.
+      if (!car.outer && (entries.some(e=>Math.abs(e.x+13*direction-car.x)<14) ||
+          lanes[target].some(o=>(o.truck || blocked(o)) &&
+            (o.x-car.x)*direction>0 && (o.x-car.x)*direction<15))) continue;
       const clear = o => {
-        const d = (o.x - car.x) * direction;
-        return d > 6 || d < -9;
+        const d = (o.x-car.x)*direction;
+        const future = d + ((o.v ?? o.velocity ?? 0)-car.v)*1.1;
+        const extra = car.truck ? 1.5 : 0;
+        return (d>6+extra && future>4+extra) ||
+          (d< -9-extra && future< -5-extra);
       };
       if (!lanes[target].every(clear) ||
-          freight.some(o => Math.abs(o.z - h.z) < 3 && !clear(o))) continue;
+          (target===3 && freight.some(o=>Math.abs(o.z-h.z-1.94)<1 && !clear(o)))) continue;
       car.shift = { target, elapsed: 0 };
     }
     const shift = car.shift;
@@ -410,20 +428,28 @@ export function step(net, cars, seconds, others = [], state) {
           for (const o of lanes[c.shift.target]) {
             const ahead = (o.x - c.x) * c.side;
             if (o !== c && ahead > 0)
-              gap = Math.min(gap, ahead - (o.truck ? 2.95 : 2.35));
+              gap = Math.min(gap, ahead - (o.truck ? 2.95 : 2.35) - (c.truck ? 0.6 : 0));
           }
         }
         if (c.lane === 3 || c.shift?.target === 3)
           for (const truck of freight) {
             if (Math.abs(truck.z - c.z) < 1.04 && truck.x > c.x)
-              gap = Math.min(gap, truck.x - c.x - 3.15);
+              gap = Math.min(gap, truck.x - c.x - (c.truck ? 3.75 : 3.15));
           }
         // No stop line on the motorway. Only the joining vehicle must yield.
         const courtesy = c.outer && waiting.some(o => {
           const ahead = (o.route.exit - c.x) * c.side;
           return o.lane === c.lane && ahead > 9 && ahead < 31;
         });
-        const travel = move(c, dt, courtesy ? 4.5 : c.truck ? 6.5 : c.outer ? 7 : 10, gap);
+        // Ease off before reaching a slower platoon, retaining the
+        // hard following-distance limit for unexpected braking.
+        const beforeSpeed = c.v;
+        let limit = courtesy ? 4.5 : c.truck ? 6.5 : c.outer ? 7 : 10;
+        if (leader!==c && leader.v<limit && gap<14)
+          limit=Math.min(limit,leader.v+Math.max(0,gap-1)*0.65);
+        const travel = move(c, dt, limit, gap);
+        c.held = c.v<1 ? (c.held||0)+dt : 0;
+        c.braking = c.v < beforeSpeed-0.01 || c.v < 1;
         if (c.outer && !c.truck && !c.shift) {
           const entry = entries.find((e) => {
             const d = (e.x - c.x) * c.side - 13;
@@ -442,7 +468,13 @@ export function step(net, cars, seconds, others = [], state) {
             local.filter(o => o.entry === entry).length < 3)
           ) {
             const choices = entry.routes.filter((r) => r.side === c.side);
-            const choice = choices[entry.index % choices.length];
+            // Prefer a free route over one containing a stopped queue.
+            // Rotate equivalent choices to distribute new arrivals.
+            const load = r => local.reduce((sum,o)=>sum+
+              (o.route===r ? (o.v<1 ? 5 : 1) : 0),0);
+            let choice = choices[entry.index % choices.length];
+            for (const option of choices)
+              if (load(option)<load(choice)) choice=option;
             if (choice.tight && local.some(o => (o.entry === entry && o.route.len-o.s > o.route.exitLength-4) ||
                 (o.route?.exit === choice.exit && o.route.len-o.s > o.route.exitLength-4 && o.route.len-o.s < o.route.exitLength+6))) {
               // Stay on the through lane, leaving the junction free to drain.
@@ -450,6 +482,7 @@ export function step(net, cars, seconds, others = [], state) {
               continue;
             }
             entry.index++;
+            c.braking = false;
             c.route = choice;
             c.mergeWait = 0;
             c.paid = false;
