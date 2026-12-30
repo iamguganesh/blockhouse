@@ -1,3 +1,4 @@
+import { finishes, tilePrice, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
 import { roofLabels } from "./roofStatus.js";
@@ -455,6 +456,12 @@ let lastView = null,
 const view = new THREE.Frustum(),
   viewMatrix = new THREE.Matrix4();
 let blockedPlant;
+function groundCover() {
+  const surfaces=state.objects.concat((state.pavers||[]).map(q=>({...q,lotW:1,lotD:1})));
+  cleared=clearance(surfaces);
+  blockedPlant=footprintTest(surfaces,0.25);
+  lastView=null;
+}
 function trimFoliage() {
   const low = state.graphics === "low";
   if (
@@ -1184,11 +1191,11 @@ function smoke(time) {
   if (n) puffs.instanceMatrix.needsUpdate = true;
 }
 function draw() {
+  drawPaving();
   neighbourhood.clear();
   factories = state.objects.filter((o) => o.type === "factory");
   lastView = null;
-  cleared = clearance(state.objects);
-  blockedPlant = footprintTest(state.objects, 0.25);
+  groundCover();
   outline();
   waterway.rebuild(state.objects);
   pierLinked = roadToPier(linked(state));
@@ -1970,6 +1977,7 @@ function panel(html, actions = []) {
 }
 let demolishing = false;
 function close() {
+  if (build?.paving) renderPavers(state);
   showPipes(null);
   demolishing = false;
   hover = null;
@@ -4417,7 +4425,101 @@ function outdoorPoint(tool, p) {
       fits({...tool, x:tile.x, z:tile.z, a:tile.a})) return tile;
   return p;
 }
+function drawPaving() {
+  renderPavers(state,build?.paving ? build.batch : [],build?.erase);
+}
+function openTiles() {
+  close();
+  build={type:"paver",group:"Roads",paving:true,finish:"Stone",a:0,batch:[],snap:true};
+  bar();
+  tilePanel();
+}
+function tilePanel() {
+  const b=build, n=b.batch.length;
+  drawPaving();
+  const reset=()=>{b.anchor=null;b.batch=[];tilePanel();};
+  const action=b.erase ? "Remove "+n : "Lay "+n+" · ₹"+n*tilePrice;
+  const hint=b.erase ? "Tap existing tiles to select them for removal." :
+    b.area ? (b.anchor ? "Tap the opposite corner to preview the area." : "Tap the first corner.") :
+    "Tap to add tiles. Tap a preview again to deselect it.";
+  panel("<b>Tiles</b> · 1 m² each · ₹"+tilePrice+"<small>"+hint+"</small>",[
+    [action,()=>{
+      if(!n) return;
+      if(b.erase) state.pavers=state.pavers.filter(q=>!b.batch.includes(q));
+      else {
+        if(!b.batch.every(q=>canPave(state,q,through.net().ramps))) {
+          note("The site changed. Select a clear spot.");
+          return reset();
+        }
+        if(!spend(n*tilePrice)) return;
+        (state.pavers??=[]).push(...b.batch);
+      }
+      groundCover();
+      if(!save(state)) note("Could not save this city");
+      hud();
+      reset();
+    },!n || (!b.erase && n*tilePrice>state.money)],
+    ...Object.keys(finishes).map(name=>[name,()=>{
+      b.finish=name;b.erase=false;
+      b.batch.forEach(q=>q.finish=name);
+      tilePanel();
+    },b.erase || b.finish===name]),
+    ...(!b.erase ? [
+      [b.area?"Single tile":"Fill area",()=>{b.area=!b.area;reset();}],
+      [b.snap?"Snap on":"Snap off",()=>{b.snap=!b.snap;tilePanel();}],
+      ["Turn",()=>{
+        const angle=(b.a+Math.PI/12)%Math.PI;
+        if(n && !canPave(state,{...b.batch[0],a:angle},through.net().ramps))
+          return note("No room to turn here");
+        b.a=angle;
+        b.snap=false;
+        if(b.batch.length===1) b.batch[0].a=b.a;
+        tilePanel();
+      },n>1],
+    ]:[]),
+    [b.erase?"Back to laying":"Erase",()=>{b.erase=!b.erase;reset();}],
+    ["Clear",reset,!n],["Done",close],
+  ]);
+  const row=$("panel").lastElementChild;
+  row.classList.add("paverTools");
+  for(const btn of row.children) if(finishes[btn.textContent]){
+    btn.dataset.finish=btn.textContent;
+    btn.setAttribute("aria-pressed",String(!b.erase && b.finish===btn.textContent));
+  }
+}
+function pickPaver(p) {
+  const b=build;
+  if(b.erase) {
+    const q=tileAtPoint(state.pavers||[],p);
+    if(!q) return note("Tap a paving tile");
+    if(b.batch.includes(q)) b.batch=b.batch.filter(t=>t!==q);
+    else b.batch.push(q);
+  } else if(b.area && b.anchor) {
+    const area=paverArea(b.anchor,p);
+    if(!area.length) return note("Select up to 256 tiles at a time");
+    const valid=area.filter(q=>canPave(state,q,through.net().ramps));
+    if(!valid.length) return note("Choose clear land");
+    if(valid.length<area.length) note("Skipped occupied or unavailable tiles");
+    b.batch=valid.map(q=>({...q,finish:b.finish}));
+    b.anchor=null;
+  } else {
+    const chosen=tileAtPoint(b.batch,p);
+    if(chosen && !b.area) b.batch=b.batch.filter(q=>q!==chosen);
+    else {
+      const current=b.area?[]:b.batch;
+      const plan={objects:state.objects,tiles:state.tiles,legacyRadius:state.legacyRadius,
+        pavers:[...(state.pavers||[]),...current]};
+      const q=b.snap?snapPaver(plan,p,b.a):{x:p.x,z:p.z,a:b.a};
+      if(!canPave(plan,q,through.net().ramps)) return note("Choose clear, owned land away from traffic");
+      q.finish=b.finish;
+      if(b.area) b.anchor=q;
+      b.batch=[...current,q];
+    }
+  }
+  tilePanel();
+}
 function refresh() {
+  if(build?.paving) return tilePanel();
   if (
     build &&
     !build.original &&
@@ -5122,7 +5224,7 @@ function bar() {
       });
       if (name === "Zones" && state.zones?.some((z) => z.grid))
         options.push(["Pending zones", zoningQueue]);
-      if (name === "Roads") options.push(["Tolls", tollTool],
+      if (name === "Roads") options.push(["Tolls", tollTool], ["Tiles",openTiles],
         ["Streetlights · " + (state.lampPattern || patterns[1]), () => {
           panel("<b>Streetlights</b><small>Local streets · approximately 20 m apart along each side. Applies to existing and new roads.</small>", [
             ...patterns.map(pattern => [pattern, () => {
@@ -5184,7 +5286,13 @@ function bar() {
         tool.insertAdjacentHTML("afterbegin", "<b>Traffic lights</b>");
         lockCard(tool, "signal");
       }
-      if (name === "Roads") lockCard(buttons[catalog.length], "toll");
+      if (name === "Roads") {
+        lockCard(buttons[catalog.length], "toll");
+        const tiles=buttons[catalog.length+1];
+        tiles.className="tile paverCard";
+        tiles.innerHTML="<b>Tiles</b><i></i><span>₹"+tilePrice+" / m²</span>";
+        tiles.parentElement.prepend(tiles);
+      }
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
         const card = buttons[i + (name === "Services" ? 2 : 0)];
@@ -5363,6 +5471,7 @@ function tap(x, y) {
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
   );
+  if (build?.paving) return pickPaver(pickTerrain(0.12));
   if (!build && !demolishing) {
     const hit = ray
       .intersectObjects(
@@ -5733,6 +5842,7 @@ let motionTime = 0,
   mist = 0,
   zoneElapsed = 0;
 const through = highwayTraffic(scene);
+const renderPavers = pavingLayer(scene);
 const van = new THREE.Group();
 car(van, 0, 0, 0xe49736, 0);
 scene.add(van);
@@ -6179,10 +6289,10 @@ renderer.setAnimationLoop((now) => {
       world.add(root);
       if (completed.type === "factory") factories.push(completed);
       lastView = null;
-      cleared = clearance(state.objects);
-      blockedPlant = footprintTest(state.objects, 0.25);
+      groundCover();
       shadowBases(state.objects);
       drawZones(state);
+      drawPaving();
       sync();
       resetLines();
     } else draw();
