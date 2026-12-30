@@ -1,4 +1,4 @@
-import { finishes, tilePrice, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
+import { finishes, tilePrice, fitPaver, pavingCost, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
 import { roofLabels } from "./roofStatus.js";
@@ -4438,11 +4438,12 @@ function tilePanel() {
   const b=build, n=b.batch.length;
   drawPaving();
   const reset=()=>{b.anchor=null;b.batch=[];tilePanel();};
-  const action=b.erase ? "Remove "+n : "Lay "+n+" · ₹"+n*tilePrice;
+  const cost=pavingCost(b.batch);
+  const action=b.erase ? "Remove "+n : "Lay "+n+" · ₹"+cost;
   const hint=b.erase ? "Tap existing tiles to select them for removal." :
     b.area ? (b.anchor ? "Tap the opposite corner to preview the area." : "Tap the first corner.") :
-    "Tap to add tiles. Tap a preview again to deselect it.";
-  panel("<b>Tiles</b> · 1 m² each · ₹"+tilePrice+"<small>"+hint+"</small>",[
+    "Tap gaps to fit tiles automatically. Tap a preview again to deselect.";
+  panel("<b>Tiles</b> · ₹"+tilePrice+"/m² · No land purchase needed<small>"+hint+"</small>",[
     [action,()=>{
       if(!n) return;
       if(b.erase) state.pavers=state.pavers.filter(q=>!b.batch.includes(q));
@@ -4451,14 +4452,14 @@ function tilePanel() {
           note("The site changed. Select a clear spot.");
           return reset();
         }
-        if(!spend(n*tilePrice)) return;
+        if(!spend(cost)) return;
         (state.pavers??=[]).push(...b.batch);
       }
       groundCover();
       if(!save(state)) note("Could not save this city");
       hud();
       reset();
-    },!n || (!b.erase && n*tilePrice>state.money)],
+    },!n || (!b.erase && cost>state.money)],
     ...Object.keys(finishes).map(name=>[name,()=>{
       b.finish=name;b.erase=false;
       b.batch.forEach(q=>q.finish=name);
@@ -4468,12 +4469,16 @@ function tilePanel() {
       [b.area?"Single tile":"Fill area",()=>{b.area=!b.area;reset();}],
       [b.snap?"Snap on":"Snap off",()=>{b.snap=!b.snap;tilePanel();}],
       ["Turn",()=>{
-        const angle=(b.a+Math.PI/12)%Math.PI;
-        if(n && !canPave(state,{...b.batch[0],a:angle},through.net().ramps))
-          return note("No room to turn here");
+        const angle=((b.batch[0]?.a??b.a)+Math.PI/12)%Math.PI;
+        if(n) {
+          const {x,z,finish}=b.batch[0];
+          const turned=fitPaver(state,{x,z,a:angle,finish},through.net().ramps);
+          if(!turned) return note("No room to turn here");
+          b.batch[0]=turned;
+          if(b.anchor) b.anchor=turned;
+        }
         b.a=angle;
         b.snap=false;
-        if(b.batch.length===1) b.batch[0].a=b.a;
         tilePanel();
       },n>1],
     ]:[]),
@@ -4497,7 +4502,7 @@ function pickPaver(p) {
   } else if(b.area && b.anchor) {
     const area=paverArea(b.anchor,p);
     if(!area.length) return note("Select up to 256 tiles at a time");
-    const valid=area.filter(q=>canPave(state,q,through.net().ramps));
+    const valid=area.map(q=>fitPaver(state,q,through.net().ramps)).filter(Boolean);
     if(!valid.length) return note("Choose clear land");
     if(valid.length<area.length) note("Skipped occupied or unavailable tiles");
     b.batch=valid.map(q=>({...q,finish:b.finish}));
@@ -4507,10 +4512,11 @@ function pickPaver(p) {
     if(chosen && !b.area) b.batch=b.batch.filter(q=>q!==chosen);
     else {
       const current=b.area?[]:b.batch;
-      const plan={objects:state.objects,tiles:state.tiles,legacyRadius:state.legacyRadius,
+      const plan={objects:state.objects,
         pavers:[...(state.pavers||[]),...current]};
-      const q=b.snap?snapPaver(plan,p,b.a):{x:p.x,z:p.z,a:b.a};
-      if(!canPave(plan,q,through.net().ramps)) return note("Choose clear, owned land away from traffic");
+      const target=b.snap?snapPaver(plan,p,b.a):{x:p.x,z:p.z,a:b.a};
+      const q=fitPaver(plan,target,through.net().ramps);
+      if(!q) return note("Tap an unpaved spot away from water and traffic");
       q.finish=b.finish;
       if(b.area) b.anchor=q;
       b.batch=[...current,q];
@@ -5471,7 +5477,7 @@ function tap(x, y) {
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     cam,
   );
-  if (build?.paving) return pickPaver(pickTerrain(0.12));
+  if (build?.paving) return pickPaver(renderPavers.pick(ray) || pickTerrain(0.12));
   if (!build && !demolishing) {
     const hit = ray
       .intersectObjects(

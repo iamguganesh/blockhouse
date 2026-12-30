@@ -40,3 +40,48 @@ test("yard paving persists separately from the home, protects roads and water, a
   render({...copy,pavers:[]});
   assert.equal(scene.children.length,0);
 });
+
+import {fitPaver,pavingCost} from "./src/pavers.js";
+import {owns} from "./src/land.js";
+
+test("paving crosses property boundaries without buying land or changing ownership",()=>{
+  const s=createCity(), q={x:90,z:0,a:0};
+  assert.ok(!owns(s,q.x,q.z));
+  const before=s.tiles.slice();
+  assert.ok(canPave(s,q));
+  assert.deepEqual(s.tiles,before);
+  assert.ok(!canPave(s,{...q,x:0,z:45}));
+});
+
+test("concrete fills the gap right up to the shop foundation, including on rotated streets",()=>{
+  for(const a of [0,0.45,Math.PI/2]){
+    const s=createCity(),shop=make("store",12,-22,a);
+    s.objects.push(shop);
+    const at=u=>({x:shop.x+u*Math.cos(a),z:shop.z-u*Math.sin(a),a,finish:"Concrete"});
+    s.pavers=[at(3.4)];
+    const target=at(2.58);
+    const q=fitPaver(s,{...snapPaver(s,target,0),finish:"Concrete"});
+    assert.ok(q.cuts);
+    assert.equal(pavingCost([q]),6);
+    assert.ok(canPave(s,q));
+    assert.equal(tileAtPoint([q],at(2.35)),q);
+    assert.equal(tileAtPoint([q],at(2.31)),undefined);
+    s.pavers.push(q);
+    assert.equal(fitPaver(s,q),null);
+    const restored=normalize(JSON.parse(JSON.stringify(s)));
+    const scene=new Scene();
+    pavingLayer(scene)(restored);
+    const geometry=scene.getObjectByName("Cut paving").geometry;
+    assert.ok(geometry.attributes.position.array.every(Number.isFinite));
+  }
+});
+test("a sliver between two rows can be filled and erased independently",()=>{
+  const s=createCity(),at=x=>({x,z:-25,a:0,finish:"Stone"});
+  s.pavers=[at(10),at(11.25)];
+  const q=fitPaver(s,snapPaver(s,at(10.6),0));
+  assert.ok(q.cuts);
+  assert.equal(pavingCost([q]),3);
+  assert.equal(tileAtPoint([...s.pavers,q],at(10.7)),q);
+  assert.equal(tileAtPoint([q],at(10.8)),undefined);
+  assert.equal(fitPaver({...s,pavers:[...s.pavers,q]},at(10.6)),null);
+});

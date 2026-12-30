@@ -1,7 +1,7 @@
 import * as T from "three";
 import { box2, height } from "./config.js";
-import { footprintsOverlap } from "./frontage.js";
-import { owns } from "./land.js";
+import { estatePlan } from "./estates.js";
+import { tileAt } from "./land.js";
 import { bankDistance } from "./river.js";
 
 export const finishes = {
@@ -19,7 +19,11 @@ function point(o,u,v) {
   return {x:o.x+u*c+v*s,z:o.z-u*s+v*c,a:o.a};
 }
 export function tileAtPoint(list,p) {
-  return list.find(o=>relative(o,p).every(d=>Math.abs(d)<=0.50001));
+  return list.find(o=>{
+    const q=relative(o,p);
+    return q.every(d=>Math.abs(d)<=0.50001) && pieces(o).some(poly=>
+      poly.every((a,i)=>side(a,poly[(i+1)%poly.length],q)>=-1e-7));
+  });
 }
 export function snapPaver(state,p,angle) {
   let best={x:p.x,z:p.z,a:angle}, distance=Infinity;
@@ -52,38 +56,111 @@ export function paverArea(start,end) {
       area.push(point(start,i*Math.sign(u),j*Math.sign(v)));
   return area;
 }
-const square=p=>({...p,lotW:1,lotD:1});
-export function canPave(state,p,ramps=[]) {
-  for(const x of [-0.5,0.5]) for(const z of [-0.5,0.5]) {
-    const q=point(p,x,z);
-    if(!owns(state,q.x,q.z) || bankDistance(q.x,q.z)<0.6) return false;
-  }
-  const tile=square(p);
-  if(ramps.some(path=>path.some(q=>q.lift<1 && Math.hypot(q.x-p.x,q.z-p.z)<1.15))) return false;
-  // Ground finishes may run under garden furniture or into private yards.
-  return !state.objects.some(o=>!["flat","tree","lamp","bench","bin","fence"].includes(o.type) &&
-    footprintsOverlap(o,tile)) &&
-    !(state.pavers||[]).some(o=>footprintsOverlap(square(o),tile));
-}
+const rectangle=(x,z,w,d)=>[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]];
+const unit=rectangle(0,0,1,1);
+const side=([x,z],[u,v],[a,b])=>(u-x)*(b-z)-(v-z)*(a-x);
+const area=poly=>poly.reduce((sum,[x,z],i)=>{
+  const [u,v]=poly[(i+1)%poly.length];
+  return sum+(x*v-z*u)/2;
+},0);
+const pieces=p=>p.cuts||[unit];
+const size=p=>pieces(p).reduce((sum,poly)=>sum+area(poly),0);
+export const pavingCost=list=>Math.ceil(list.reduce((sum,p)=>sum+size(p),0)*tilePrice-1e-7)||0;
 
+// Clip in the tile's local frame so even angled remnants keep the original
+// grout pattern. Each half-plane leaves a convex piece for the next cut.
+function clip(poly,a,b,sign=1) {
+  const out=[];
+  let prev=poly.at(-1);
+  for(const q of poly) {
+    const d=sign*side(a,b,prev), e=sign*side(a,b,q);
+    if((d>=0)!==(e>=0)) {
+      const t=d/(d-e);
+      out.push([prev[0]+t*(q[0]-prev[0]),prev[1]+t*(q[1]-prev[1])]);
+    }
+    if(e>=0) out.push(q);
+    prev=q;
+  }
+  return out;
+}
+function subtract(poly,mask) {
+  const outside=[];
+  let inside=poly;
+  for(let i=0;i<mask.length;i++) {
+    const a=mask[i],b=mask[(i+1)%mask.length];
+    if(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-9) continue;
+    const piece=clip(inside,a,b,-1);
+    if(area(piece)>1e-8) outside.push(piece);
+    inside=clip(inside,a,b);
+    if(area(inside)<1e-8) return [poly];
+  }
+  return outside;
+}
+function shell(o) {
+  const {w,d}=box2(o);
+  // Match the inset shop foundation and the shell within a graded yard.
+  if(o.type==="store") return rectangle(0,-0.38*d/3.9,4.67*w/5,2.82*d/3.9);
+  if(["company","factory","flat"].includes(o.type) && o.lotW>=5 && o.lotD>=5) {
+    const {x,z,span,depth}=estatePlan(o);
+    return rectangle(x,z,span,depth);
+  }
+  if(o.type==="flat") return null;
+  return rectangle(0,0,w,d);
+}
+export function fitPaver(state,p,ramps=[]) {
+  for(const [x,z] of unit) {
+    const q=point(p,x,z);
+    if(!tileAt(q.x,q.z) || bankDistance(q.x,q.z)<0.6) return null;
+  }
+  if(ramps.some(path=>path.some(q=>q.lift<1 && Math.hypot(q.x-p.x,q.z-p.z)<1.15))) return null;
+  let result=pieces(p);
+  function remove(o,mask) {
+    const local=mask.map(([x,z])=>relative(p,point(o,x,z)));
+    result=result.flatMap(poly=>subtract(poly,local));
+  }
+  for(const o of state.objects) {
+    if(["tree","lamp","bench","bin","fence"].includes(o.type)) continue;
+    const {w,d}=box2(o);
+    if(Math.hypot(o.x-p.x,o.z-p.z)>Math.hypot(w,d)/2+0.71) continue;
+    const mask=shell(o);
+    if(mask) remove(o,mask);
+    if(!result.length) return null;
+  }
+  for(const o of state.pavers||[]) {
+    if(Math.abs(o.x-p.x)>1.415 || Math.abs(o.z-p.z)>1.415) continue;
+    for(const mask of pieces(o)) remove(o,mask);
+    if(!result.length) return null;
+  }
+  const trimmed={...p,cuts:result};
+  const remaining=size(trimmed);
+  if(remaining<0.002) return null;
+  return remaining>0.9999999 ? p : trimmed;
+}
+export function canPave(state,p,ramps=[]) {
+  const fitted=fitPaver(state,p,ramps);
+  return !!fitted && size(fitted)>=size(p)-1e-7;
+}
 // Use the graded lawn elevation inside residential lots. The paving stays
 // separate from buildings, utility demand, routes and zoning reservations.
 export function pavingLayer(scene) {
   const box=new T.BoxGeometry(), material=new T.MeshLambertMaterial();
   const dummy=new T.Object3D(), color=new T.Color();
-  let mesh;
-  return (state,preview=[],erase=false)=>{
+  const cutMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+  let mesh, offcuts;
+  function render(state,preview=[],erase=false){
     const placed=state.pavers||[];
     const tiles=erase?placed:placed.concat(preview);
     if(mesh) {scene.remove(mesh);mesh.dispose();mesh=null;}
+    if(offcuts) {scene.remove(offcuts);offcuts.geometry.dispose();offcuts=null;}
     if(!tiles.length) return;
+    const positions=[],colors=[];
     mesh=new T.InstancedMesh(box,material,tiles.length*11);
     mesh.name="Paving tiles";
     mesh.receiveShadow=true;
     scene.add(mesh);
-    const homes=state.objects.filter(o=>o.type==="flat");
+    const homes=state.objects.filter(o=>["flat","store","company","factory"].includes(o.type));
     const pending=new Set(preview);
-    let n=0;
+    const elevations=new Map();
     for(const q of tiles) {
       let top=height(q.x,q.z)+0.095;
       const home=tileAtLot(homes,q);
@@ -94,7 +171,56 @@ export function pavingLayer(scene) {
           top=Math.max(top,height(p.x,p.z)+0.078);
         }
       }
+      elevations.set(q,top);
+    }
+    let n=0;
+    for(const q of tiles) {
+      const top=elevations.get(q);
+      // Join a raised foundation to the existing pavement at its actual
+      // edge, so a narrow cut does not leave a vertical step at the join.
+      const neighbours=q.cuts ? tiles.filter(t=>!t.cuts &&
+        Math.abs(t.x-q.x)<1.42 && Math.abs(t.z-q.z)<1.42) : [];
+      const levels=new Map();
+      function surface(p) {
+        if(!neighbours.length) return top;
+        const key=p.x+":"+p.z;
+        if(levels.has(key)) return levels.get(key);
+        let y=top,nearest=0.48;
+        for(const t of neighbours) {
+          const [x,z]=relative(t,p);
+          const gap=Math.hypot(Math.max(0,Math.abs(x)-0.5),Math.max(0,Math.abs(z)-0.5));
+          if(gap<nearest) {
+            nearest=gap;
+            y=T.MathUtils.lerp(elevations.get(t),top,gap/0.48);
+          }
+        }
+        levels.set(key,y);
+        return y;
+      }
       const deck=(x,z,w,d,up,paint)=>{
+        if(q.cuts) {
+          const bounds=rectangle(x,z,w,d);
+          color.setHex(paint);
+          const y=up<0?0:0.0305;
+          const vertex=([u,v],level=y)=>{
+            const p=point(q,u,v);
+            positions.push(p.x,surface(p)+level,p.z);
+            colors.push(color.r,color.g,color.b);
+          };
+          for(const cut of q.cuts) {
+            let poly=cut;
+            for(let i=0;i<4;i++) poly=clip(poly,bounds[i],bounds[(i+1)%4]);
+            for(let i=2;i<poly.length;i++){
+              vertex(poly[0]); vertex(poly[i]); vertex(poly[i-1]);
+            }
+            for(let i=0;i<poly.length;i++){
+              const a=poly[i],b=poly[(i+1)%poly.length],base=up<0?-0.21:0;
+              vertex(a);vertex(b);vertex(a,base);
+              vertex(b);vertex(b,base);vertex(a,base);
+            }
+          }
+          return;
+        }
         const p=point(q,x,z);
         dummy.position.set(p.x,top+up,p.z);
         dummy.rotation.y=q.a;
@@ -119,11 +245,23 @@ export function pavingLayer(scene) {
       }
     }
     mesh.count=n;
-  };
+    if(positions.length) {
+      const geometry=new T.BufferGeometry();
+      geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+      geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
+      geometry.computeVertexNormals();
+      offcuts=new T.Mesh(geometry,cutMaterial);
+      offcuts.name="Cut paving";
+      offcuts.receiveShadow=true;
+      scene.add(offcuts);
+    }
+  }
+  render.pick=ray=>ray.intersectObjects([mesh,offcuts].filter(Boolean),false)[0]?.point;
+  return render;
 }
 function tileAtLot(homes,q) {
   return homes.find(o=>{
     const [x,z]=relative(o,q),{w,d}=box2(o);
-    return Math.abs(x)<=w/2 && Math.abs(z)<=d/2;
+    return Math.abs(x)<=w/2+0.5 && Math.abs(z)<=d/2+0.5;
   });
 }
