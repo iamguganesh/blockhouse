@@ -63,6 +63,27 @@ export function dress(g, o) {
   if (["flat", "store"].includes(t)) return;
   const detail = miniature("lot:" + t, (p) => {
     switch (t) {
+      case "trafficPost":
+      case "trafficHQ": {
+        const large=t==="trafficHQ", w=large?2.74:0.94, h=large?2.1:1.21;
+        p("block",steel,0,-0.44,0,w,1,w);
+        p("block",0xf3eee1,0,h/2,0,w*0.87,h,w*0.87);
+        p("block",0x30536a,0,h*0.65,0,w*0.89,h*0.38,w*0.89);
+        p("block",0x173655,0,h,0,w,0.15,w);
+        p("block",gold,0,h-0.1,0,w,0.05,w);
+        for (const side of sides) {
+          p("block",white,side*w*0.38,h*0.65,0,0.055,h*0.4,w*0.91);
+          p("soft",side>0?0x236ade:0xc33928,side*0.12,h+0.14,0,0.22,0.13,0.16);
+        }
+        p("block",dark,0,h*0.39,w*0.45,0.37,h*0.76,0.05);
+        badge(p,0,h*0.86,w*0.46,"P",0x245692,large?0.57:0.3);
+        if (large) {
+          fan(p,-0.72,h+0.29,-0.72);
+          p("tube",steel,0.91,h+0.65,-0.8,0.06,1.4,0.06);
+          for (const side of sides) flowers(p,side*0.85,0.2,1.29,4);
+        }
+        break;
+      }
       case "hall":
       case "purifier": {
         const hall = t === "hall", trim = hall ? 0xaa6242 : 0x337e7c;

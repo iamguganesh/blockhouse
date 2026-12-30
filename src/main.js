@@ -4698,7 +4698,7 @@ function refresh() {
   if (build) {
     const it = ITEMS[build.type],
       move = build.original;
-    if (!move && ["tree", "bench"].includes(build.type) && build.x === undefined) {
+    if (!move && ["tree", "bench", "trafficPost"].includes(build.type) && build.x === undefined) {
       const tiles = frontage(state.objects, fits).filter(q => q.row === 0 &&
         fits({...build, x:q.x, z:q.z, a:q.a}));
       roadsideTiles.set(build, tiles);
@@ -4746,7 +4746,7 @@ function refresh() {
       ...build, level:move?.level ?? build.level, cond:move?.cond,
       funding:funding(state,"water"),
     }, district, true);
-    const guidance = ITEMS[build.type]?.benefit || (pump
+    const guidance = it.policing || ITEMS[build.type]?.benefit || (pump
       ? pump.title + "<small>" + pump.detail + "</small><small>" + pumpBuffer(state.objects,build) + "</small>"
       : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
@@ -5057,6 +5057,11 @@ function refresh() {
         "% of " +
         (o.produceNeed || 0) +
         " kg/day</small>";
+    if (ITEMS[o.type]?.policing) {
+      highlight(o,ITEMS[o.type].radius);
+      const count=through.net().lights.filter(j=>j.officer===o).length;
+      html += "<small>"+ITEMS[o.type].policing+" · Directing "+count+" junctions</small>";
+    }
     if (ITEMS[o.type]?.benefit) {
       highlight(o, ITEMS[o.type].radius);
       html += "<small>" + ITEMS[o.type].benefit + " · " + (o.coveredHomes || 0) + " buildings covered</small>";
@@ -5291,7 +5296,7 @@ const groups = [
     ],
   ],
   ["Stores", "▣", shops.map(spec => ["store", spec])],
-  ["Services", "◆", [["bank"], ["security"], ["lamp"]]],
+  ["Services", "◆", [["trafficPost"], ["bank"], ["security"], ["lamp"]]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"]]],
 ];
 function startCatalogBuild(name, spec) {
@@ -5461,7 +5466,7 @@ function bar() {
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
         const card = buttons[i + (name === "Services" ? 2 : 0)];
-        const key = props?.roomsPerFloor ? "apartments" : ({hall:"bank", purifier:"recycling"}[type] || type);
+        const key = props?.roomsPerFloor ? "apartments" : ({trafficPost:"security",trafficHQ:"security",hall:"bank", purifier:"recycling"}[type] || type);
         card.title = card.textContent;
         card.setAttribute("aria-label", card.title);
         card.className = "tile" + (props?.rich ? " premium" : "");

@@ -8,6 +8,10 @@ const I = (name, w, d, cost, upkeep, line) => ({
   line,
 });
 export const ITEMS = {
+  trafficPost: { ...I("Traffic police post", 1, 1, 450, 12), radius:8,
+    policing:"1×1 · Directs queues and helps blocked drivers reverse within 8 m" },
+  trafficHQ: { ...I("Traffic police station", 3, 3, 3200, 75), radius:24,
+    policing:"3×3 · Faster jam response and emergency priority within 24 m" },
   hall: { ...I("Community hall", 4, 3, 2400, 45), radius: 16, benefit: "+8 satisfaction for homes within 16 m" },
   purifier: { ...I("Air filtration centre", 4, 3, 4900, 90), radius: 22, benefit: "Halves industrial and landfill air pollution at homes within 22 m" },
   farm: I("Farm", 6, 5, 0, 0),
@@ -131,6 +135,7 @@ export const box2 = (o) =>
       };
 
 export const unlocks = [
+  { type:"trafficHQ", group:"Services", special:ITEMS.trafficHQ.name, unlock:500 },
   { type: "hall", group: "Services", special: ITEMS.hall.name, unlock: 350 },
   { type: "purifier", group: "Services", special: ITEMS.purifier.name, unlock: 1250 },
   {

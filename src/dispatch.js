@@ -2,6 +2,7 @@ import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
 import { levy } from "./commerce.js";
+import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { dispatchHearses, inter } from "./deaths.js";
 import { serveBurials } from "./capacity.js";
@@ -616,22 +617,10 @@ export function serviceStep(s, seconds, signals) {
         p.slow && d < 1.5 ? 3 : 8,
         last ? Math.sqrt(d * 12) + 0.35 : 8,
       );
-      const gap = laneGap(t, vehicles, angle);
+      if (reverseIfNeeded(t,dt,vehicles)) continue;
+      const gap = Math.min(laneGap(t, vehicles, angle),
+        signals ? stopGap(signals,t,Math.sin(angle),Math.cos(angle)) : Infinity);
       t.velocity = Math.min(max, t.velocity + dt * 4, Math.sqrt(12 * gap));
-      if (
-        signals &&
-        (t.kind === "waste" || t.kind === "tanker" ||
-          t.kind === "hearse" ||
-          t.kind === "freight" ||
-          t.kind === "icecream" ||
-          t.kind === "patrol" ||
-          t.returning ||
-          signals.lights.some((j) => j.ped))
-      )
-        t.velocity = Math.min(
-          t.velocity,
-          Math.sqrt(12 * stopGap(signals, t, Math.sin(angle), Math.cos(angle))),
-        );
       const factor = Math.min(1, Math.min(gap, t.velocity * dt) / (d || 1));
       const next = {
         x: t.x + (p.x - t.x) * factor,

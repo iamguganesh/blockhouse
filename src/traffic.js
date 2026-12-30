@@ -1,3 +1,4 @@
+import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { wet } from "./climate.js";
 import { speedFactor } from "./streets.js";
@@ -28,6 +29,7 @@ export function overlaps(a, b) {
   return true;
 }
 function advance(c, dt, visible, bridges, signals) {
+  if (reverseIfNeeded(c,dt,visible)) return;
   const arriving = c.status === "Arriving";
   const path = arriving ? c.road.arrival : c.road.departure;
   const goal = path[c.index],
@@ -53,8 +55,7 @@ function advance(c, dt, visible, bridges, signals) {
   const heading = c.angle + Math.max(-dt * 4, Math.min(dt * 4, delta));
   const forward = Math.sin(angle),
     across = Math.cos(angle);
-  if (signals && !reverse)
-    cap = Math.min(cap, Math.sqrt(12 * stopGap(signals, c, forward, across)));
+  const stop = signals && !reverse ? stopGap(signals,c,forward,across) : Infinity;
   // Yield outside the junction until the vehicle already crossing has cleared it.
   for (const j of c.road.junctions) {
     const gap = dist(c, j);
@@ -76,7 +77,7 @@ function advance(c, dt, visible, bridges, signals) {
   }
   // Use the same bend and crossing priority as visitors and service vehicles.
   // A second forward-only stop rule can make both crossing drivers yield.
-  let gap = laneGap(c, visible, reverse ? angle + Math.PI : angle);
+  let gap = Math.min(stop, laneGap(c, visible, reverse ? angle + Math.PI : angle));
   // Wait straight in the approach lane before turning across oncoming
   // traffic. Starting the turn first leaves the nose blocking both lanes.
   if (arriving && !c.onRamp && dist(c,c.bay) < 15) {

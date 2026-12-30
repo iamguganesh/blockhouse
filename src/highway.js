@@ -125,8 +125,10 @@ export function highwayTraffic(scene) {
         o.toll?.offset,
       ])
       .join("|") + ";" + fixtures.map(l => [l.x,l.z,l.a]).join("|");
-    if (id === key && net && net.h === objects.find((o) => o.highway))
+    if (id === key && net && net.h === objects.find((o) => o.highway)) {
+      net.posts = objects.filter(o=>o.type==="trafficPost" || o.type==="trafficHQ");
       return net;
+    }
     key = id;
     const old = net;
     net = layout(objects);

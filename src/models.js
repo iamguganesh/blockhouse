@@ -1152,7 +1152,7 @@ export function model(o, exits = [], profile) {
     return g;
   }
   dress(b, o);
-  if (t === "hall" || t === "purifier") return g;
+  if (ITEMS[t].policing || t === "hall" || t === "purifier") return g;
   if (["company", "factory", "firehouse", "pump"].includes(t)) {
     add(b, 0x7a868b, 0, -0.54, 0, w, 1.1, d);
     const color = {

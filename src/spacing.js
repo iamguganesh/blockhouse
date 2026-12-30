@@ -1,5 +1,5 @@
 // Centre-to-bumper distances in road units. Keep the same policy for each fleet.
-const half = (v) =>
+export const half = (v) =>
   v.mode === "Bus"
     ? 1.95
     : v.truck

@@ -1,3 +1,4 @@
+import { cover, watch, entryGap, reverseIfNeeded } from "./intersection.js";
 import { mapVenues, visitVenues } from "./hospitality.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { pathCrossings, stripes } from "./footways.js";
@@ -194,6 +195,7 @@ export function layout(objects) {
     lights,
     entries,
     ramps: [...ramps.values()],
+    posts: objects.filter(o=>o.type==="trafficPost" || o.type==="trafficHQ"),
     bridges: objects.filter((o) => o.type === "bridge"),
     time: 0,
   };
@@ -209,6 +211,7 @@ export function phase(j, main) {
 // Detection must cover every lane that can be stopped by this signal.
 const detectorWidth = j => j.highway ? 2.35 : j.wide ? 2.1 : 1.3;
 export function control(j, cars, dt) {
+  watch(j,cars,dt);
   j.main ??= true;
   j.stage ??= "green";
   j.elapsed = (j.elapsed || 0) + dt;
@@ -261,6 +264,7 @@ export function control(j, cars, dt) {
   let current = 0,
     opposite = 0;
   for (const p of cars) {
+    if (p.queued || p.done || p.loading) continue;
     const x = j.x - p.x,
       z = j.z - p.z;
     if (Math.abs(x) > 14 || Math.abs(z) > 14 || p.lift > 1) continue;
@@ -272,13 +276,17 @@ export function control(j, cars, dt) {
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
     );
     if (!arm) continue;
-    const weight = (p.v ?? p.velocity ?? 0) < 0.6 ? 2 : 1;
+    const urgent = j.officer?.type === "trafficHQ" && !p.returning &&
+      ["clinic","security","firehouse"].includes(p.kind);
+    const weight = urgent ? 9 : (p.v ?? p.velocity ?? 0) < 0.6 ? 2 : 1;
     if (arm.main === j.main) current += weight;
     else opposite += weight;
   }
   if (
     opposite &&
-    j.elapsed >= Math.max(2.5, Math.min(10, 4 + current - opposite * 0.8))
+    j.elapsed >= (j.officer
+      ? Math.max(1.6, Math.min(7, 3 + current * 0.75 - opposite))
+      : Math.max(2.5, Math.min(10, 4 + current - opposite * 0.8)))
   ) {
     j.stage = "amber";
     j.elapsed = 0;
@@ -299,7 +307,11 @@ export function stopGap(net, p, dx, dz) {
     const arm = j.arms.find(
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
     );
-    if (!arm || phase(j, arm.main) === "green") continue;
+    if (!arm) continue;
+    if (phase(j, arm.main) === "green") {
+      gap = Math.min(gap,entryGap(j,p,d,dx,dz));
+      continue;
+    }
     const left = d - (j.highway ? 5 : 3.45);
     if (left >= -0.05) gap = Math.min(gap, Math.max(0, left));
   }
@@ -398,6 +410,7 @@ function passingLanes(h, entries, lanes, cars, freight, dt) {
 export function step(net, cars, seconds, others = [], state) {
   const { h, entries } = net;
   if (!h || !seconds) return;
+  cover(net.lights,net.posts || []);
   const count = Math.ceil(seconds * 20),
     dt = seconds / count;
   const lanes = [[], [], [], []];
@@ -503,6 +516,7 @@ export function step(net, cars, seconds, others = [], state) {
     }
     for (const c of cars) {
       if (!c.route) continue;
+      if (reverseIfNeeded(c,dt,local)) continue;
       const r = c.route,
         dx = Math.sin(c.angle),
         dz = Math.cos(c.angle);
@@ -535,32 +549,6 @@ export function step(net, cars, seconds, others = [], state) {
         c.merging = true;
       }
       gap = Math.min(gap, laneGap(c, local));
-      for (const j of net.lights) {
-        const range = dist(c, j);
-        if (
-          range < 3.3 ||
-          range > 8 ||
-          (j.x - c.x) * dx + (j.z - c.z) * dz <= 0
-        )
-          continue;
-        // Check the outgoing lane before entering the box, including
-        // turning movements that can't be seen along the current heading.
-        const exit = !j.ped && range <= 5 && gap > 0
-          ? atDistance(r.points, c.s + range + 3.5) : null;
-        if (exit && local.some(o => o !== c && !o.queued && !o.done &&
-          o.status !== "Parked" && Math.abs((o.lift||0)-(c.lift||0)) < 1 &&
-          Math.cos(o.angle-exit.angle) > 0.7 && dist(o,exit)<2.45))
-          gap = Math.min(gap, range - 3.65);
-        if (
-          local.some(
-            (o) =>
-              o !== c && !o.queued && !o.done && o.status !== "Parked" &&
-              dist(o, j) < 3.3 &&
-              Math.abs((o.lift || 0) - (c.lift || 0)) < 1,
-          )
-        )
-          gap = Math.min(gap, range - 3.65);
-      }
       const slow = r.turn && Math.abs(c.s - r.turn) < 1.7;
       const before = c.s;
       c.s += c.merging

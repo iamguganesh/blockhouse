@@ -1,4 +1,5 @@
 import { dist, serviceMap, atDistance, elevation } from "./roads.js";
+import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { stopGap } from "./junctions.js";
 import { speedFactor } from "./streets.js";
@@ -80,6 +81,11 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
   }
   const steps=Math.ceil(dt*20), tick=dt/steps;
   for(let i=0;i<steps;i++) {
+    if (reverseIfNeeded(c,tick,traffic)) {
+      p.x=c.x;
+      p.z=c.z;
+      continue;
+    }
     const gap=Math.min(laneGap(c,traffic),
       stopGap(net,c,Math.sin(c.angle),Math.cos(c.angle)));
     c.v=Math.min(8*speedFactor(net,c),c.v+tick*4,Math.sqrt(12*gap));
