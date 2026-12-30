@@ -336,7 +336,7 @@ const hobbies = {
   Explorer: ["park", "parking"],
 };
 const district = o => tileAt(o.x,o.z)?.name;
-function choices(s, p, home, u, open, crowd, booking) {
+function choices(s, p, home, u, open, crowd, booking, nightRole) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour;
   p.interest ??= Object.keys(hobbies)[Math.floor(variety(home.id, p.id) * 5)];
@@ -381,6 +381,39 @@ function choices(s, p, home, u, open, crowd, booking) {
       },
       rest,
     ];
+  }
+  if (hour>=21 && s.community) {
+    if (p.age<18 || wet(s.weather)) return [rest];
+    const plans=[];
+    if (nightRole) {
+      const streets=open.filter(b=>b.type==="road" && !b.highway && !b.ring &&
+        b.len>=4 && distance(b,home)<40);
+      streets.sort((a,b)=>distance(home,a)-distance(home,b));
+      for (const b of streets.slice(0,3)) {
+        const c=Math.cos(b.a), sn=Math.sin(b.a);
+        const along=(home.x-b.x)*c-(home.z-b.z)*sn;
+        const side=(home.x-b.x)*sn+(home.z-b.z)*c>0?1:-1;
+        const v=side*(box2(b).d/2-0.28);
+        const edge=b.len/2-0.5, span=Math.min(edge,4);
+        const center=Math.max(span-edge,Math.min(edge-span,along));
+        const dir=(p.id+s.day+hour)%2 ? span : -span;
+        plans.push({b,action:nightRole,point:local(b,center-dir,v),finish:local(b,center+dir,v),
+          why:nightRole==="Night stroll" ? "Taking some air before bed" :
+            "Checking the pavement and patching small cracks"});
+      }
+    }
+    if (variety(s.day,p.id,hour,"tickets")<(hour===23 ? 0.18 : 0.54)) {
+      const live=open.filter(b=>venues[b.type] && showing(s,b) &&
+        (crowd.get(b.id)||0)<seatsAt(b));
+      live.sort((a,b)=>variety(a.id,p.id,stamp)-variety(b.id,p.id,stamp));
+      for(const b of live) {
+        const show=showing(s,b);
+        const meal=b.type==="nightmarket" || b.type==="teahouse";
+        plans.push({b,action:(meal?"Enjoying ":"Watching ")+show.title,
+          why:(meal?"Late supper at ":"Late show at ")+ITEMS[b.type].name});
+      }
+    }
+    return [...plans,rest];
   }
   const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
   if (
@@ -450,10 +483,10 @@ function choices(s, p, home, u, open, crowd, booking) {
       const show = showing(s, b);
       if (!show || show.audience.length >= seatsAt(b) || seed < 0.28) continue;
       action =
-        t === "nightmarket" ? "Eating " + show.title : "Watching " + show.title;
+        ["nightmarket","teahouse"].includes(t) ? "Eating " + show.title : "Watching " + show.title;
       why =
-        t === "nightmarket"
-          ? "Dinner at the night market"
+        ["nightmarket","teahouse"].includes(t)
+          ? "Dinner at the "+ITEMS[t].name
           : "Show at the " + ITEMS[t].name.toLowerCase();
       score += 32;
     } else if (t === "store") {
@@ -809,6 +842,17 @@ export function routines(s) {
   const trips = new Map(),
     open = s.objects.filter((o) => o.cond > 0),
     crowd = new Map();
+  const nightRoster=new Map();
+  if (s.community && hour>=21 && !wet(s.weather)) {
+    const adults=residents.filter(p=>p.age>=18 && !p.ride && !p.shopCar && !p.movingIn &&
+      p.warnedNight!==s.day && !evacuation.has(p) && !(p.meeting>=stamp));
+    const count=Math.min(Math.ceil(adults.length/3),Math.ceil(adults.length/8)+1);
+    for(let i=0;i<count;i++) {
+      const p=adults[(s.day+hour-22+i)%adults.length];
+      const duty=(i+hour+s.day)%2;
+      nightRoster.set(p,duty ? "Street maintenance" : "Night stroll");
+    }
+  }
   const appointments=new Map();
   for(const b of open) if(sessionState(s,b)==="Open")
     for(const id of b.session.ids) appointments.set(id,b);
@@ -902,7 +946,7 @@ export function routines(s) {
         (p.plan === "Polishing the car" &&
           s.vehicles?.[p.id]?.status !== "Parked") ||
         wet(s.weather) ||
-        hour >= 22 ||
+        hour >= 21 || hour === 0 ||
         (previous?.type === "store" && hour >= 13) ||
         hour === 9 ||
         (hour === 15 && event(s)) ||
@@ -927,7 +971,7 @@ export function routines(s) {
         previous && !previous.len && contains(previous, p)
           ? facility(previous).entrance
           : p;
-      for (const plan of choices(s, p, o, u, open, crowd, booking)) {
+      for (const plan of choices(s, p, o, u, open, crowd, booking, nightRoster.get(p))) {
         const { b, action, point, finish, why } = plan;
         const targets = [point || facility(b).entrance];
         if (["tree", "lamp", "fence", "parking"].includes(b.type)) {
@@ -944,7 +988,7 @@ export function routines(s) {
           }
         }
 
-        const same = p.dest === b.id && p.plan === action && p.path;
+        const same = p.dest === b.id && p.plan === action && p.path && !nightRoster.has(p);
         const errand = !same && (action === "Shopping" ||
           (action === "Home" && previous?.type === "store"));
         const from = previous || o;
@@ -1117,6 +1161,12 @@ export function resolveVisits(s) {
         if (p.plan === "Festival" && s.festival?.status === "live") {
           const guests = s.festival.guests;
           if (!guests.includes(p.id)) guests.push(p.id);
+        } else if (b.len && p.plan==="Street maintenance") {
+          if (b.patchedNight!==s.day && b.cond>0 && b.cond<100) {
+            b.cond=Math.min(100,b.cond+2);
+            b.patchedNight=s.day;
+          }
+          p.activity="Inspecting pavement";
         } else if (b.len)
           p.activity =
             p.plan === "Jogging"

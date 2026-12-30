@@ -81,12 +81,8 @@ export function eveningTrips(s, map, launch) {
   if (!s.community) return;
   planCart(s);
   const cart = s.cart;
-  const patrol =
-    s.clock >= 21 &&
-    s.clock < 23 &&
-    // One reproducible draw per night, including after a reload.
-    Math.abs(Math.sin(s.day * 12.9898) * 43758.5453) % 1 > 0.4 &&
-    s.patrolDay !== s.day;
+  const round = s.day*24 + Math.floor(s.clock);
+  const patrol = s.clock >= 21 && s.patrolRound !== round;
   const delivery = cart && s.clock < 21 && s.vanDay !== s.day;
   if (!patrol && !delivery) return;
   for (const kind of ["icecream", "patrol"]) {
@@ -96,9 +92,13 @@ export function eveningTrips(s, map, launch) {
     const targets = s.objects
       .filter(occupied)
       .sort((a, b) => (cart ? distance(a, cart) - distance(b, cart) : 0));
-    let attempts = 0;
+    if (police && targets.length) {
+      // Rotate residential beats even when the list of homes stays unchanged.
+      const start = (s.day-1 + Math.floor(s.clock)-21) % targets.length;
+      targets.push(...targets.splice(0,start));
+    }
     for (const base of s.objects) {
-      if (attempts >= 8) break;
+      let attempts = 0;
       if (
         !base.cond ||
         !(police
@@ -117,7 +117,7 @@ export function eveningTrips(s, map, launch) {
       if (!target) continue;
       const t = launch(s, kind, base, target, path);
       t.shift = s.day;
-      if (police) s.patrolDay = s.day;
+      if (police) s.patrolRound = round;
       else s.vanDay = s.day;
       break;
     }
@@ -241,6 +241,21 @@ export function serveDate(s, residents) {
   };
 }
 
+// Advance only on a real encounter. Keep the sequence across save/load.
+const reminders = [
+  ["Just out for a stroll? Time to head in.", "I’ll take the short way home."],
+  ["The street is getting quiet. Head home?", "Yes, I was just getting some air."],
+  ["Getting late. Can you make your way home?", "Sure. My place is just up ahead."],
+  ["All okay? Best get home for the night.", "All good. Thanks for checking."],
+  ["Still wandering? Let’s call it a night.", "I did lose track of time. Good night!"],
+  ["Heading anywhere? If not, time to turn back.", "Just stretching my legs. I’ll turn back."],
+  ["Could you head inside now, please?", "Of course. Have a quiet shift!"],
+  ["That’s a long walk for this hour. Home next?", "Yes. I’ll see you on tomorrow’s round."],
+  ["One last lap? Better get back home.", "You caught me. That was my last one."],
+  ["Time to wind down. Safe walk home!", "Thanks, officer. Good night."],
+];
+const wandering = new Set(["Night stroll","Walking the sidewalk","Strolling"]);
+
 // A neighbourhood reminder is local to the passing cruiser. Never pull
 // people off transit or interrupt work, an emergency or a trip home.
 export function patrolPass(s, t, residents) {
@@ -253,9 +268,12 @@ export function patrolPass(s, t, residents) {
       e.response = "Night patrol on scene";
     }
   }
+  const now = s.day*24+s.clock;
+  if (now < (s.patrolChat?.start ?? -Infinity)+0.8) return;
   for (const p of residents) {
     if (
-      p.ride ||
+      !wandering.has(p.plan) || p.shopCar || p.meeting>=Math.floor(now) ||
+      p.partner != null || p.ride ||
       p.movingIn ||
       distance(t, p) > 5 ||
       ["Home", "Sheltering", "Working", "Blocked"].includes(p.activity) ||
@@ -290,13 +308,18 @@ export function patrolPass(s, t, residents) {
       warnedNight: s.day,
       until: s.day * 24 + 24,
     });
-    if (!t.message) {
-      t.message = [
-        "It's late. Please head home safely.",
-        "Time to head inside, folks.",
-        "Please make your way home now.",
-      ][s.day % 3];
-      t.spoke = s.clock;
-    }
+    const index=s.patrolLines || 0;
+    // Offset the replies after each circuit for 100 different exchanges.
+    const question=reminders[index % reminders.length][0];
+    const reply=reminders[(index+Math.floor(index/reminders.length))%reminders.length][1];
+    s.patrolLines=index+1;
+    t.message=question;
+    t.spoke=s.clock;
+    remember(p,s.day,"Night patrol — "+question+" "+reply);
+    const chat={start:now, base:t.base, listener:p.id, name:p.name.split(" ")[0],
+      x:t.x,z:t.z,question,reply};
+    s.patrolChat=chat;
+    s.patrolLog=[chat,...(s.patrolLog || [])].slice(0,8);
+    return;
   }
 }

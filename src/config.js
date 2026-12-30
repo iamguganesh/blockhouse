@@ -16,6 +16,7 @@ export const ITEMS = {
   purifier: { ...I("Air filtration centre", 4, 3, 4900, 90), radius: 22, benefit: "Halves industrial and landfill air pollution at homes within 22 m" },
   farm: I("Farm", 6, 5, 0, 0),
   nightmarket: I("Night market", 6, 5, 2600, 60),
+  teahouse: I("Night tea house", 6, 5, 1800, 42),
   theatre: I("Theatre", 6, 5, 5800, 130),
   cinema: I("Cinema", 6, 5, 6500, 155),
   comedy: I("Comedy club", 5, 4, 3400, 85),

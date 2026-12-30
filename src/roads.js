@@ -548,7 +548,7 @@ export function serviceMap(objects) {
             "clinic",
             "security",
             "firehouse",
-            "nightmarket",
+            "nightmarket", "teahouse",
             "store",
             "factory",
             "company",

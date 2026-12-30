@@ -1,7 +1,13 @@
 import { receipt } from "./commerce.js";
 export const venues = {
+  teahouse: {
+    hours: [19, 20, 21, 22, 23],
+    capacity: 8,
+    fee: 4,
+    plays: ["Ginger chai", "Cardamom tea", "Bun butter jam", "Samosas", "Filter coffee"],
+  },
   nightmarket: {
-    hours: [18, 19, 20, 21],
+    hours: [18, 19, 20, 21, 22],
     capacity: 8,
     fee: 5,
     plays: [
@@ -13,7 +19,7 @@ export const venues = {
     ],
   },
   theatre: {
-    hours: [17, 20],
+    hours: [17, 20, 22],
     capacity: 8,
     fee: 12,
     plays: ["The Glass Orchard", "A Letter at Dusk", "The Last Ferry"],
@@ -77,7 +83,7 @@ export function admit(s, o, p) {
 }
 export function chair(o, i) {
   const cols = Math.ceil(seatsAt(o) / 2);
-  if (o.type === "nightmarket") {
+  if (["nightmarket","teahouse"].includes(o.type)) {
     const tables = Math.ceil(cols / 2);
     return [
       ((Math.floor(i / 2) % tables) - (tables - 1) / 2) * (5.5 / tables) +

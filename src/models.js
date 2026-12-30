@@ -2313,7 +2313,7 @@ export function castShow(root, o) {
   root.children[0].add(group);
   const film = o.type === "cinema",
     comic = o.type === "comedy",
-    market = o.type === "nightmarket";
+    market = ["nightmarket","teahouse"].includes(o.type);
   if (film) {
     group.add(
       miniature("screen-ship", (p) => {

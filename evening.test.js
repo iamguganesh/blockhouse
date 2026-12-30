@@ -125,6 +125,10 @@ test("quiet police rounds send nearby walkers home, leave distant residents alon
   const t = s.trips.find((t) => t.kind === "patrol");
   assert.ok(t);
   run(s, 36);
+  assert.equal(a.plan,"Ice cream date");
+  assert.ok(!t.message);
+  Object.assign(a,{plan:"Night stroll",activity:"Walking",partner:null});
+  patrolPass(s,t,[a]);
   assert.ok(t.message);
   assert.equal(a.plan, "Home");
   assert.ok(a.path.length);
@@ -142,5 +146,77 @@ test("quiet police rounds send nearby walkers home, leave distant residents alon
   quiet.day = 2;
   quiet.clock = 21;
   schedule(quiet);
-  assert.ok(!quiet.trips?.some((v) => v.kind === "patrol"));
+  assert.ok(quiet.trips?.some((v) => v.kind === "patrol"));
+});
+
+test("Night beats rotate, guard conversations persist and a worker finishes a repair",()=>{
+  const s=block();
+  s.clock=22;
+  const h=make("flat",-14,-29.7);
+  Object.assign(h.units[0],{occupied:true,newFamilySize:3});
+  s.objects.push(h);
+  settle(s);
+  for(const p of people(s)) p.age=28;
+  const road=s.objects.find(b=>b.type==="road"&&!b.highway);
+  road.cond=90;
+  schedule(s);
+  routines(s);
+  const staff=people(s).find(p=>p.plan==="Street maintenance");
+  const walker=people(s).find(p=>p.plan==="Night stroll");
+  assert.ok(staff && walker);
+  const t=s.trips.find(t=>t.kind==="patrol");
+  t.queued=false;
+  for(const p of [staff,walker]){
+    walk(p,100);
+    Object.assign(t,{x:p.x,z:p.z});
+    patrolPass(s,t,[p]);
+  }
+  assert.equal(walker.plan,"Home");
+  assert.equal(staff.plan,"Street maintenance");
+  resolveVisits(s);
+  resolveVisits(s);
+  assert.equal(road.cond,92);
+  assert.ok(s.patrolChat.question && s.patrolChat.reply);
+  const copy=normalize(JSON.parse(JSON.stringify(s)));
+  copy.clock=23;
+  const p=people(copy).find(q=>q.id===staff.id);
+  Object.assign(p,{plan:"Night stroll",activity:"Walking"});
+  patrolPass(copy,{shift:copy.day,x:p.x,z:p.z,base:t.base},[p]);
+  assert.equal(copy.patrolLog.length,2);
+  assert.notEqual(copy.patrolChat.question,s.patrolChat.question);
+  assert.notEqual(copy.patrolChat.reply,s.patrolChat.reply);
+  copy.day++;copy.clock=0;
+  routines(copy);
+  assert.ok(people(copy).every(p=>!["Night stroll","Street maintenance"].includes(p.plan)));
+});
+
+test("late patrons can reach a performance, buy tea and go home at midnight",async()=>{
+  const {curtains}=await import("./src/shows.js");
+  for(const [type,hour] of [["theatre",22],["teahouse",23]]){
+    const s=block();
+    const venue=make(type,0,-20.5,Math.PI);
+    s.objects.push(venue);
+    for(const x of [-16,-10,-4,2,8,14]){
+      const h=make("flat",x,-14);
+      Object.assign(h.units[0],{occupied:true,newFamilySize:4});
+      s.objects.push(h);
+    }
+    settle(s);
+    for(const p of people(s)) p.age=25;
+    s.clock=hour;
+    curtains(s);
+    routines(s);
+    const fans=people(s).filter(p=>p.dest===venue.id);
+    assert.ok(fans.length>0);
+    for(const p of fans){
+      patrolPass(s,{shift:s.day,x:p.x,z:p.z},[p]);
+      assert.equal(p.dest,venue.id);
+      walk(p,100);
+    }
+    resolveVisits(s);
+    assert.ok(venue.show.audience.length);
+    s.day++;s.clock=0;
+    routines(s);
+    assert.ok(fans.every(p=>p.dest===p.home));
+  }
 });

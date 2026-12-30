@@ -149,6 +149,7 @@ const icons = Object.fromEntries(
   ]),
 );
 icons.bin = new URL("./bin.svg", import.meta.url).href;
+icons.teahouse = new URL("./teahouse.svg", import.meta.url).href;
 icons.nightmarket = new URL("./nightmarket.svg", import.meta.url).href;
 icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
@@ -4333,6 +4334,29 @@ function transportDesk() {
     lockCard(b, type);
   });
 }
+function patrolDesk(post) {
+  close();
+  screen=()=>patrolDesk(post);
+  const trip=state.trips?.find(t=>t.kind==="patrol" && t.base===post.id);
+  const log=(state.patrolLog || []).filter(c=>c.base===post.id);
+  const crew=activePeople(state).filter(p=>p.plan==="Street maintenance");
+  panel("<b>Night patrol</b><small>21:00–midnight · One cruiser checks connected homes. Only aimless walkers get a reminder.</small>"+
+    "<small>"+crew.length+" on street duty citywide · "+(trip?tripStatus(state,trip):"At post")+"</small>"+
+    '<section id="nightLog"></section>',[
+      ...(trip?[["Follow patrol",()=>watchTrip(trip)]]:[]),
+      ...crew.slice(0,3).map(p=>[p.name+" · Street duty",()=>profile(p)]),
+      ["Back",()=>focus(post)],["Close",close],
+    ]);
+  const logView=$("nightLog");
+  if (!log.length) logView.textContent="No conversations recorded yet.";
+  for(const c of log) {
+    const row=document.createElement("small");
+    const hour=Math.floor(c.start%24);
+    row.textContent="Day "+Math.floor(c.start/24)+" · "+hour+":"+String(Math.floor((c.start%1)*60)).padStart(2,"0")+
+      " · Patrol — "+c.question+"  "+c.name+" — "+c.reply;
+    logView.append(row);
+  }
+}
 function entertainmentDesk() {
   close();
   screen = entertainmentDesk;
@@ -4368,7 +4392,7 @@ function entertainmentDesk() {
       v.hours.join(" · ") +
       " h</small><small>" +
       cash(v.fee) +
-      (type === "nightmarket" ? "/hour</small>" : "/show</small>");
+      (["teahouse","nightmarket"].includes(type) ? "/hour</small>" : "/show</small>");
     lockCard(btn, type);
   });
 }
@@ -5028,7 +5052,7 @@ function refresh() {
         v.hours.map((h) => h + ":00").join(" · ") +
         " · " +
         cash(v.fee + 2 * (o.level - 1)) +
-        (o.type === "nightmarket"
+        (["teahouse","nightmarket"].includes(o.type)
           ? "/hour + ₹3/guest</small>"
           : "/show + ₹3/guest</small>");
       if (show)
@@ -5036,7 +5060,7 @@ function refresh() {
           '<section class="standing">' +
           (showing(state, o)
             ? "Live"
-            : o.type === "nightmarket"
+            : ["teahouse","nightmarket"].includes(o.type)
               ? "Last menu"
               : "Last show") +
           " · " +
@@ -5049,7 +5073,7 @@ function refresh() {
       html +=
         "<small>" +
         (o.performances || 0) +
-        (o.type === "nightmarket"
+        (["teahouse","nightmarket"].includes(o.type)
           ? " hours open · "
           : o.performances === 1
             ? " show · "
@@ -5228,6 +5252,7 @@ function refresh() {
     if (teaching(o.type) || ["security","firehouse","clinic"].includes(o.type))
       html += "<small>Citywide service · Connect by road" +
         (o.type==="school" ? " · Automatic school bus for long trips" : "") + "</small>";
+    if(o.type==="security") actions.unshift(["Night patrol",()=>patrolDesk(o)]);
     const service = protections.find((r) => r.type === o.type);
     if (service && o.cond && !units[o.type]) highlight(o, service.range);
     if (o.type === "shelter") {
@@ -6082,25 +6107,26 @@ function showSpeech() {
   const chat = state.chat,
     age = chat ? state.day * 24 + state.clock - chat.start : Infinity;
   speech.hidden = true;
-  const patrol = state.trips?.find(
-    (t) => t.message && state.clock >= t.spoke && state.clock - t.spoke < 0.68,
-  );
+  const exchange=state.patrolChat;
+  const since=exchange ? state.day*24+state.clock-exchange.start : Infinity;
+  const patrol=since>=0 && since<0.78;
   if (!patrol && (age >= (chat?.date ? 1.52 : 2.35) || age < 0)) return;
-  const first = age < (chat?.date ? 0.76 : 1.16);
-  const p = patrol ? null : byId.get(first ? chat.speaker : chat.listener);
-  const m = patrol ? serviceModels.get(patrol) : figures.get(p);
-  if (
-    !m?.visible ||
-    (!patrol && p.activity !== (chat.date ? "Eating ice cream" : "Talking"))
-  )
-    return;
-  projected.copy(m.position);
-  projected.y += chat?.date && !patrol ? 1.94 : 1.5;
+  const first = patrol ? since<0.39 : age < (chat?.date ? 0.76 : 1.16);
+  const p = patrol ? byId.get(exchange.listener) : byId.get(first ? chat.speaker : chat.listener);
+  const m = figures.get(p);
+  if (patrol && (first || !m?.visible)) {
+    // Keep the exchange at the encounter even after the cruiser moves on.
+    projected.set(exchange.x,height(exchange.x,exchange.z)+1.75,exchange.z);
+  } else {
+    if (!m?.visible || (!patrol && p.activity !== (chat.date ? "Eating ice cream" : "Talking"))) return;
+    projected.copy(m.position);
+    projected.y += chat?.date && !patrol ? 1.94 : 1.5;
+  }
   projected.project(cam);
   if (Math.abs(projected.x) > 0.96 || Math.abs(projected.y) > 0.8) return;
   speech.hidden = false;
   const text = patrol
-    ? "Police · " + patrol.message
+    ? (first ? "Patrol · "+exchange.question : exchange.name+" · "+exchange.reply)
     : (chat.date ? "♥ " : "") +
       p.name.split(" ")[0] +
       " · " +
@@ -6632,7 +6658,7 @@ renderer.setAnimationLoop((now) => {
     }
   for (const p of list) {
     let m = figures.get(p);
-    const uniform =
+    const uniform = p.plan==="Street maintenance" ? "factory" :
       p.plan === "Working" && p.job ? properties.get(p.job)?.o.type : undefined;
     if (
       !m ||
@@ -6699,7 +6725,7 @@ renderer.setAnimationLoop((now) => {
     }
     if (!moving && p.seat && venues[b?.type]) {
       m.rotation.y = b.a + Math.PI;
-      if (b.type === "nightmarket")
+      if (["teahouse","nightmarket"].includes(b.type))
         m.rotation.y =
           b.a + ((b.show?.audience.indexOf(p.id) % 2 ? -1 : 1) * Math.PI) / 2;
     }

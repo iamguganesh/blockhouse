@@ -134,7 +134,7 @@ export function nightLights(scene) {
       (o) =>
         o.cond !== 0 &&
         (o.highway ||
-          ["lamp", "nightmarket", "store", "busstop", "company", "factory"].includes(o.type)),
+          ["lamp", "nightmarket", "teahouse", "store", "busstop", "company", "factory"].includes(o.type)),
     );
     fixtures.push(...streetFixtures);
     const needed =
@@ -144,7 +144,7 @@ export function nightLights(scene) {
           n +
           (o.highway
             ? 4 * Math.ceil(o.len / 18)
-            : o.type === "nightmarket"
+            : ["nightmarket","teahouse"].includes(o.type)
               ? 10
               : 2),
         0,
@@ -221,13 +221,13 @@ export function nightLights(scene) {
         light(0, front + 0.12, narrow ? 0.74 : 1.72,
           office ? honey : ice, narrow ? 1.15 : 2.45, office ? 0.38 : 0.46, 0.44);
       }
-      else if (o.type === "nightmarket" && showing(s, o)) {
+      else if (["nightmarket","teahouse"].includes(o.type) && showing(s, o)) {
         for (let i = -2; i <= 2; i++)
           light(
             i * 1.16,
             -0.12,
-            2.46 + 0.07 * i * i,
-            i % 2 ? [1, 0.24, 0.08] : honey,
+            o.type==="teahouse" ? 2.31 : 2.46 + 0.07 * i * i,
+            o.type!=="teahouse" && i % 2 ? [1, 0.24, 0.08] : honey,
             1.86,
             0.84,
             0.54,

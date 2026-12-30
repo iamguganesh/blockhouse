@@ -54,7 +54,7 @@ test("lighting fades out, skips parked and offscreen cars and reuses two batches
   assert.ok(scene.children.every((m) => !m.visible));
 });
 
-test("night market pays per open hour and actual guest, then closes at 22", () => {
+test("night market pays per open hour and actual guest, then closes at 23", () => {
   const s = fresh(),
     o = make("nightmarket", 0, -4),
     h = make("flat", 0, 5, Math.PI);
@@ -84,6 +84,9 @@ test("night market pays per open hour and actual guest, then closes at 22", () =
   s.clock = 21;
   assert.equal(curtains(s), 5);
   s.clock = 22;
+  assert.equal(curtains(s), 5);
+  assert.equal(curtains(s), 0);
+  s.clock = 23;
   routines(s);
   assert.equal(curtains(s), 0);
   assert.equal(showing(s, o), null);
