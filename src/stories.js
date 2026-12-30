@@ -71,9 +71,14 @@ export function enroll(s) {
       if (waiting) home.school = false;
     }
 }
-export function attend(s, p, b) {
-  if (p.campus !== b.id || p.classDay === s.day || !seats(b)) return;
-  p.classDay = s.day;
+export function attend(s, p, b, extra=false) {
+  const mark=extra?"tutoringDay":"classDay";
+  if (p.campus !== b.id || p[mark] === s.day || !seats(b)) return false;
+  p[mark] = s.day;
+  if (!extra) {
+    if (b.roll?.day!==s.day) b.roll={day:s.day,count:0};
+    b.roll.count++;
+  }
   const uni = b.type === "university",
     key = uni ? "lectures" : "classes";
   p[key] = (p[key] || 0) + 1;
@@ -89,6 +94,7 @@ export function attend(s, p, b) {
     );
     p.mood = Math.min(20, p.mood + 4);
   }
+  return true;
 }
 export function lifeDay(s, random = Math.random) {
   const residents = new Map();

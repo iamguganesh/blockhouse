@@ -1,3 +1,4 @@
+import { sessionState, sessionFee, sessionType, sessionHour, teaching, scheduleSession, sessionCandidates } from "./sessions.js";
 import { interiorView } from "./interiors.js";
 import { indoorAction, entranceProgress, seeking } from "./dailyLife.js";
 import { local } from "./life.js";
@@ -4343,6 +4344,40 @@ function entertainmentDesk() {
     lockCard(btn, type);
   });
 }
+function sessionDesk(b) {
+  close();
+  if(!state.objects.includes(b)) return;
+  screen=()=>sessionDesk(b);
+  const status=sessionState(state,b);
+  const pending=status==="Scheduled" || status==="Open";
+  const at=sessionHour(b);
+  const day=pending ? b.session.day : state.day+Number(state.clock>=at);
+  const candidates=pending ? b.session.ids.map(id=>byId.get(id)).filter(Boolean) : sessionCandidates(state,b);
+  const result=b.session ? "<small>"+status+" · Day "+b.session.day+" · "+
+    b.session.served.length+"/"+b.session.ids.length+" attended · ₹"+
+    b.session.served.length*sessionFee+" spent</small>" : "";
+  const detail=teaching(b.type)?
+    "Students with fewer credits get priority. Each attendee earns one extra class credit.":
+    "Nearby residents with lower health get priority. Each checkup restores up to 12 health.";
+  panel("<b>"+sessionType(b)+" · "+label(b)+"</b><p>"+detail+"</p>"+
+    "<strong>Day "+day+" · "+at+":00–"+(at+2)+":00</strong>"+
+    "<small>One session for up to three named residents. ₹"+sessionFee+" per arrival, subject to available funds.</small>"+
+    result+(!candidates.length?"<small>No eligible residents right now.</small>":""),[
+    ...(!pending?[["Schedule · up to ₹"+candidates.length*sessionFee,()=>{
+      if(scheduleSession(state,b)) save(state);
+      sessionDesk(b);
+    },!candidates.length || state.money<sessionFee]]:[]),
+    ...(status==="Scheduled"?[["Cancel session",()=>{
+      delete b.session;
+      save(state);
+      sessionDesk(b);
+    }]]:[]),
+    ["Look inside",()=>lookInside(b)],
+    ...candidates.map(p=>[p.name+" · "+(pending && b.session.served.includes(p.id)?"Attended":
+      teaching(b.type)?study(p):p.health+"% health"),()=>profile(p)]),
+    ["Back",()=>focus(b)],
+  ]);
+}
 function educationDesk() {
   close();
   screen = educationDesk;
@@ -5187,7 +5222,13 @@ function refresh() {
           : []),
       );
   }
-  if (["flat","company","factory","store"].includes(o.type))
+  if (teaching(o.type) || o.type==="clinic") {
+    actions.unshift([sessionType(o)+" · "+sessionState(state,o),()=>sessionDesk(o)]);
+    if(o.type==="clinic") html+="<small>"+(o.patients||0)+" covered · "+
+      (o.visits||0)+" visits · Walk-ins 08:00–15:00</small>";
+    else html+="<small>Classes 08:00–15:00 · "+(o.roll?.day===state.day?o.roll.count:0)+" in today's register</small>";
+  }
+  if (["flat","company","factory","store","clinic","school","university"].includes(o.type))
     actions.unshift(["Look inside",()=>lookInside(o)]);
   if (!o.fixed && !o.investor) actions.push(["More", () => propertyMenu(o)]);
   const visitors = residents.filter(
@@ -6639,7 +6680,7 @@ renderer.setAnimationLoop((now) => {
       // coordinates on navigable pavement for the resident's next journey.
       const {w,d}=box2(b);
       const yard=b.lotD>=5 && b.lotW>=5;
-      const inset=b.type==="store"?d*.23:b.type==="factory"?(yard?2.35:.25):
+      const inset=teaching(b.type) || b.type==="clinic" ? .65 : b.type==="store"?d*.23:b.type==="factory"?(yard?2.35:.25):
         b.type==="company"?(yard?2:.1):b.lotD>=5?(w>=5?.82:2.05):.36;
       const u=b.type==="store"?w*.28:b.type==="flat"?-w*.16:0;
       const door=local(b,u,d/2-inset-.28);

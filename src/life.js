@@ -1,3 +1,4 @@
+import { appointment, sessionType, clinicRange, completeSession, sessionState } from "./sessions.js";
 import { seeking } from "./dailyLife.js";
 import { tileAt } from "./land.js";
 import { homeDrive } from "./driveways.js";
@@ -334,7 +335,7 @@ const hobbies = {
   Explorer: ["park", "parking"],
 };
 const district = o => tileAt(o.x,o.z)?.name;
-function choices(s, p, home, u, open, crowd) {
+function choices(s, p, home, u, open, crowd, booking) {
   const hour = Math.floor(s.clock),
     stamp = s.day * 24 + hour;
   p.interest ??= Object.keys(hobbies)[Math.floor(variety(home.id, p.id) * 5)];
@@ -348,14 +349,16 @@ function choices(s, p, home, u, open, crowd) {
   };
   if (p.age < 6 || p.warnedNight === s.day || p.plan === "Ice cream date")
     return [rest];
+  if (booking) return [{b:booking,action:sessionType(booking),
+    why:booking.type==="clinic"?"Booked an evening health check":"Extra study after class"},rest];
   if (s.festival?.status === "live") {
     const plan = festivalPlan(s, p, home, open, variety(s.day, p.id, "permit"));
     if (plan) return [plan, rest];
   }
   if (hour >= 8 && hour < 15) {
-    const care = open.find(
-      (b) => b.type === "clinic" && distance(home, b) <= 22,
-    );
+    const care = p.health<80 && open.filter(b=>b.type==="clinic" &&
+      distance(home,b)<=clinicRange(b)).sort((a,b)=>
+      distance(home,a)-distance(home,b)+3*((crowd.get(a.id)||0)-(crowd.get(b.id)||0)))[0];
     if (p.health < 80 && care)
       return [
         { b: care, action: "Health check", why: "Visiting the clinic" },
@@ -698,7 +701,7 @@ function recordVisit(s, p, b, stamp) {
     /Watering|Mending|Painting/.test(p.activity)
   )
     b.cond = Math.min(100, b.cond + 2);
-  if (b.type === "clinic") p.health = Math.min(100, p.health + 12);
+  if (b.type === "clinic" && p.plan==="Health check") p.health = Math.min(100, p.health + 12);
   if (p.interest && hobbies[p.interest].includes(b.type))
     p.mood = Math.min(20, p.mood + 1);
 }
@@ -709,11 +712,12 @@ export function activePeople(s) {
   const limit = s.graphics === "low" ? 48 : 96;
   if (all.length <= limit) return all;
   const start = ((s.day - 1) * limit) % all.length;
+  const booked=new Set(s.objects.flatMap(b=>sessionState(s,b)==="Open"?b.session.ids:[]));
   return all.filter(
     (p, i) =>
       p.ride || p.shopCar ||
       p.movingIn ||
-      p.id === s.request?.resident ||
+      booked.has(p.id) || p.id === s.request?.resident ||
       p.id === s.festival?.organizer ||
       (i - start + all.length) % all.length < limit,
   );
@@ -797,6 +801,9 @@ export function routines(s) {
   const trips = new Map(),
     open = s.objects.filter((o) => o.cond > 0),
     crowd = new Map();
+  const appointments=new Map();
+  for(const b of open) if(sessionState(s,b)==="Open")
+    for(const id of b.session.ids) appointments.set(id,b);
   for (const p of residents) crowd.set(p.dest, (crowd.get(p.dest) || 0) + 1);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
@@ -867,7 +874,10 @@ export function routines(s) {
         continue;
       delete p.meeting;
       const previous = open.find((b) => b.id === p.dest);
+      const site=appointments.get(p.id);
+      const booking=site && appointment(s,site,p) ? site : null;
       const urgent =
+        !!booking || p.plan==="Tutoring" || p.plan==="Evening checkup" ||
         p.plan === "Ice cream date" ||
         showtime ||
         venues[previous?.type] ||
@@ -909,7 +919,7 @@ export function routines(s) {
         previous && !previous.len && contains(previous, p)
           ? facility(previous).entrance
           : p;
-      for (const plan of choices(s, p, o, u, open, crowd)) {
+      for (const plan of choices(s, p, o, u, open, crowd, booking)) {
         const { b, action, point, finish, why } = plan;
         const targets = [point || facility(b).entrance];
         if (["tree", "lamp", "fence", "parking"].includes(b.type)) {
@@ -1010,6 +1020,13 @@ export function resolveVisits(s) {
       open.find((b) => b.id === p.dest) ||
       meetingPlaces.find((v) => v.id === p.dest);
     if (!b) continue;
+    if (p.plan==="Tutoring" || p.plan==="Evening checkup") {
+      if (!b.session?.served.includes(p.id) && !completeSession(s,b,p)) {
+        p.activity="Waiting";
+        p.chosen=p.until=-1;
+        continue;
+      }
+    }
     if (p.plan === "Shopping" && (hour >= 13 || !shopOpen(s,b))) {
       p.activity = "Waiting";
       p.chosen = p.until = -1;

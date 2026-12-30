@@ -97,6 +97,7 @@ const longHair = new Set([
   "Diya",
 ]);
 const workShirts = {
+  clinic: 0xe9f1e9,
   factory: 0xff7624,
   farm: 0x7ec84e,
   store: 0xfff4ce,
@@ -104,7 +105,13 @@ const workShirts = {
 };
 function uniformTop(p, role) {
   const navy = 0x203353;
-  if (role === "factory") {
+  if (role === "clinic") {
+    p("block",0x427575,0,.06,.137,.12,.31,.025);
+    p("block",0x2b666d,-.124,.04,.143,.087,.066,.024);
+    for(const side of [-1,1])
+      p("block",navy,side*.085,.09,.16,.023,.24,.024,0,0,-side*.3);
+    p("tube",navy,0,-.048,.161,.075,.028,.075,Math.PI/2);
+  } else if (role === "factory") {
     for (const z of [-0.136, 0.136]) {
       for (const side of [-1, 1])
         p("block", 0xe6ff57, side * 0.105, 0.07, z, 0.053, 0.28, 0.019);

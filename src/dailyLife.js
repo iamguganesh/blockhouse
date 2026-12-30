@@ -10,6 +10,8 @@ export function indoorAction(p,b,hour) {
     if (["Home","Sheltering"].includes(p.activity))
       return hour>=22 || hour<6 ? "Sleeping" : "Relaxing";
   }
+  if (["school","university"].includes(b.type) && ["In class","Tutoring"].includes(p.activity)) return p.activity;
+  if (b.type==="clinic" && ["Health check","Evening checkup"].includes(p.activity)) return p.activity;
   if (b.type==="company" && p.activity==="Applying for work") return p.activity;
   if (b.type==="store" && p.activity==="Shopping") return p.activity;
   if (p.activity==="Working" && p.job===b.id)

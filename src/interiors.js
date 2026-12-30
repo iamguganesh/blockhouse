@@ -1,3 +1,5 @@
+import { classroom, examRoom } from "./publicRooms.js";
+import { teaching } from "./sessions.js";
 import * as T from "three";
 import {miniature} from "./miniatures.js";
 import {person,gesture} from "./models.js";
@@ -28,6 +30,8 @@ function furniture(type,night) {
       p("taper",0xbb704b,-3.49,.26,z,.59,.51,.59);
       for(let j=0;j<5;j++) p("stone",j%2?leaf:0x7b934e,-3.49+.17*Math.sin(j*3),.7+j*.07,z+.15*Math.cos(j),.33,.76,.36,0,0,j%2?.42:-.4);
     }
+    if(teaching(type)) return classroom(p,type==="university");
+    if(type==="clinic") return examRoom(p);
     if(home) {
       box(0x79645a,0,.015,1.36,5.75,.026,1.3);
       for(const z of [.86,1.85]) box(0xd6b697,0,.034,z,5.56,.015,.045);
@@ -91,6 +95,43 @@ export function interiorView() {
   scene.add(sky,sun,lamp);
   let room, key;
   const cast=new Map();
+  let teacher,doctor,trace;
+  function serviceStaff(type,active,time) {
+    if(teacher) teacher.visible=false;
+    if(doctor) doctor.visible=trace.visible=false;
+    if(!active) return;
+    if(teaching(type)){
+      if(!teacher){
+        teacher=person(47,41,{},"company");
+        teacher.scale.multiplyScalar(1.15);
+        scene.add(teacher);
+      }
+      teacher.visible=true;
+      teacher.position.set(-1.72+.51*Math.sin(time*.68),0,-1.59);
+      teacher.rotation.y=.62+.21*Math.sin(time*.65);
+      gesture(teacher,{id:47,activity:"Teaching"},null,time,false);
+      teacher.children[6].rotation.z=1.85+.47*Math.sin(time*2);
+      teacher.children[3].rotation.y=.38*Math.sin(time);
+    } else if(type==="clinic"){
+      if(!doctor){
+        doctor=person(31,36,{},"clinic");
+        doctor.scale.multiplyScalar(1.17);
+        trace=miniature("clinicPulse",p=>{
+          for(let j=-9;j<=9;j++) {
+            const y=[0,.06,.18,-.14,.09][j+2]||0;
+            p("block",0x80efaf,2.38+j*.05,1.53+y,.207,.055,.042,.019);
+          }
+        });
+        scene.add(doctor,trace);
+      }
+      doctor.visible=trace.visible=true;
+      trace.position.y=.02*Math.sin(time*5);
+      doctor.position.set(.52,0,.47);
+      doctor.rotation.y=-1.1;
+      gesture(doctor,{id:31,activity:"Working"},null,time,false);
+      doctor.children[3].rotation.x=.17+.14*Math.sin(time*1.7);
+    }
+  }
   const parcels=[-2.32,0,2.32].map((x,i)=>{
     const item=miniature("factoryParcel",p=>{
       p("block",0xb58249,0,0,0,.42,.27,.39);
@@ -107,10 +148,12 @@ export function interiorView() {
     const rows=people.map(p=>({p,action:indoorAction(p,building,hour)})).filter(r=>r.action);
     const staff=shop?rows.filter(r=>r.action==="Serving customers"):[];
     const guests=rows.filter(r=>!staff.includes(r));
-    const pages=Math.max(1,Math.ceil(Math.max(guests.length,staff.length)/3));
-    page=focus?Math.floor(Math.max(0,guests.findIndex(r=>r.p===focus),staff.findIndex(r=>r.p===focus))/3):page%pages;
-    const start=page*3;
-    const visible=guests.slice(start,start+3).concat(staff.slice(start,start+3));
+    const size=type==="clinic"?1:3;
+    const pages=Math.max(1,Math.ceil(Math.max(guests.length,staff.length)/size));
+    page=focus?Math.floor(Math.max(0,guests.findIndex(r=>r.p===focus),staff.findIndex(r=>r.p===focus))/size):page%pages;
+    const start=page*size;
+    const visible=guests.slice(start,start+size).concat(staff.slice(start,start+size));
+    serviceStaff(type,visible.length,time);
     if(key!==type+night){
       if(room) scene.remove(room);
       key=type+night;
@@ -155,7 +198,7 @@ export function interiorView() {
         cast.set(actorKey(p),{m,cover,type,working:p.activity==="Working"});
       }
       const {m,cover}=cast.get(actorKey(p));
-      const sleep=action==="Sleeping", seated=home || action==="At the desk";
+      const sleep=action==="Sleeping", seated=home || action==="At the desk" || teaching(type) || type==="clinic";
       const breath=.014*Math.sin(time*2.1+p.id);
       const z=home?0.04:shop?(worker?-.79:.98):action==="Applying for work"?1.54:.04;
       const phase=action==="Shopping"?Math.min(1,(p.checkout??1)*3):1;
@@ -164,7 +207,16 @@ export function interiorView() {
       const checkout=action==="Shopping"?Math.max(0,((p.checkout??1)-1/3)*1.5):undefined;
       gesture(m,{...p,activity:action,checkout,carryBag:false,seat:seated&&!sleep,simple:false,raining:false},null,time,phase<1);
       cover.visible=sleep;
-      if(sleep) {
+      if(teaching(type)){
+        m.position.set(x,.45-.46*m.scale.y,1.01);
+        m.userData.pack.visible=false;
+        m.children[3].rotation.x=.23+.21*Math.sin(time*.85+p.id);
+        m.children[6].rotation.x=-1.07+.11*Math.sin(time*7+p.id);
+      } else if(type==="clinic"){
+        m.position.set(-.76,.8-.46*m.scale.y,.87);
+        m.rotation.y=.86;
+        m.children[3].rotation.x=.09*Math.sin(time*2);
+      } else if(sleep) {
         m.rotation.set(-Math.PI/2,0,0);
         m.position.set(x,.85+breath,-1.96+1.085*m.scale.y);
         m.userData.eyes.scale.y=.045;
