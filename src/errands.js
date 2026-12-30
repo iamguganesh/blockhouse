@@ -40,8 +40,8 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
           const queue = cab ? points.slice(1).reduce((n,b,i)=>n+delay(points[i],b),0) : 0;
           const pickup = walkTo(start,points[0]);
           const drop = walkTo(points.at(-1),end);
-          if (pickup && drop && len > 4 &&
-              length(pickup)+length(drop)+(len+queue)*0.36+5+(cab?wait*2:0) < dist(start,end)) {
+          if (pickup && drop && len > 4 && ((requireCar && !cab) ||
+              length(pickup)+length(drop)+(len+queue)*0.36+5+(cab?wait*2:0) < dist(start,end))) {
             foot = pickup;
             car = { points,len,drop };
           }
@@ -73,11 +73,11 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
       if (c.wait || traffic.filter(v=>v.cab && !v.queued && !v.done).length>=4) return;
     }
     if (traffic.some(o=>o!==c && !o.done && !o.queued && dist(o,c)<3)) {
-      if (!c.cab) p.activity="Waiting for a ride";
+      if (!c.cab) p.activity=c.schoolBus?"Waiting for school bus":"Waiting for a ride";
       return;
     }
     c.queued=false;
-    p.activity=c.cab?"In a cab":"In a car";
+    p.activity=c.schoolBus?"On school bus":c.cab?"In a cab":"In a car";
   }
   const steps=Math.ceil(dt*20), tick=dt/steps;
   for(let i=0;i<steps;i++) {
@@ -88,7 +88,7 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
     }
     const gap=Math.min(laneGap(c,traffic),
       stopGap(net,c,Math.sin(c.angle),Math.cos(c.angle)));
-    c.v=Math.min(8*speedFactor(net,c),c.v+tick*4,Math.sqrt(12*gap));
+    c.v=Math.min((c.schoolBus?5:8)*speedFactor(net,c),c.v+tick*4,Math.sqrt(12*gap));
     const s=Math.min(c.route.len,c.s+Math.min(gap,c.v*tick));
     const pose=atDistance(c.route.points,s);
     pose.lift=elevation(bridges,pose,pose.angle);
@@ -101,6 +101,7 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
     p.z=c.z;
     if(s>=c.route.len) {
       c.done=true;
+      if (c.schoolBus) p.schoolRides=(p.schoolRides||0)+1;
       if (c.cab) p.cabTrips=(p.cabTrips||0)+1;
       p.activity="Walking";
       p.path=c.drop;

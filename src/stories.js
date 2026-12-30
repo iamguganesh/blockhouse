@@ -38,8 +38,7 @@ export function enroll(s) {
             .filter(
               (o) =>
                 o.type === type &&
-                seats(o) > o.students &&
-                distance(o, home) <= (type === "school" ? 24 : 50),
+                seats(o) > o.students,
             )
             .sort((a, b) => distance(a, home) - distance(b, home))[0];
         if (site) {
@@ -61,7 +60,7 @@ export function enroll(s) {
       );
       if (!waiting) continue;
       for (const school of campuses)
-        if (school.type === "school" && distance(home, school) < 24) {
+        if (school.type === "school") {
           const n = Math.min(waiting, seats(school) - school.students);
           school.students += n;
           waiting -= n;

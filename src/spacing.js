@@ -1,6 +1,6 @@
 // Centre-to-bumper distances in road units. Keep the same policy for each fleet.
 export const half = (v) =>
-  v.mode === "Bus"
+  v.schoolBus ? 1.42 : v.mode === "Bus"
     ? 1.95
     : v.truck
       ? 1.51
@@ -15,7 +15,7 @@ export const half = (v) =>
 // Distances along the lane keep priority stable while headings rotate.
 const turnCache = new WeakMap();
 function nearbyTurn(car) {
-  const path = car.route?.points ??
+  const path = car.route?.points ?? car.detour ??
     (car.status === "Arriving" ? car.road?.arrival :
       car.status === "Leaving" ? car.road?.departure : null);
   if (!path || car.onRamp) return;

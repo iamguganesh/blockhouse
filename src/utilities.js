@@ -49,19 +49,21 @@ export function distribute(s) {
     h.population = h.units.reduce((n, u) => n + countUnit(u), 0);
     let waiting = h.population;
     h.clinic = false;
-    for (const b of clinics)
-      if (distance(b, h) < (b.level >= 3 ? 42 : 22)) {
-        const n = Math.min(waiting, b.patientLimit - b.patients);
-        b.patients += n;
-        waiting -= n;
-        if (!waiting) {
-          h.clinic = true;
-          break;
-        }
+    // Distance determines preference, never eligibility.
+    const nearby=clinics.length>1
+      ? clinics.slice().sort((a,b)=>distance(h,a)-distance(h,b)) : clinics;
+    for (const b of nearby) {
+      const n = Math.min(waiting, b.patientLimit - b.patients);
+      b.patients += n;
+      waiting -= n;
+      if (!waiting) {
+        h.clinic = true;
+        break;
       }
+    }
     s.healthShort += waiting;
     h.school = s.objects.some(
-      (b) => b.type === "school" && b.cond > 0 && distance(b, h) < 24,
+      (b) => b.type === "school" && b.cond > 0,
     );
 
     h.environment = exposure(h, factories);

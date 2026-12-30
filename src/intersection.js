@@ -1,17 +1,20 @@
+import { turnAway } from "./detour.js";
 import { atDistance, dist } from "./roads.js";
 import { obstructed, half } from "./spacing.js";
 import { ITEMS } from "./config.js";
 
 // Keep references out of saved vehicles and route graphs.
 const boxes = new WeakMap(), movements = new WeakMap();
+const retreats = new WeakMap(), waiting = new WeakMap();
 const live = c => !c.queued && !c.done && !c.loading && c.status !== "Parked" &&
   !c.onRamp && !(c.lift > 0.5);
-const pathOf = c => c.route?.points || c.path ||
+const pathOf = c => c.route?.points || c.detour || c.path ||
   (c.status === "Leaving" ? c.road?.departure : c.road?.arrival);
 
-export function cover(lights, posts) {
+export function cover(lights, posts, streets) {
   for (const j of lights) {
     j.officer = null;
+    j.streets = streets;
     if (j.ped || j.highway) continue;
     for (const post of posts) {
       if (!post.cond || dist(j,post) > ITEMS[post.type].radius) continue;
@@ -47,9 +50,19 @@ function exitBlocked(c, cars, distance, dx, dz) {
 export function entryGap(j,c,d,dx,dz) {
   const box=boxes.get(j);
   if (!box || d>4.4 + Math.max(0,half(c)-1) || d<3.25 || c.onRamp || c.lift>0.5) return Infinity;
+  const last=retreats.get(c);
+  if (last?.j===j && last.blocker && live(last.blocker) &&
+      box.cars.includes(last.blocker) && dist(last.blocker,last)<0.65 && !last.turned)
+    return Math.max(0,d-3.75);
   if (box.owner===c) return Infinity;
-  if (!box.owner && !box.occupied && !box.reverse &&
-      !exitBlocked(c,box.cars,d+3.4,dx,dz)) {
+  if (!box.owner && !box.occupied && !box.reverse) {
+    if (exitBlocked(c,box.cars,d+3.4,dx,dz)) {
+      const queue=waiting.get(c);
+      if (!queue || queue.j!==j) waiting.set(c,{j,since:box.time});
+      else queue.seen=box.time;
+      return Math.max(0,d-3.75);
+    }
+    waiting.delete(c);
     box.owner=c;
     box.age=0;
     return Infinity;
@@ -63,6 +76,17 @@ export function watch(j,cars,dt) {
   if (!box) boxes.set(j,box={age:0});
   box.cars=cars;
   box.age+=dt;
+  box.time=(box.time||0)+dt;
+  // If the exit queue persists, turn before entering the conflict area.
+  // Replan between movement ticks, never midway through a pose update.
+  for (const c of cars) {
+    const q=waiting.get(c);
+    if (q?.j!==j || q.tried || !live(c) || !pathOf(c) ||
+        !(box.time-q.seen<0.5) || dist(c,j)>5 ||
+        box.time-q.since<(j.officer?2:5)) continue;
+    q.tried=true;
+    if (turnAway(c,j,j.streets,cars)) waiting.delete(c);
+  }
   const inside=cars.filter(c=>live(c) && dist(c,j)<3.3);
   box.occupied=inside.length>0;
   if (box.owner && (!cars.includes(box.owner) || !live(box.owner) ||
@@ -82,10 +106,14 @@ export function watch(j,cars,dt) {
       continue;
     }
     m.still+=dt;
-    if (m.still<timeout || !cars.some(o=>o!==c && live(o) &&
+    if (m.still<timeout || m.hold>0) continue;
+    const blocker=cars.find(o=>o!==c && live(o) &&
       dist(c,o)<half(c)+half(o)+1.25 &&
       (o.x-c.x)*Math.sin(c.angle)+(o.z-c.z)*Math.cos(c.angle)>0 &&
-      Math.cos(c.angle-o.angle)<0.75)) continue;
+      Math.cos(c.angle-o.angle)<0.75);
+    if (!blocker) continue;
+    const prior=retreats.get(c);
+    if (prior?.j===j && prior.blocker===blocker && dist(prior,blocker)<0.65) continue;
     // When the tail is packed, first make space one driver at a time.
     // Only enlist stopped followers in the same lane, never cross traffic.
     let driver=c;
@@ -103,6 +131,7 @@ export function watch(j,cars,dt) {
     if (driver!==c) {
       movements.set(driver,{j,x:driver.x,z:driver.z,remaining:2.5,still:0,helper:true});
     }
+    if (driver===c) retreats.set(c,{j,blocker,x:blocker.x,z:blocker.z});
     box.reverse=driver;
     box.owner=null;
     m.remaining=4.6;
@@ -148,7 +177,11 @@ export function reverseIfNeeded(c,dt,traffic) {
   }
   if (!next || m.remaining<=0 || (!m.helper && dist(c,m.j)>3.85)) {
     box.reverse=null;
+    const last=retreats.get(c);
+    if (!m.helper && last && dist(c,m.j)>3.4)
+      last.turned=turnAway(c,m.j,m.j.streets,traffic);
     m.hold=m.helper?4:1.2;
+    if (!m.helper && last && last.turned) m.hold=0.45;
     m.still=0;
   }
   return true;

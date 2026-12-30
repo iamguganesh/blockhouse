@@ -195,6 +195,7 @@ export function layout(objects) {
     lights,
     entries,
     ramps: [...ramps.values()],
+    streets: objects.filter(o=>["road","circle","bridge"].includes(o.type)),
     posts: objects.filter(o=>o.type==="trafficPost" || o.type==="trafficHQ"),
     bridges: objects.filter((o) => o.type === "bridge"),
     time: 0,
@@ -410,7 +411,7 @@ function passingLanes(h, entries, lanes, cars, freight, dt) {
 export function step(net, cars, seconds, others = [], state) {
   const { h, entries } = net;
   if (!h || !seconds) return;
-  cover(net.lights,net.posts || []);
+  cover(net.lights,net.posts || [],net.streets);
   const count = Math.ceil(seconds * 20),
     dt = seconds / count;
   const lanes = [[], [], [], []];

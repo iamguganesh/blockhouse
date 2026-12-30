@@ -8,6 +8,7 @@ export function assess(s) {
   const services = s.objects.filter(
     (o) => o.cond && ["security", "firehouse", "park"].includes(o.type),
   );
+  const police = services.some(b=>b.type==="security");
   const queues = s.objects.filter(
     (o) => o.type === "road" && o.load > 100 && o.cond,
   );
@@ -49,8 +50,8 @@ export function assess(s) {
       22 * supplied("water") +
       22 * supplied("solar") +
       (o.clinic ? 10 : 0) +
-      (o.rich || near("security", 14) ? 10 : 0) +
-      (near("firehouse", 19) ? 6 : 0) +
+      (o.rich || police ? 10 : 0) +
+      (services.some(b=>b.type==="firehouse") ? 6 : 0) +
       (near("park", 15) ? 7 : 0) +
       (o.hall ? 8 : 0) +
       (o.school ? 5 : 0) -

@@ -27,7 +27,7 @@ import { evacuate, bunkerCapacity, isQuake } from "./bunkers.js";
 import { quakeDust } from "./quakeView.js";
 import { dailyReport, businessReport, retailSummary } from "./dailyReport.js";
 import { toss, binLimit } from "./life.js";
-import { loadSack, cargoMotion } from "./models.js";
+import { loadSack, cargoMotion, transitVehicle } from "./models.js";
 import {
   plotCount,
   plotLimit,
@@ -1078,13 +1078,13 @@ function bankPanel(bank, page = 0) {
     ],
   );
 }
-const errandFleet = [], cabFleet = [];
+const errandFleet = [], cabFleet = [], schoolFleet = [];
 function shoppingTraffic(dt) {
   const net=through.net();
   const riders=active.filter(p=>p.shopCar).concat(neighbourhood.riders());
   const cars=riders.map(p=>p.shopCar);
   net.shoppingCars=cars;
-  let shown=0, taxis=0;
+  let shown=0, taxis=0, shuttles=0;
   if (cars.length) {
     const traffic=[...cars,...(net.visitors || []).filter(c=>!cars.includes(c)),...(net.buses || []),...(state.trips || []),
       ...Object.values(state.vehicles).filter(c=>["Arriving","Leaving"].includes(c.status))];
@@ -1094,11 +1094,11 @@ function shoppingTraffic(dt) {
       if (ride.cab && ride.done) state.cabTrips=(state.cabTrips||0)+1;
       const c=p.shopCar;
       if(!c || c.queued) continue;
-      const pool=c.cab?cabFleet:errandFleet;
-      const index=c.cab?taxis++:shown++;
+      const pool=c.schoolBus?schoolFleet:c.cab?cabFleet:errandFleet;
+      const index=c.schoolBus?shuttles++:c.cab?taxis++:shown++;
       if (!pool[index]) {
-        const m=new THREE.Group();
-        car(m,0,0,c.cab?0xffbc27:[0x416f85,0xc98137,0xf4f0e3][index%3],0,c.cab?4:index%4);
+        const m=c.schoolBus?transitVehicle("Bus",0xeaa524):new THREE.Group();
+        if(!c.schoolBus) car(m,0,0,c.cab?0xffbc27:[0x416f85,0xc98137,0xf4f0e3][index%3],0,c.cab?4:index%4);
         scene.add(m);
         pool.push(m);
       }
@@ -1109,6 +1109,7 @@ function shoppingTraffic(dt) {
       m.position.set(c.x,height(c.x,c.z)+0.13+(c.lift||0),c.z);
     }
   }
+  for(let i=shuttles;i<schoolFleet.length;i++) schoolFleet[i].visible=false;
   for(let i=taxis;i<cabFleet.length;i++) cabFleet[i].visible=false;
   for(let i=shown;i<errandFleet.length;i++) errandFleet[i].visible=false;
 }
@@ -2365,6 +2366,7 @@ function doing(p) {
   if (p.movingIn) return "Moving in";
   const action=indoorAction(p,b,state.clock);
   if(action) return action+" · "+label(b);
+  if (p.shopCar?.schoolBus && b) return (p.shopCar.queued?"Waiting for school bus to ":"School bus to ")+label(b);
   if (p.shopCar?.cab && b) return (p.shopCar.queued ? "Cab booked to " : "In a cab to ") + label(b);
   if (p.shopCar && b) return (p.shopCar.queued ? "Waiting for a car to " : "Riding to ") + label(b);
   if (p.plan === "Shopping" && p.path?.length && b) return "Walking to " + label(b);
@@ -4731,9 +4733,7 @@ function refresh() {
             ? 18
             : 7,
       );
-    if (build.type === "university") highlight(build, 50);
-    if (build.type === "school" || build.type === "clinic")
-      highlight(build, build.type === "clinic" ? 22 : 24);
+
     const ok =
         fits(build) &&
         (build.type !== "bin" || build.curb) &&
@@ -5194,8 +5194,9 @@ function refresh() {
         !!needed("graveyard"),
       ]);
     }
-    if (o.type === "clinic" || o.type === "school")
-      highlight(o, o.type === "clinic" ? 22 : 24);
+    if (teaching(o.type) || ["security","firehouse","clinic"].includes(o.type))
+      html += "<small>Citywide service · Connect by road" +
+        (o.type==="school" ? " · Automatic school bus for long trips" : "") + "</small>";
     const service = protections.find((r) => r.type === o.type);
     if (service && o.cond && !units[o.type]) highlight(o, service.range);
     if (o.type === "shelter") {
@@ -6777,8 +6778,8 @@ renderer.setAnimationLoop((now) => {
     .lerp(overcast, cloudCover * light * 0.78)
     .lerp(gold, warm * 0.44);
   scene.fog.color.copy(scene.background);
-  scene.fog.near = 258 - 36 * mist;
-  scene.fog.far = 379 - 77 * mist;
+  scene.fog.near = (pitch<0.32 ? 247 : 258) - 36 * mist;
+  scene.fog.far = (pitch<0.32 ? 326 : 379) - 77 * mist;
   hemi.intensity = 0.71 + light * (0.88 - 0.24 * cloudCover);
   hemi.color
     .setHex(0x829feb)
@@ -6834,7 +6835,7 @@ renderer.setAnimationLoop((now) => {
     badges.render(cam,now,true);
     return;
   }
-  badges.render(cam,now,!!(state.hideBadges || build || demolishing || tracking || follow || screen));
+  badges.render(cam,now,!!(pitch<0.32 || state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage();
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   skyMotion(reduced ? 0 : now * 0.001, light, clock);
@@ -6910,6 +6911,23 @@ for (const [t, fn] of [
   ["⟲", () => (yaw -= Math.PI / 4)],
   ["⟳", () => (yaw += Math.PI / 4)],
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],
+  ["Skyline", () => {
+    close();
+    const towers=state.objects.filter(o=>o.type==="company" || o.roomsPerFloor);
+    const sites=towers.length?towers:state.objects.filter(o=>o.units || o.type==="store");
+    if (!sites.length) return centerTown();
+    const centre=sites.reduce((p,o)=>({x:p.x+o.x/sites.length,z:p.z+o.z/sites.length}),{x:0,z:0});
+    const anchor=sites.reduce((a,b)=>Math.hypot(a.x-centre.x,a.z-centre.z)<
+      Math.hypot(b.x-centre.x,b.z-centre.z)?a:b);
+    pitch=0.28;
+    yaw=-0.54;
+    // Frame the roofline above the middle of the screen while keeping the
+    // camera's ground target usable for panning and picking.
+    const back=towers.length?15:6;
+    target.set(anchor.x-back*Math.sin(yaw),0,anchor.z-back*Math.cos(yaw));
+    cam.zoom=Math.min(towers.length?0.88:1.22,cam.right/13);
+    zoom(1);
+  }],
 ]) {
   const b = document.createElement("button");
   b.textContent = t;

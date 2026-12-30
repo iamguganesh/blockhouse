@@ -106,7 +106,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
     "Healthcare",
     patients + (s.healthShort || 0),
     health,
-    "Place a clinic near homes",
+    "Connect a clinic to the road network",
     "clinic",
     s.healthShort,
   );
@@ -114,7 +114,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
     "School seats",
     students + (s.schoolShort || 0),
     schools,
-    "Build a school near families",
+    "Connect a school to the road network",
     "school",
     s.schoolShort,
   );

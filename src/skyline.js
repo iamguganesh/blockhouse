@@ -21,7 +21,7 @@ export function skyline(o, group, window) {
     level = o.level || 1;
   const variant = office ? officeStyle(o.x, o.z) : Math.abs(Math.round(o.x * 7 + o.z * 11)) % 3;
   const floors = office
-    ? [5, 3, 6, 4, 7, 3][variant] + level * 2
+    ? [6, 3, 7, 4, 9, 3][variant] + level * 2 + (variant===4?level:0)
     : Math.min(14, o.floors + level - 1);
   const [glazing, frame, band, mullion, setback] = offices[variant];
   const stone = office ? frame : [0xe3dfce, 0xe2d2c5, 0xe3e9ea][variant],
@@ -92,6 +92,24 @@ export function skyline(o, group, window) {
             box(ink, 0, y + step * 0.83, s * (w / 2 + 0.02), w, 0.17, 0.05);
             box(ink, s * (w / 2 + 0.02), y + step * 0.83, 0, 0.05, 0.17, w);
           }
+        }
+      }
+      if (office && [0,2,4].includes(variant)) {
+        // Articulated vertical piers and a recessed mechanical crown.
+        const width=size(2), rise=(floors-4)*step;
+        for (const side of [-1,1]) {
+          for (const k of [-0.46,-0.23,0,0.23,0.46]) {
+            box(frame,width*k,0.28+2*step+rise/2,side*(width/2+0.065),
+              0.063,rise,0.095);
+            box(frame,side*(width/2+0.065),0.28+2*step+rise/2,width*k,
+              0.095,rise,0.063);
+          }
+        }
+        if (variant===4) {
+          box(ink,0,top+0.68,0,3.08,1.19,3.08);
+          for (let i=0;i<6;i++) box(frame,0,top+0.34+i*0.16,0,3.14,0.045,3.14);
+          box(glass,0,top+1.73,0,2.36,0.96,2.36);
+          box(frame,0,top+2.24,0,2.49,0.1,2.49);
         }
       }
       if (office && (variant===2 || variant===5)) {

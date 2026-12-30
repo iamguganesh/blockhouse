@@ -1,4 +1,4 @@
-import { appointment, sessionType, clinicRange, completeSession, sessionState } from "./sessions.js";
+import { appointment, sessionType, completeSession, sessionState } from "./sessions.js";
 import { seeking } from "./dailyLife.js";
 import { tileAt } from "./land.js";
 import { homeDrive } from "./driveways.js";
@@ -356,8 +356,7 @@ function choices(s, p, home, u, open, crowd, booking) {
     if (plan) return [plan, rest];
   }
   if (hour >= 8 && hour < 15) {
-    const care = p.health<80 && open.filter(b=>b.type==="clinic" &&
-      distance(home,b)<=clinicRange(b)).sort((a,b)=>
+    const care = p.health<80 && open.filter(b=>b.type==="clinic").sort((a,b)=>
       distance(home,a)-distance(home,b)+3*((crowd.get(a.id)||0)-(crowd.get(b.id)||0)))[0];
     if (p.health < 80 && care)
       return [
@@ -368,6 +367,7 @@ function choices(s, p, home, u, open, crowd, booking) {
     if (school && s.day % 7 < 6)
       return [{ b: school, action: "In class", why: "School day" }, rest];
   }
+  if (hour >= 15 && p.plan==="In class" && !p.memorial && distance(home,p)>24) return [rest];
   const workplace = p.job && open.find((o) => o.id === p.job);
   if (workplace && hour >= 8 && hour < (workplace.type === "store" ? 13 : 16)) {
     const offset = ((p.id % 5) - 2) * 0.55;
@@ -824,7 +824,7 @@ export function routines(s) {
       const bunker = evacuation.get(p);
       if (p.shopCar) {
         if (!bunker && open.some(b=>b.id===p.dest) &&
-            (!p.shopCar.cab || p.shopCar.streets===streets)) continue;
+            (!(p.shopCar.cab || p.shopCar.schoolBus) || p.shopCar.streets===streets)) continue;
         delete p.shopCar;
         delete p.path;
       }
@@ -884,7 +884,7 @@ export function routines(s) {
         (p.plan === "Festival" && s.festival?.status !== "live") ||
         (hour === 16 && s.festival?.status === "live") ||
         (seeking(p) && hour===13+p.id%2 && p.searchDay!==s.day && !p.path?.length) ||
-        (p.campus && hour === 8) ||
+        (p.campus && hour === 8) || (p.plan==="In class" && hour>=15) ||
         (p.outing && !p.path?.length && p.until<stamp) ||
         (p.job &&
           (hour === 8 ||
@@ -940,12 +940,17 @@ export function routines(s) {
         const errand = !same && (action === "Shopping" ||
           (action === "Home" && previous?.type === "store"));
         const from = previous || o;
-        const cab = !same && !finish && p.age>=16 && from!==b &&
+        const schoolRide = !same && from!==b && distance(start,from)<12 &&
+          (b.type==="school" || (from.type==="school" && b===o)) &&
+          distance(start,b)>24 && !transitNearby(start,b);
+        const familyRide = !same && from!==b && distance(start,from)<12 && p.age<16 &&
+          b.type==="clinic" && distance(start,b)>24 && !transitNearby(start,b);
+        const cab = !schoolRide && !same && !finish && p.age>=16 && from!==b &&
           distance(start,from)<10 && distance(start,b)>(wet(s.weather)?14:24) &&
           !transitNearby(start,b) && !["Festival","Moving in"].includes(action);
         const transit=plan.outing && transitNearby(start,b);
         if (plan.outing && !cab && !transit) continue;
-        const trip = cab ? travel(start,from,b,true,plan.outing) :
+        const trip = (schoolRide || familyRide) ? travel(start,from,b,false,true) : cab ? travel(start,from,b,true,plan.outing) :
           errand && travel(start, action === "Shopping" ? o : previous, b);
         if (plan.outing && !transit && !trip?.car) continue;
         if (errand && !trip && action === "Shopping") continue;
@@ -972,7 +977,8 @@ export function routines(s) {
           } else delete p.outing;
           if (trip?.car) {
             p.shopCar = trip.car;
-            if (trip.car.cab) trip.car.streets=streets;
+            if (schoolRide) Object.assign(trip.car,{schoolBus:true,scale:0.8});
+            if (trip.car.cab || schoolRide) trip.car.streets=streets;
           }
           p.x = start.x;
           p.z = start.z;

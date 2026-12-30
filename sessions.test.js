@@ -63,10 +63,10 @@ test("Evening clinic charges only for attended checkups and respects funds and c
   assert.ok(scheduleSession(s,b));
   assert.equal(b.session.day,s.day+1);
 });
-test("Higher level clinics reach distant households, closed clinics stop accepting sessions",()=>{
+test("All clinics reach distant households, closed clinics stop accepting sessions",()=>{
   const {s,b,p}=town("clinic");
   b.x=35;p.health=69;
-  assert.equal(sessionCandidates(s,b).length,0);
+  assert.equal(sessionCandidates(s,b)[0],p);
   b.level=3;
   assert.equal(sessionCandidates(s,b)[0],p);
   routines(s);

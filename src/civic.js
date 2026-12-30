@@ -10,7 +10,7 @@ export const protections = [
     threshold: 10,
     damage: 0,
     loss: 700,
-    range: 14,
+    range: Infinity,
   },
   {
     type: "firehouse",
@@ -18,7 +18,7 @@ export const protections = [
     threshold: 35,
     damage: 30,
     loss: 1400,
-    range: 19,
+    range: Infinity,
   },
   {
     type: "pump",

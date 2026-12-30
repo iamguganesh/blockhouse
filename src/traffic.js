@@ -31,7 +31,7 @@ export function overlaps(a, b) {
 function advance(c, dt, visible, bridges, signals) {
   if (reverseIfNeeded(c,dt,visible)) return;
   const arriving = c.status === "Arriving";
-  const path = arriving ? c.road.arrival : c.road.departure;
+  const path = c.detour || (arriving ? c.road.arrival : c.road.departure);
   const goal = path[c.index],
     d = dist(c, goal);
   const reverse = !!goal.reverse;
@@ -120,6 +120,7 @@ function advance(c, dt, visible, bridges, signals) {
   }
   if (++c.index === path.length) {
     c.braking = false;
+    delete c.detour;
     c.status = arriving ? "Parked" : "Away";
     c.velocity = 0;
   }

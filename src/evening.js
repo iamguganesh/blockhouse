@@ -110,7 +110,7 @@ export function eveningTrips(s, map, launch) {
       const target = targets.find(
         (o) =>
           distance(base, o) > 3 &&
-          distance(base, o) < 90 &&
+          (police || distance(base, o) < 90) &&
           attempts++ < 8 &&
           (path = map()(base, o))?.length > 1,
       );

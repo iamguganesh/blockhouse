@@ -182,7 +182,7 @@ export function routeUtilities(s) {
       if (!stops.some((b) => dist(b, o) <= 30)) o.missing.push("Transit line");
       if (
         (s.peak >= 12000 || !s.peak) &&
-        !campuses.some((b) => dist(b, o) <= 50)
+        !campuses.some(b=>b.cond>0)
       )
         o.missing.push("University");
     }

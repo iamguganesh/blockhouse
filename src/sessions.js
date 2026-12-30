@@ -5,7 +5,6 @@ export const sessionFee = 25;
 export const teaching = type => type==="school" || type==="university";
 export const sessionType = b => teaching(b.type) ? "Tutoring" : "Evening checkup";
 export const sessionHour = b => teaching(b.type) ? 16 : 18;
-export const clinicRange = b => b.level>=3 ? 42 : 22;
 export function sessionState(s,b) {
   if(!b.session) return "None";
   const elapsed=(s.day-b.session.day)*24+s.clock-sessionHour(b);
@@ -17,8 +16,7 @@ export function sessionCandidates(s,b) {
   const taken=new Set(s.objects.flatMap(o=>o.session?.day===day ? o.session.ids : []));
   const candidates=[];
   for(const home of s.objects) {
-    if(!home.units || (b.type==="clinic" &&
-        Math.hypot(home.x-b.x,home.z-b.z)>clinicRange(b))) continue;
+    if(!home.units) continue;
     for(const unit of home.units) for(const p of unit.family||[]) {
       if(p.movingIn || taken.has(p.id)) continue;
       if(teaching(b.type) ? p.campus===b.id : p.age>=6 && p.health<100)
