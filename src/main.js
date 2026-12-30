@@ -4460,11 +4460,11 @@ function tilePanel() {
       hud();
       reset();
     },!n || (!b.erase && cost>state.money)],
-    ...Object.keys(finishes).map(name=>[name,()=>{
+    ...(b.erase?[]:Object.keys(finishes).map(name=>[name,()=>{
       b.finish=name;b.erase=false;
       b.batch.forEach(q=>q.finish=name);
       tilePanel();
-    },b.erase || b.finish===name]),
+    },b.finish===name])),
     ...(!b.erase ? [
       [b.area?"Single tile":"Fill area",()=>{b.area=!b.area;reset();}],
       [b.snap?"Snap on":"Snap off",()=>{b.snap=!b.snap;tilePanel();}],
@@ -4487,9 +4487,18 @@ function tilePanel() {
   ]);
   const row=$("panel").lastElementChild;
   row.classList.add("paverTools");
-  for(const btn of row.children) if(finishes[btn.textContent]){
-    btn.dataset.finish=btn.textContent;
-    btn.setAttribute("aria-pressed",String(!b.erase && b.finish===btn.textContent));
+  if(!b.erase) {
+    const palette=document.createElement("div");
+    palette.className="paverPalette";
+    row.prepend(palette);
+    for(const btn of [...row.children]) {
+      const name=btn.textContent;
+      if(!finishes[name]) continue;
+      btn.dataset.finish=name;
+      btn.setAttribute("aria-pressed",String(b.finish===name));
+      finishes[name].forEach((color,i)=>btn.style.setProperty("--tone"+i,"#"+color.toString(16).padStart(6,"0")));
+      palette.append(btn);
+    }
   }
 }
 function pickPaver(p) {
@@ -4516,7 +4525,8 @@ function pickPaver(p) {
         pavers:[...(state.pavers||[]),...current]};
       const target=b.snap?snapPaver(plan,p,b.a):{x:p.x,z:p.z,a:b.a};
       const q=fitPaver(plan,target,through.net().ramps);
-      if(!q) return note("Tap an unpaved spot away from water and traffic");
+      if(!q || (!b.area && !tileAtPoint([q],p)))
+        return note("Tap exposed ground outside the building");
       q.finish=b.finish;
       if(b.area) b.anchor=q;
       b.batch=[...current,q];

@@ -22,14 +22,14 @@ test("single tiles line up with a rotated curb, and adjacent tiles share edges",
 });
 
 test("yard paving persists separately from the home, protects roads and water, and limits fills",()=>{
-  const s=createCity(),p={x:9,z:-22,a:0};
+  const s=createCity(),p={x:13,z:-22,a:0};
   s.objects.push(make("flat",9,-22),make("road",5,-22,Math.PI/2,14));
   assert.ok(canPave(s,p));
   assert.ok(!canPave(s,{...p,x:5}));
   assert.ok(!canPave(s,{...p,x:1000}));
   assert.ok(!canPave(s,p,[[{...p,lift:0}]]));
   assert.equal(paverArea(p,{x:42,z:-4}).length,0);
-  s.pavers=paverArea(p,{x:12,z:-25}).map(q=>({...q,finish:"Brick"}));
+  s.pavers=paverArea(p,{x:16,z:-25}).map(q=>({...q,finish:"Brick"}));
   const copy=normalize(JSON.parse(JSON.stringify(s)));
   assert.deepEqual(copy.pavers,s.pavers);
   const scene=new Scene(),render=pavingLayer(scene);
@@ -84,4 +84,49 @@ test("a sliver between two rows can be filled and erased independently",()=>{
   assert.equal(tileAtPoint([...s.pavers,q],at(10.7)),q);
   assert.equal(tileAtPoint([q],at(10.8)),undefined);
   assert.equal(fitPaver({...s,pavers:[...s.pavers,q]},at(10.6)),null);
+});
+
+import {finishes} from "./src/pavers.js";
+test("house walls, porches and steps cut only the covered part out of a tile",()=>{
+  for(const a of [0,0.61]){
+    const h={...make("flat",9,-22,a),style:0};
+    const at=(u,v)=>({x:h.x+u*Math.cos(a)+v*Math.sin(a),z:h.z-u*Math.sin(a)+v*Math.cos(a),a});
+    const state={objects:[h]};
+    assert.equal(fitPaver(state,at(0,0)),null);
+    const edge=fitPaver(state,at(1.5,0));
+    assert.ok(edge.cuts);
+    assert.equal(pavingCost([edge]),2);
+    assert.ok(tileAtPoint([edge],at(1.99,0)));
+    assert.ok(!tileAtPoint([edge],at(1.87,0)));
+    const steps=fitPaver(state,at(-0.89,2.25));
+    assert.ok(!tileAtPoint([steps],at(-0.89,2.22)));
+    assert.ok(tileAtPoint([steps],at(-0.89,2.48)));
+  }
+});
+test("compact, narrow, detached and apartment homes mask new and pre-existing tiles",()=>{
+  for(const [lotW,lotD,roomsPerFloor,offset] of [[1.8,4,0,0.8],[3.8,5.8,0,-1],[5.8,7.8,0,1],[3.8,3.8,0,0],[6,6,5,-1]]){
+    const h={...make("flat",9,-22),lotW,lotD,roomsPerFloor,style:3};
+    const p={x:9,z:-22+offset,a:0,finish:"Slate"};
+    const state={objects:[h],pavers:[p]};
+    const scene=new Scene(),render=pavingLayer(scene);
+    render(state);
+    assert.equal(scene.getObjectByName("Paving tiles")?.count||0,0);
+    assert.equal(scene.getObjectByName("Cut paving"),undefined);
+    render({...state,objects:[]});
+    assert.equal(scene.getObjectByName("Paving tiles").count,5);
+    assert.equal(state.pavers[0],p);
+  }
+});
+test("all nine tile finishes retain their color and cuts after saving",()=>{
+  const state=createCity();
+  state.objects.push({...make("flat",9,-22),style:0});
+  assert.equal(Object.keys(finishes).length,9);
+  for(const finish of Object.keys(finishes)){
+    const tile=fitPaver(state,{x:10.6,z:-22,a:0,finish});
+    const saved=normalize(JSON.parse(JSON.stringify({...state,pavers:[tile]})));
+    assert.deepEqual(saved.pavers,[tile]);
+    const scene=new Scene();
+    pavingLayer(scene)(saved);
+    assert.ok(scene.getObjectByName("Cut paving").geometry.attributes.color.array.every(Number.isFinite));
+  }
 });

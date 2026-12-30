@@ -1,3 +1,4 @@
+import { cottageSize } from "./houseBase.js";
 import { foundationTiles } from "./paving.js";
 import { miniature } from "./miniatures.js";
 import { gardenTree } from "./trees.js";
@@ -28,14 +29,8 @@ export function compactHome(parent, o, glass) {
     [0xa26c55, 0x584a43],
     [0xe1d8c9, 0x515961],
   ][style];
-  const setback = Math.min(0.31, d * 0.16),
-    front = d / 2 - setback;
-  const rear = Math.min(1.12, d * 0.2),
-    back = -d / 2 + rear;
-  const length = front - back,
-    main = Math.min(1.72, length);
-  const top = 0.11 + floors * 0.79,
-    span = w * 0.86;
+  const {setback,front,rear,back,length,main,span}=cottageSize(w,d);
+  const top = 0.11 + floors * 0.79;
   const fenced = seed % 5 < 2;
   const yard = assembly(
     parent,

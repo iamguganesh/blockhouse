@@ -1,3 +1,4 @@
+import { houseSize } from "./houseBase.js";
 import { compactHome, compactWorkplace } from "./compact.js";
 import { tree } from "./trees.js";
 export { tree, treeSeason } from "./trees.js";
@@ -1608,10 +1609,9 @@ export function model(o, exits = [], profile) {
       apron(-0.16 * w, 0.44, 0xbcb8ab, 0.06);
     const house = sub(b, 0, 0, 0);
     // A larger plot adds garden space instead of inflating the roof.
-    const span = Math.min(w, 5.8 + ((o.style || 0) % 3) * 0.45),
-      depth = Math.min(d, 5.4 + ((o.style || 0) % 4) * 0.38);
+    const { span, depth, z } = houseSize(o,w,d);
     if (!o.shell) garden(b, o, w, d, span, depth);
-    house.position.z = (d - depth) / 2;
+    house.position.z = z;
     house.scale.set(
       span / 5,
       Math.min(1.15, Math.max(0.77, span / 5)),

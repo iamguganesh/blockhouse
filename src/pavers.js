@@ -1,3 +1,4 @@
+import { houseBase } from "./houseBase.js";
 import * as T from "three";
 import { box2, height } from "./config.js";
 import { estatePlan } from "./estates.js";
@@ -8,6 +9,12 @@ export const finishes = {
   Stone: [0x92928b,0xb3aea0,0xa5a399,0x888981],
   Brick: [0x9c5038,0xba6947,0xc78059,0xa05c44],
   Concrete: [0xc9c7bc,0xd3d1c6,0xc2c1b7,0xcacac0],
+  Sandstone: [0xd7ae76,0xe2c493,0xca9f68,0xdfbb87],
+  Slate: [0x4e6678,0x627a89,0x516977,0x718491],
+  Ivory: [0xede5ce,0xf6efd9,0xe6decb,0xf1ebda],
+  Sage: [0x829585,0x9aa995,0x768a7a,0x8f9f88],
+  Rose: [0xb47670,0xc58a7b,0xb07368,0xd5a094],
+  Charcoal: [0x383b40,0x44474a,0x303438,0x3e4246],
 };
 export const tilePrice=10;
 function relative(o,p) {
@@ -100,11 +107,11 @@ function shell(o) {
   const {w,d}=box2(o);
   // Match the inset shop foundation and the shell within a graded yard.
   if(o.type==="store") return rectangle(0,-0.38*d/3.9,4.67*w/5,2.82*d/3.9);
-  if(["company","factory","flat"].includes(o.type) && o.lotW>=5 && o.lotD>=5) {
+  if(["company","factory"].includes(o.type) && o.lotW>=5 && o.lotD>=5) {
     const {x,z,span,depth}=estatePlan(o);
     return rectangle(x,z,span,depth);
   }
-  if(o.type==="flat") return null;
+
   return rectangle(0,0,w,d);
 }
 export function fitPaver(state,p,ramps=[]) {
@@ -122,8 +129,9 @@ export function fitPaver(state,p,ramps=[]) {
     if(["tree","lamp","bench","bin","fence"].includes(o.type)) continue;
     const {w,d}=box2(o);
     if(Math.hypot(o.x-p.x,o.z-p.z)>Math.hypot(w,d)/2+0.71) continue;
-    const mask=shell(o);
-    if(mask) remove(o,mask);
+    if(o.type==="flat") {
+      for(const bounds of houseBase(o)) remove(o,rectangle(...bounds));
+    } else remove(o,shell(o));
     if(!result.length) return null;
   }
   for(const o of state.pavers||[]) {
@@ -148,8 +156,21 @@ export function pavingLayer(scene) {
   const cutMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
   let mesh, offcuts;
   function render(state,preview=[],erase=false){
-    const placed=state.pavers||[];
-    const tiles=erase?placed:placed.concat(preview);
+    // Recheck older saves and paving laid before a house was built.
+    // Keep the original tiles intact in case the home is later moved.
+    const residential={objects:state.objects.filter(o=>o.type==="flat")};
+    const marked=new Set(preview);
+    const pending=new Set(), tiles=[];
+    for(const original of state.pavers||[]) {
+      const visible=fitPaver(residential,original);
+      if(!visible) continue;
+      tiles.push(visible);
+      if(erase && marked.has(original)) pending.add(visible);
+    }
+    if(!erase) for(const q of preview) {
+      tiles.push(q);
+      pending.add(q);
+    }
     if(mesh) {scene.remove(mesh);mesh.dispose();mesh=null;}
     if(offcuts) {scene.remove(offcuts);offcuts.geometry.dispose();offcuts=null;}
     if(!tiles.length) return;
@@ -159,7 +180,7 @@ export function pavingLayer(scene) {
     mesh.receiveShadow=true;
     scene.add(mesh);
     const homes=state.objects.filter(o=>["flat","store","company","factory"].includes(o.type));
-    const pending=new Set(preview);
+
     const elevations=new Map();
     for(const q of tiles) {
       let top=height(q.x,q.z)+0.095;
@@ -232,7 +253,8 @@ export function pavingLayer(scene) {
       const active=pending.has(q), palette=finishes[q.finish];
       const line=active?(erase?0xe33632:0x13dfb0):0x585853;
       deck(0,0,1,1,-0.105,line);
-      const rows=q.finish==="Brick"?4:q.finish==="Stone"?2:1;
+      const rows=["Brick","Rose"].includes(q.finish)?4:
+        ["Stone","Sandstone","Slate","Sage"].includes(q.finish)?2:1;
       const pad=active?0.12:0.034;
       for(let i=0;i<rows;i++){
         // Half bricks on alternating rows make a continuous running bond.
