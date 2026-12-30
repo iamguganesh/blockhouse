@@ -1753,3 +1753,40 @@ header button:hover,
 #panel .paverTools button {padding:6px 9px;font-size:12px}
 #panel .paverTools .paverPalette button[aria-pressed=true] {opacity:1;color:white;background:#146657;box-shadow:inset 0 0 0 2px #38cea7}
 #panel .catalog .paverCard i {position:static; width:48px; border-radius:4px}
+
+body.filming > :is(header,#tools,#bar,#panel,#view,#pulse,#district,#note,#celebrate,#debug) {
+  display:none!important;
+}
+#panorama:not([hidden]) {
+  position:fixed;inset:0;z-index:8;touch-action:none;color:white;
+  background:linear-gradient(#091d3254,transparent 19%,transparent 77%,#0713248c);
+}
+#panorama button {
+  color:#f1f7ff;border:1px solid #e5fbff38;background:#0b202ecf;
+  padding:11px 14px;border-radius:11px;cursor:pointer;font-size:13px;
+}
+#panorama .leaveFilm {position:absolute;right:14px;top:calc(16px + env(safe-area-inset-top))}
+.filmCaption {position:absolute;left:18px;top:calc(18px + env(safe-area-inset-top));display:grid;gap:4px;pointer-events:none;text-shadow:0 1px 5px #072032a3}
+.filmCaption span {font-size:10px;letter-spacing:2.7px;font-weight:800}
+.filmCaption b {font-size:clamp(22px,4vw,34px);letter-spacing:-.6px}
+.filmCaption small {font-size:12px}
+.filmTools {position:absolute;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:#0a182490;border-radius:16px}
+#panorama .filmTools button:last-child {background:#eefff5;color:#0e3e41}
+@media(max-width:365px){#panorama button{padding:10px 8px;font-size:12px}}
+
+#mapKey:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:9px;
+  position:fixed; bottom:calc(19px + env(safe-area-inset-bottom));
+  left:215px; padding:9px 11px; background:#102b39ef; color:#f4fafa;
+  border:1px solid #e6ffff28; border-radius:13px;
+  box-shadow:0 4px 16px #0c24353d; z-index:2;
+}
+#mapKey span {font-size:11px}
+#mapKey span:before {content:"";background:var(--swatch);display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+#mapKey button {font-size:11px;padding:5px 7px;background:#25526a;color:white}
+@media(max-width:1150px){
+  #mapKey:not([hidden]){left:10px;bottom:calc(136px + env(safe-area-inset-bottom));max-width:calc(100vw - 20px)}
+}
+@media(min-width:1151px){#mapKey:not([hidden]){bottom:110px}}
+body.filming #mapKey,#panel:not([hidden]) ~ #mapKey,#district.expanded ~ #mapKey {display:none!important}
+.filmTools button[aria-pressed=true]{background:#16695f!important}

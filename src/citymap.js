@@ -228,5 +228,6 @@ export function citymap(jump, showReports) {
     picker.onchange();
     block.classList.add("expanded");
   };
+  update.mode=()=>modes[layer];
   return update;
 }

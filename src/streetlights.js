@@ -8,7 +8,7 @@ const key = (r, sign) => [r.x + sign*r.len/2*Math.cos(r.a),
 
 // Follow degree-two joins (including reversed segments), measuring the very
 // same sampled pavement centerline that is rendered through a bend.
-export function streetlights(objects, pattern = patterns[1], profiles = roadProfiles(objects)) {
+export function streetlights(objects, pattern = patterns[1], profiles = roadProfiles(objects), spacing=20) {
   const roads = objects.filter(r => r.type==="road" && !r.highway && !r.tunnel && r.cond!==0);
   const nodes = new Map(), visited = new Set(), result = [];
   for (const r of roads) for (const sign of [-1,1]) {
@@ -54,7 +54,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
       ({r,sign}=next);
     }
     if (length<4) return;
-    const count=Math.max(1,Math.round(length/20)), pitch=length/count;
+    const count=Math.max(1,Math.round(length/spacing)), pitch=length/count;
     for (const side of pattern===patterns[2] ? [1] : [-1,1]) {
       let j=0;
       for (let i=0;i<count;i++) {
@@ -76,7 +76,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
           const u=x-o.x,v=z-o.z,c=Math.cos(o.a),s=Math.sin(o.a);
           return Math.abs(u*c-v*s)<o.len/2 && Math.abs(u*s+v*c)<box2(o).d/2;
         })) continue;
-        result.push({type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side,base:height(x,z)+(span.r.wide?0.17:["sand","gravel"].includes(span.r.surface)?0.12:0.16)});
+        result.push({paved:!["sand","gravel"].includes(span.r.surface),type:"lamp",x,z,a:Math.atan2(side*dz,-side*dx),at,side,base:height(x,z)+(span.r.wide?0.17:["sand","gravel"].includes(span.r.surface)?0.12:0.16)});
       }
     }
   }

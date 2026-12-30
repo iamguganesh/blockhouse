@@ -95,6 +95,15 @@ pavementMaterial.onBeforeCompile = shader => {
       vec3 amber=vec3(1.,.755,.515);
       // Let the pavement colour and albedo show through the light.
       outgoingLight+=lamp*amber*(.027+diffuseColor.rgb*.48);
+      // Fine mineral grain and faint wheel wear stay fixed to the surface.
+      if(road.w>0. && pavingId<.5){
+        vec2 grit=floor(road.xy*19.);
+        float grain=fract(sin(dot(grit,vec2(41.21,37.47)))*1621.);
+        float track=abs(fract(abs(gutter.y)/1.1)-.5);
+        float wear=1.-smoothstep(.035,.125,abs(track-.26));
+        float nearView=1.-smoothstep(.035,.14,length(fwidth(road.xy)));
+        outgoingLight*=1.05-.1*wear+nearView*(grain-.5)*.21;
+      }
       // Use world coordinates to keep courses continuous across junctions.
       if(pavingId>.5){
         vec2 scale=pavingId<1.5 ? vec2(.52,.34) :

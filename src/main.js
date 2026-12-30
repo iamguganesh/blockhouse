@@ -1,3 +1,6 @@
+import { plantingSites, avenues } from "./avenues.js";
+import { planningView } from "./planning.js";
+import { panorama } from "./panorama.js";
 import { sessionState, sessionFee, sessionType, sessionHour, teaching, scheduleSession, sessionCandidates } from "./sessions.js";
 import { interiorView } from "./interiors.js";
 import { indoorAction, entranceProgress, seeking } from "./dailyLife.js";
@@ -292,6 +295,7 @@ const scene = new THREE.Scene(),
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const feel = feedback({ scene, terrain: height, play: sound.play, reduced });
 const lens = diorama();
+const film = panorama(scene,reduced);
 const preview = placementGhost(
   scene,
   (spec) =>
@@ -410,7 +414,7 @@ lg.rotateX(-Math.PI / 2);
     const bank = bankDistance(x, z);
     p.setY(i, bank < 0 ? Math.max(-3, bank * 1.5) : height(x, z));
     c.set(
-      inside(WOODS, x, z, 1) ? 0x465c39 : p.getY(i) > 4 ? 0x72764d : 0x858e53,
+      inside(WOODS, x, z, 1) ? 0x445b3d : p.getY(i) > 4 ? 0x727857 : 0x87955f,
     ).offsetHSL(
       Math.sin(x * 0.31 + z * 0.17) * 0.012,
       0,
@@ -439,6 +443,7 @@ land.receiveShadow = true;
 const world = new THREE.Group();
 const grade = gradeLots(scene, grass, lg);
 const showPipes = sewerView(scene);
+const plantAvenues=avenues(scene);
 const renderLamps = lampView(scene, model({type:"lamp",x:0,z:0,a:0}));
 const transport = transportView(scene);
 let lines = [],
@@ -471,10 +476,11 @@ function groundCover() {
   blockedPlant=footprintTest(surfaces,0.25);
   lastView=null;
 }
-function trimFoliage() {
+function trimFoliage(now) {
+  const viewpoint=film.active ? film.camera : cam;
   const low = state.graphics === "low";
   if (
-    lastView &&
+    lastView && lastView.film===film.active && (!film.active || now-lastView.now<130) &&
     lastView.low === low &&
     lastView.yaw === yaw &&
     lastView.pitch === pitch &&
@@ -482,10 +488,10 @@ function trimFoliage() {
     Math.hypot(lastView.x - target.x, lastView.z - target.z) < 3
   )
     return;
-  lastView = { low, yaw, pitch, zoom: cam.zoom, x: target.x, z: target.z };
-  cam.updateMatrixWorld();
+  lastView = { low, yaw, pitch, film:film.active, now, zoom: cam.zoom, x: target.x, z: target.z };
+  viewpoint.updateMatrixWorld();
   view.setFromProjectionMatrix(
-    viewMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+    viewMatrix.multiplyMatrices(viewpoint.projectionMatrix, viewpoint.matrixWorldInverse),
   );
   showTerrain(view, low);
   for (const f of foliage) {
@@ -1223,6 +1229,8 @@ function draw() {
   const exits = through.rebuild(state.objects, fixtures).entries.map(j => j.x - h.x);
   groundCover();
   renderLamps(lamps);
+  plantAvenues(state.streetTrees===false ? [] :
+    plantingSites(state.objects,fixtures,through.net(),profiles));
   pools.invalidate(lamps);
   retainModels(world, state.objects, (o, old) => {
     const profile = profiles.get(o),
@@ -5396,6 +5404,11 @@ function bar() {
       if (name === "Zones" && state.zones?.some((z) => z.grid))
         options.push(["Pending zones", zoningQueue]);
       if (name === "Roads") options.push(["Tolls", tollTool], ["Tiles",openTiles],
+        ["Street trees · "+(state.streetTrees===false?"Off":"On"),()=>{
+          state.streetTrees=state.streetTrees===false;
+          close();draw();save(state);
+          note(state.streetTrees?"Planted paved streets":"Street trees hidden");
+        }],
         ["Streetlights · " + (state.lampPattern || patterns[1]), () => {
           panel("<b>Streetlights</b><small>Local streets · approximately 20 m apart along each side. Applies to existing and new roads.</small>", [
             ...patterns.map(pattern => [pattern, () => {
@@ -5844,8 +5857,8 @@ function tap(x, y) {
   });
   refresh();
 }
-let yaw = 0,
-  pitch = 0.84;
+let yaw = -0.41,
+  pitch = 0.77;
 const zoom = (f) => {
   cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, 0.25, 7);
   cam.updateProjectionMatrix();
@@ -6386,6 +6399,13 @@ addEventListener("pagehide", () => save(state));
 let lastShadow = -Infinity,
   last = performance.now();
 routines(state);
+const renderPlan = planningView(o=>{
+  close();
+  target.set(o.x,0,o.z);
+  cam.zoom=1;
+  zoom(1);
+  focus(o);
+});
 const updateAtlas = citymap((x, z) => {
   close();
   target.set(x, 0, z);
@@ -6514,7 +6534,8 @@ renderer.setAnimationLoop((now) => {
   through.net().buses = buses;
   const previousTolls = state.tollIncome;
   shoppingTraffic(dt*speed);
-  through(state, dt * speed, buses, cam);
+  if (film.active) film.move(dt,state);
+  through(state, dt * speed, buses, film.active ? film.camera : cam);
   through.net().visitors = through.cars().filter((c) => c.route);
   through.net().visitors.push(...through.net().shoppingCars.filter(c=>!c.done && !c.queued));
   if (through.net().van) through.net().visitors.push(through.net().van);
@@ -6727,12 +6748,13 @@ renderer.setAnimationLoop((now) => {
       refresh();
     else if (screen && !$("deathReport")) screen();
   }
-  const extent = (Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
+  const origin=film.active?film.camera.position:target;
+  const extent = film.active?155:(Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
   for (const g of world.children) {
-    const d2 = (g.position.x - target.x) ** 2 + (g.position.z - target.z) ** 2;
+    const d2 = (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2;
     g.visible = !g.userData.property || d2 < extent * extent;
     if (!g.visible) continue;
-    const far = d2 > 625 || cam.zoom < 0.65 || state.graphics === "low";
+    const far = film.active ? d2>3600 : d2 > 625 || cam.zoom < 0.65 || state.graphics === "low";
     if (far !== g.userData.far) {
       g.userData.far = far;
       g.traverse((m) => {
@@ -6797,12 +6819,13 @@ renderer.setAnimationLoop((now) => {
     target.z + 250 * Math.cos(yaw) * Math.cos(pitch),
   );
   cam.lookAt(target);
+  const focus=film.active?film.focus:target;
   sun.position.set(
-    target.x - 23 * Math.cos(angle),
+    focus.x - 23 * Math.cos(angle),
     5 + 20 * Math.max(0, Math.sin(angle)),
-    target.z + 11,
+    focus.z + 11,
   );
-  sun.target.position.copy(target);
+  sun.target.position.copy(focus);
   if (
     sun.castShadow &&
     now - lastShadow > (state.graphics === "medium" ? 180 : 65)
@@ -6831,14 +6854,20 @@ renderer.setAnimationLoop((now) => {
   if (viewing!==roomOpen) $("view").style.visibility=viewing?"hidden":"";
   roomOpen=viewing;
   if(roomOpen) {
+    if(film.active)film.leave();
     speech.hidden=true;
     badges.render(cam,now,true);
     return;
   }
-  badges.render(cam,now,!!(pitch<0.32 || state.hideBadges || build || demolishing || tracking || follow || screen));
-  trimFoliage();
+  badges.render(cam,now,!!(film.active || state.hideBadges || build || demolishing || tracking || follow || screen));
+  trimFoliage(now);
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   skyMotion(reduced ? 0 : now * 0.001, light, clock);
+  if(film.active) {
+    speech.hidden=true;
+    film.render(renderer,light,warm,cloudCover);
+    return;
+  }
   const ghost = previewMotion();
   feel.render(
     dt,
@@ -6846,13 +6875,13 @@ renderer.setAnimationLoop((now) => {
     (renderer.domElement.height * cam.zoom) / (cam.top - cam.bottom),
     ghost,
     () => {
-      lens.render(
+      renderPlan(updateAtlas.mode(),now,state,world,()=>lens.render(
         renderer,
         scene,
         cam,
         250,
         state.graphics === "high" && !reduced,
-      );
+      ));
     },
   );
   showSpeech();
@@ -6913,20 +6942,8 @@ for (const [t, fn] of [
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],
   ["Skyline", () => {
     close();
-    const towers=state.objects.filter(o=>o.type==="company" || o.roomsPerFloor);
-    const sites=towers.length?towers:state.objects.filter(o=>o.units || o.type==="store");
-    if (!sites.length) return centerTown();
-    const centre=sites.reduce((p,o)=>({x:p.x+o.x/sites.length,z:p.z+o.z/sites.length}),{x:0,z:0});
-    const anchor=sites.reduce((a,b)=>Math.hypot(a.x-centre.x,a.z-centre.z)<
-      Math.hypot(b.x-centre.x,b.z-centre.z)?a:b);
-    pitch=0.28;
-    yaw=-0.54;
-    // Frame the roofline above the middle of the screen while keeping the
-    // camera's ground target usable for panning and picking.
-    const back=towers.length?15:6;
-    target.set(anchor.x-back*Math.sin(yaw),0,anchor.z-back*Math.cos(yaw));
-    cam.zoom=Math.min(towers.length?0.88:1.22,cam.right/13);
-    zoom(1);
+    film.open(state);
+    lastView=null;
   }],
 ]) {
   const b = document.createElement("button");
