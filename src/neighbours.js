@@ -2,7 +2,7 @@ import { localSale } from "./shops.js";
 import { errandPlanner } from "./errands.js";
 // Local trips represent statistical households. No extra census entries,
 // wages or personal records. Only request a route for a nearby occupied block.
-import { facility, route, walk } from "./life.js";
+import { facility, route, walk, binLimit } from "./life.js";
 import { person, gesture } from "./models.js";
 import { height } from "./config.js";
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
@@ -21,7 +21,7 @@ export function neighbourhoodWalkers(scene) {
       delete entry.shopCar;
     }
   }
-  function update(s, target, now, dt, lights, cars = false, overview=false) {
+  function update(s, target, now, dt, lights, cars = false, overview=false, visible=()=>true) {
     if (!s.census?.locals || s.clock < 6 || s.clock > 22) {
       clear();
       return;
@@ -34,7 +34,7 @@ export function neighbourhoodWalkers(scene) {
         (o) =>
           o.units &&
           o.population &&
-          distance(o, target) < 27 &&
+          distance(o, target) < 27 && visible(o) &&
           o.units.some((u) => u.locals),
       );
       const home = homes[index++ % homes.length];
@@ -61,7 +61,9 @@ export function neighbourhoodWalkers(scene) {
             !o.abandoned && o.marketId===home.marketId && distance(home,o)<90)
             .sort((a,b)=>distance(a,home)-distance(b,home))[0];
         const from=work && !morning?work:home;
-        const dest = shop || (work && (morning?work:home)) || places[Math.floor(Math.random() * places.length)];
+        const bin=!work && !shop && home.lastBinDay!==s.day && s.clock>=11 &&
+          s.objects.find(o=>o.type==="bin" && o.street && o.cond && o.waste<binLimit(o) && distance(o,home)<16);
+        const dest = shop || (work && (morning?work:home)) || bin || places[Math.floor(Math.random() * places.length)];
         if (dest) {
           const start = facility(from).entrance;
           const foot = (a,b) => route(s.objects,a,b,0.12,3600);
@@ -106,8 +108,9 @@ export function neighbourhoodWalkers(scene) {
     for (const p of pool) {
       if (!p.home) continue;
       const m = p.mesh;
+      m.visible=!overview && visible(p);
       if (p.shopCar && !p.path.length) {
-        m.visible=p.shopCar.queued;
+        m.visible=m.visible && p.shopCar.queued;
         continue;
       }
       if (
@@ -119,7 +122,7 @@ export function neighbourhoodWalkers(scene) {
         p.activity = "Shopping";
         m.rotation.y = p.dest.a + Math.PI;
         m.position.y = height(p.x, p.z) + 0.15;
-        gesture(m, p, null, elapsed, false);
+        if(m.visible) gesture(m, p, null, elapsed, false);
         if (p.checkout >= 1) {
           p.goal=p.home;
           p.shopCar = p.returnCar;
@@ -131,6 +134,11 @@ export function neighbourhoodWalkers(scene) {
         continue;
       }
       if (!p.path.length && p.back) {
+        if(p.goal?.type==="bin" && p.goal.waste<binLimit(p.goal)){
+          p.goal.waste++;
+          p.goal.uses=(p.goal.uses||0)+1;
+          p.home.lastBinDay=s.day;
+        }
         p.goal=p.home;
         p.path = p.back;
         p.back = null;
@@ -141,9 +149,9 @@ export function neighbourhoodWalkers(scene) {
         continue;
       }
       const waiting = walk(p, p.speed * dt, lights);
+      if(!m.visible) continue;
       m.position.set(p.x, height(p.x, p.z) + 0.15, p.z);
       m.rotation.y = p.angle || 0;
-      m.visible = !overview;
       p.raining = s.weather === "Rain";
       gesture(m, p, null, elapsed, !waiting);
     }

@@ -154,6 +154,9 @@ export function routeUtilities(s) {
     for (const grid of new Set(roads.values())) grid[key].push(supply);
     s.importsUsed[key]=supply;
   }
+  const event=s.streetEvent;
+  const outage=event?.kind==="outage" && event.end>s.day*24+s.clock &&
+    s.objects.find(o=>o.id===event.road);
   const markets = [];
   for (const o of s.objects.filter(privateLot)) {
     const grid = link(o);
@@ -167,12 +170,13 @@ export function routeUtilities(s) {
     o.roadConnected = !!grid;
     o.marketId = grid?.id;
     o.serviceDemand = demand;
-    o.connected = served(grid, demand);
+    const blackout=outage && (o.roadId ? o.roadId===outage.id : dist(project(outage,o),o)<6);
+    o.connected = !blackout && served(grid, demand);
     o.missing = [];
     if (!grid) o.missing.push("Road to highway");
     for (const k of keys) {
       let need = demand[k],
-        available = grid ? remaining(grid, k) : 0;
+        available = grid && !(blackout && k==="solar") ? remaining(grid, k) : 0;
       if (available < need) o.missing.push(utilities[k].name);
       if (o.units)
         o.supplies[k] = { need, received: available >= need ? need : 0, available };

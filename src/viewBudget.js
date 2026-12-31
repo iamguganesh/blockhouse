@@ -161,13 +161,19 @@ export function cityWindow(scene, dimensions) {
     blocks.setMatrixAt(count,matrix);
     blocks.setColorAt(count++,tint.setHex(color));
   }
-  function simplify(root,o,box) {
+  function simplify(root,o,box,distant) {
     const {w,d}=dimensions(o);
     const y=root.children[0]?.position.y || 0, h=Math.max(.6,box.max.y-y);
     const tower=o.roomsPerFloor || o.type==="company";
     const wall=o.type==="factory"?0x966950:o.type==="company"?0x526c77:
       o.type==="store"?0xb48a69:[0xcdb89e,0xb9b8a8,0xb68062][(o.style||0)%3];
     const x=o.x,z=o.z,W=w*(tower ? .8 : .76),D=d*(tower ? .8 : .74);
+    if(distant && !tower){
+      // Muted roofs recede behind the taller skyline at map scale.
+      part(o,x,y+h*.42,z,W,h*.84,D,0xb4b6a4);
+      part(o,x,y+h*.89,z,W,h*.1,D,o.units?0x948980:0x99a09b);
+      return;
+    }
     part(o,x,y-.21,z,w,.54,d,0x929686);
     const style=tower && landmark(o);
     if(style==="Harbour spire"){
@@ -218,8 +224,9 @@ export function cityWindow(scene, dimensions) {
       const visible=film || view.intersectsBox(extent.copy(box).expandByScalar(5));
       const proxy=visible && overview && !!(o.units || ["company","factory","store"].includes(o.type));
       root.userData.overview=proxy;
-      root.visible=visible && !proxy;
-      if(proxy) simplify(root,o,box);
+      root.visible=visible && !proxy && !(overview && pixels<7 &&
+        ["lamp","bench","tree","bin","fence"].includes(o.type));
+      if(proxy) simplify(root,o,box,pixels<7);
     }
     if(blocks){
       blocks.count=count;

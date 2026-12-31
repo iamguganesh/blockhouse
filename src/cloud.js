@@ -94,6 +94,10 @@ if(configured && typeof window!=="undefined"){
 }
 
 const googlePending="blockhouse-google-return";
+export async function setPassword(password){
+  const {error}=await auth().updateUser({password});
+  if(error) throw error;
+}
 export const linkedGoogle=()=>session?.user.identities?.some(i=>i.provider==="google");
 export async function googleAvailable(){
   if(!configured || !navigator.onLine) return false;

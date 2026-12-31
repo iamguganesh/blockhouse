@@ -125,9 +125,26 @@ export function friendsMenu(state,panel,close,note){
     googleOption(false);
     const email=input("email","Email"),password=input("password","Password");
   }
+  function passwordMenu(){
+    panel("<b>Set a Blockhouse password</b><small>Use your Google email and this separate password for the same city account. Choose a unique password of at least 10 characters.</small>",[
+      ["Save password",async()=>{
+        if(field.value.length<10 || field.value!==confirm.value) return note("Check password length and matching entries");
+        try{
+          await cloud.setPassword(field.value);
+          cloudMenu();
+          note("Password saved · Your Friend ID stays the same");
+        }catch(e){
+          note(e.code==="reauthentication_needed"?"Sign in again with Google first":"Password could not be saved. Try a different password or sign in again.");
+        }
+      }],["Back",cloudMenu]
+    ]);
+    const field=input("password","New Blockhouse password"),confirm=input("password","Repeat password");
+    field.autocomplete=confirm.autocomplete="new-password";
+  }
   function cloudMenu(){
     if(!cloud.signedIn()) return account();
     panel("<b>"+(cloud.guest()?"Guest account":cloud.linkedGoogle()?"Google linked":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
+      ...(cloud.linkedGoogle() && !cloud.guest() ? [["Set email password",passwordMenu]] : []),
       ["Publish city",run(async()=>{
         const code=await cloud.publish(await encodeVisit(state));
         invite(base()+"#friend="+code);

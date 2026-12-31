@@ -1,3 +1,5 @@
+import { nearby } from "./nearby.js";
+import { closureGap } from "./streetLife.js";
 import { cover, watch, entryGap, reverseIfNeeded } from "./intersection.js";
 import { mapVenues, visitVenues } from "./hospitality.js";
 import { laneGap, obstructed } from "./spacing.js";
@@ -285,7 +287,7 @@ export function control(j, cars, dt) {
   }
   if (
     opposite &&
-    j.elapsed >= (j.officer
+    j.elapsed >= (!current ? 1.2 : j.officer
       ? Math.max(1.6, Math.min(7, 3 + current * 0.75 - opposite))
       : Math.max(2.5, Math.min(10, 4 + current - opposite * 0.8)))
   ) {
@@ -293,9 +295,13 @@ export function control(j, cars, dt) {
     j.elapsed = 0;
   }
 }
+const lightIndex=new WeakMap();
+const bounds=o=>({x:o.x,z:o.z,rx:18,rz:18});
 export function stopGap(net, p, dx, dz) {
-  let gap = Infinity;
-  for (const j of net.lights) {
+  let gap = closureGap(net.closure,p,dx,dz);
+  let signals=lightIndex.get(net.lights);
+  if(!signals) lightIndex.set(net.lights, signals=nearby(net.lights,bounds));
+  for (const j of signals(p)) {
     const x = j.x - p.x,
       z = j.z - p.z,
       d = x * dx + z * dz;
@@ -422,7 +428,8 @@ export function step(net, cars, seconds, others = [], state) {
     for (const c of cars) if (!c.route) lanes[c.lane].push(c);
     passingLanes(h, entries, lanes, cars, freight, dt);
     const local = cars.filter((c) => c.route).concat(others);
-    for (const j of net.lights) control(j, local, dt);
+    const around=net.lights.length>=12 ? nearby(local,bounds) : ()=>local;
+    for (const j of net.lights) control(j, around(j), dt);
     // Open a gap in a dense outer lane after a sustained wait. Pace the
     // approaching driver upstream so the ramp can clear without a red light.
     const waiting = local.filter(o => o.route && o.mergeWait > 3);
@@ -485,7 +492,8 @@ export function step(net, cars, seconds, others = [], state) {
             // Prefer a free route over one containing a stopped queue.
             // Rotate equivalent choices to distribute new arrivals.
             const load = r => local.reduce((sum,o)=>sum+
-              (o.route===r ? (o.v<1 ? 5 : 1) : 0),0);
+              (o.route===r ? (o.v<1 ? 5 : 1) : 0),
+              net.closure && r.points.some(p=>dist(p,net.closure)<2.5) ? 1000 : 0);
             let choice = choices[entry.index % choices.length];
             for (const option of choices)
               if (load(option)<load(choice)) choice=option;

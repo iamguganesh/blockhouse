@@ -1120,6 +1120,7 @@ export function resolveVisits(s) {
           [a, c],
           [c, a],
         ]) {
+          p.socialSince=s.day; p.lonely=false;
           p.lastSocial = stamp;
           p.relations[q.id] = Math.min(100, (p.relations[q.id] || 0) + 2);
         }
@@ -1233,6 +1234,7 @@ export function resolveVisits(s) {
           p.partner = q.id;
           if (p.lastSocial !== stamp)
             p.relations[q.id] = Math.min(100, (p.relations[q.id] || 0) + 3);
+          p.socialSince=s.day; p.lonely=false;
           p.lastSocial = stamp;
         }
       }
@@ -1287,6 +1289,7 @@ export function resolveVisits(s) {
             -100,
             Math.min(100, (p.relations[q.id] || 0) + delta),
           );
+          if(delta>0){p.socialSince=s.day; p.lonely=false;}
           p.mood = Math.max(-50, Math.min(20, p.mood + delta));
         }
         if (!(b.type === "park" && hour >= 15 && hour < 20 && event(s)))

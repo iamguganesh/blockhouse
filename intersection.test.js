@@ -95,3 +95,11 @@ test("a packed approach makes space from the back without despawning cars",()=>{
   assert.ok(tailBacked);
   assert.ok(cars.every(c=>c.done));
 });
+
+test("a lone driver at the stop line clears its own detector",()=>{
+  const j=junction(),driver=car(-3.26,0),net={lights:[j]};
+  control(j,[driver],.05);
+  assert.equal(stopGap(net,driver,1,0),Infinity);
+  const other=car(-4,0);
+  assert.equal(stopGap(net,other,1,0)<Infinity,true);
+});

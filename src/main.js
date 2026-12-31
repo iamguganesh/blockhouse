@@ -1,3 +1,5 @@
+import {streetScene} from "./streetScene.js";
+import {curbBins,streetEvent,streetHour,eventNames} from "./streetLife.js";
 import {connection} from "./offline.js";
 import {friendsMenu,watchSave} from "./friends.js";
 import { officeStyles, apartmentStyles } from "./landmarks.js";
@@ -454,7 +456,13 @@ const world = new THREE.Group();
 const selectCity=cityWindow(scene,box2);
 const visibleShows=[];
 const carBounds=new THREE.Sphere(new THREE.Vector3(),5);
+const incident=streetScene(scene);
+const cloudVeil=document.createElement("div");
+cloudVeil.style.cssText="position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse 39% 20% at 9% 24%,#f8fcffac,transparent),radial-gradient(ellipse 28% 13% at 32% 19%,#ffffff85,transparent),radial-gradient(ellipse 43% 19% at 87% 70%,#e5f0fca3,transparent),radial-gradient(ellipse 25% 11% at 68% 76%,#fcfeff82,transparent)";
+document.body.append(cloudVeil);
+const overviewMode=()=>!film.active && cam.zoom<=.34;
 function carInView(c){
+  if(overviewMode()) return false;
   if(!lastView || film.active) return true;
   carBounds.center.set(c.x,height(c.x,c.z)+(c.lift||0),c.z);
   return view.intersectsSphere(carBounds);
@@ -498,7 +506,7 @@ function groundCover() {
 function trimFoliage(now) {
   const viewpoint=film.active ? film.camera : cam;
   const pixels=innerHeight*cam.zoom/(2*cam.top);
-  const detail=film.active || !!build || demolishing || updateAtlas.mode()!=="Districts";
+  const detail=film.active || (!!build && !linearTool()) || demolishing || updateAtlas.mode()!=="Districts";
   const low = state.graphics === "low" || (!film.active && pixels<12);
   if (
     lastView && lastView.detail===detail && lastView.film===film.active && (!film.active || now-lastView.now<130) &&
@@ -514,7 +522,7 @@ function trimFoliage(now) {
   view.setFromProjectionMatrix(
     viewMatrix.multiplyMatrices(viewpoint.projectionMatrix, viewpoint.matrixWorldInverse),
   );
-  const density=world.children.length>160?Math.min(pixels,cam.zoom*23):pixels;
+  const density=overviewMode()?Math.min(pixels,6):world.children.length>160?Math.min(pixels,cam.zoom*23):pixels;
   selectCity(world.children,view,detail?Infinity:density,film.active);
   updateVisibleLots();
   showTerrain(view, low);
@@ -716,6 +724,9 @@ let active = [],
   properties;
 function updateRoads() {
   const net = through.net();
+  const event=streetEvent(state);
+  incident(event);
+  net.closure=event?.kind==="works" ? event.road : null;
   net.busy = roadLoads(
     state.objects,
     state.census.population,
@@ -818,47 +829,6 @@ function sync() {
     }
   }
 }
-const binLayer = new THREE.Group();
-scene.add(binLayer);
-const binShape = new THREE.BoxGeometry(0.58, 0.69, 0.55),
-  lidShape = new THREE.BoxGeometry(0.66, 0.11, 0.62);
-const binBase = new THREE.MeshLambertMaterial({ color: 0x235748 });
-const binLid = new THREE.MeshLambertMaterial({ color: 0xf9b743 });
-let binBodies, binLids;
-const binTransform = new THREE.Object3D();
-function bins() {
-  let n = 0;
-  for (const o of state.objects) if (o.units && o.waste) n++;
-  if (n && (!binBodies || n > binBodies.instanceMatrix.count)) {
-    binBodies?.dispose();
-    binLids?.dispose();
-    binLayer.clear();
-    const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(n)));
-    binBodies = new THREE.InstancedMesh(binShape, binBase, capacity);
-    binLids = new THREE.InstancedMesh(lidShape, binLid, capacity);
-    binLayer.add(binBodies, binLids);
-  }
-  if (!binBodies) return;
-  let i = 0;
-  for (const o of state.objects)
-    if (o.units && o.waste) {
-      const x = o.x + 1.88 * Math.cos(o.a) + 2.7 * Math.sin(o.a),
-        z = o.z - 1.88 * Math.sin(o.a) + 2.7 * Math.cos(o.a);
-      binTransform.rotation.y = o.a;
-      binTransform.position.set(x, height(x, z) + 0.38, z);
-      binTransform.updateMatrix();
-      binBodies.setMatrixAt(i, binTransform.matrix);
-      binTransform.position.y += 0.37;
-      binTransform.updateMatrix();
-      binLids.setMatrixAt(i++, binTransform.matrix);
-    }
-  for (const mesh of [binBodies, binLids]) {
-    mesh.count = n;
-    mesh.visible = n > 0;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.boundingSphere = null;
-  }
-}
 const serviceModels = new Map();
 let tracking = null;
 const streamGeometry = new THREE.BufferGeometry();
@@ -875,7 +845,7 @@ function renderDispatch(dt) {
   }
   if (cartModel) {
     const cart = state.cart;
-    cartModel.visible = !!cart;
+    cartModel.visible = !!cart && carInView(cart);
     if (cart) {
       cartModel.position.set(cart.x, height(cart.x, cart.z) + 0.21, cart.z);
       cartModel.rotation.y = cart.a;
@@ -1272,6 +1242,7 @@ function smoke(time) {
   if (n) puffs.instanceMatrix.needsUpdate = true;
 }
 function draw() {
+  curbBins(state);
   drawPaving();
   neighbourhood.clear();
   factories = state.objects.filter((o) => o.type === "factory");
@@ -1866,7 +1837,6 @@ let previousThanks, displayedShows;
 function hud() {
   displayedShows = state.showIncome;
   checkGoals();
-  bins();
   for (const o of state.objects)
     if (o.type === "landfill" || o.type === "graveyard") {
       const full =
@@ -2034,7 +2004,7 @@ const fits = (b) =>
   ) &&
   !state.objects.some(
     (o) =>
-      o !== b.original &&
+      o !== b.original && !(o.type==="bin" && o.street) &&
       !(o.type === "road" && !o.highway && b.type === "gate") &&
       !(b.type === "road" && (o.type === "gate" || o.type === "tree")) &&
       !((b.type === "path" || woodedLot(b)) && o.type === "tree") &&
@@ -2576,7 +2546,7 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : p.regionalJob ? p.regionalJob.role+" · "+p.regionalJob.town+" · "+cash(110+(p.degree?45:p.diploma?15:0))+"/shift after fare<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : p.regionalJob ? p.regionalJob.role+" · "+p.regionalJob.town+" · "+cash(110+(p.degree?45:p.diploma?15:0))+"/shift after fare<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}${p.lonely?" · Lonely · Seeking company":""}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         p.away ? (commuterRide(p)?"Follow shuttle":"Region") : "Follow",
@@ -3933,7 +3903,7 @@ function capacityBar(n, max, title) {
 function garbageDesk() {
   close();
   screen = garbageDesk;
-  const types = ["landfill", "recycling", "bin"];
+  const types = ["landfill", "recycling"];
   const bases = state.objects.filter(
     (o) => o.type !== "bin" && types.includes(o.type),
   );
@@ -3944,7 +3914,7 @@ function garbageDesk() {
       waiting +
       " kg waiting · " +
       trips.length +
-      " trucks on duty</small><small>Trucks leave automatically from either facility, 06:00–21:00. Snap bins to the curb. Connect homes and bins by road.</small>",
+      " trucks on duty</small><small>Trucks leave automatically from either facility, 06:00–21:00. Each street shares a curb bin. Trucks also collect household waste.</small>",
     [
       ...types.map((type) => [ITEMS[type].name, () => placeService(type)]),
       ...trips.map((t) => [tripStatus(state, t), () => watchTrip(t)]),
@@ -5983,6 +5953,15 @@ function maintenanceDesk() {
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.<small id=connection></small>", [
+    ["Street news",()=>{
+      const e=streetEvent(state);
+      const details={works:"Traffic waits or takes another route during repairs.",outage:"Buildings on this street have lost power.",fair:"Neighbours are meeting here.",theft:e?.officer?"Police are investigating · ₹15 loss":"No security post available · ₹60 loss"};
+      const title=e?eventNames[e.kind]+" · until "+String(e.end%24).padStart(2,"0")+":00":"No active incident";
+      panel("<b>"+title+"</b><small>"+(e?details[e.kind]:state.streetLog?.result||"Streets are quiet.")+"</small>",[
+        ...(e?[["Find street",()=>{close();target.set(e.road.x,0,e.road.z);zoom(2/cam.zoom);}]]:[]),
+        ["Back",()=>$("menu").click()]
+      ]);
+    }],
     ["Friends",()=>friendsMenu(state,panel,close,note)],
     ...installOptions(panel, close, note),
     [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
@@ -6514,8 +6493,9 @@ function showSpeech() {
     ) + "px";
   speech.style.top = ((1 - projected.y) * innerHeight) / 2 + "px";
 }
+const pace=p=>p.plan==="Jogging"?4.1:p.trait==="Active"?3.3:p.trait==="Quiet"?2.4:2.9;
 const actors = new THREE.Group(),
-  figures = new Map();
+  figures = new Map(), offTime=new WeakMap();
 scene.add(actors);
 const neighbourhood = neighbourhoodWalkers(scene);
 const baseColors = lg.attributes.color.array.slice();
@@ -6748,6 +6728,11 @@ function daily() {
   save(state);
 }
 function hour() {
+  const bulletin=streetHour(state);
+  if(bulletin){
+    settle(state);
+    note(bulletin);
+  }
   const h = Math.floor(state.clock);
   evacuate(state);
   state.weather = forecast(state.day, h);
@@ -6960,7 +6945,7 @@ renderer.setAnimationLoop((now) => {
   const previousTolls = state.tollIncome;
   shoppingTraffic(dt*speed);
   if (film.active) film.move(dt,state);
-  through(state, dt * speed, buses, film.active ? film.camera : cam);
+  through(state, dt * speed, buses, film.active ? film.camera : cam,overviewMode());
   collectors.update(speed ? dt : 0);
   through.net().visitors = through.cars().filter((c) => c.route);
   through.net().visitors.push(...through.net().shoppingCars.filter(c=>!c.done && !c.queued));
@@ -6985,7 +6970,7 @@ renderer.setAnimationLoop((now) => {
         $("festivalGuests").textContent = state.festival.guests.length;
       hud();
     }
-    transport.frame(lines, viewLine);
+    transport.frame(lines, viewLine,carInView);
     if (viewLine) {
       const current = lines.find((r) => r.line.id === viewLine),
         out = $("riders");
@@ -7009,7 +6994,7 @@ renderer.setAnimationLoop((now) => {
     const tracked = lines.find((r) => r.line.id === trackingLine && !r.error);
     if (tracked) target.set(tracked.x, 0, tracked.z);
   }
-  van.visible = !!state.shuttle?.path;
+  van.visible = !!state.shuttle?.path && !overviewMode();
   if (van.visible) {
     const { x, z, angle, rise, slope } = vanPose(state.shuttle);
     van.position.set(
@@ -7021,7 +7006,7 @@ renderer.setAnimationLoop((now) => {
     van.rotation.set(-slope, angle, 0, "YXZ");
     van.scale.setScalar(0.79);
   }
-  neighbourhood.update(state,target,now,dt*speed,through.net().lights,true,cam.zoom<.38 && !film.active);
+  neighbourhood.update(state,target,now,dt*speed,through.net().lights,true,(cam.zoom<.38 || linearTool()) && !film.active,carInView);
   if(localFollow){
     if(!localFollow.home) districtTrips();
     else {
@@ -7042,6 +7027,24 @@ renderer.setAnimationLoop((now) => {
     }
   for (const p of list) {
     let m = figures.get(p);
+    const hidden=p!==follow && !carInView(p);
+    const elapsed=(offTime.get(p)||0)+dt*speed;
+    if(hidden){
+      if(m) m.visible=false;
+      if(elapsed<.24){offTime.set(p,elapsed);continue;}
+      offTime.delete(p);
+      const walking=p.path?.length;
+      if(walking){
+        walk(p,elapsed*pace(p),through.net().lights);
+        if(!p.path.length) arrived=true;
+      }else if(toss(state,p,properties.get(p.dest)?.o,elapsed)) schedule(state);
+      else if(p.checkout!=null && p.activity==="Shopping"){
+        p.checkout=Math.min(1,p.checkout+elapsed/4);
+        p.carryBag=p.checkout>=.5;
+      }
+      continue;
+    }
+    offTime.delete(p);
     const uniform = p.plan==="Street maintenance" ? "factory" :
       p.plan === "Working" && p.job ? properties.get(p.job)?.o.type : undefined;
     if (
@@ -7064,15 +7067,7 @@ renderer.setAnimationLoop((now) => {
     const walking = p.path?.length;
     const waiting = walk(
       p,
-      dt *
-        speed *
-        (p.plan === "Jogging"
-          ? 4.1
-          : p.trait === "Active"
-            ? 3.3
-            : p.trait === "Quiet"
-              ? 2.4
-              : 2.9),
+      elapsed*pace(p),
       through.net().lights,
     );
     if (walking && !p.path.length) arrived = true;
@@ -7211,11 +7206,11 @@ renderer.setAnimationLoop((now) => {
   scene.fog.color.copy(scene.background);
   scene.fog.near = (pitch<0.32 ? 247 : 258) - 36 * mist;
   scene.fog.far = (pitch<0.32 ? 326 : 379) - 77 * mist;
-  if (!film.active && cam.zoom<.25) {
-    const range=1-.25**(.25/cam.zoom-1);
-    scene.fog.near+=range*115;
-    scene.fog.far+=range*250;
-  }
+  const aerialHaze=film.active ? 0 : THREE.MathUtils.smoothstep(.52-cam.zoom,0,.29);
+  scene.fog.near-=aerialHaze*39;
+  scene.fog.far+=aerialHaze*94;
+  const opacity=(aerialHaze*.54).toFixed(2);
+  if(cloudVeil.style.opacity!==opacity) cloudVeil.style.opacity=opacity;
   hemi.intensity = 0.84 + light * (0.66 + 0.19 * cloudCover);
   hemi.color
     .setHex(0x879fcc)
@@ -7280,7 +7275,7 @@ renderer.setAnimationLoop((now) => {
     badges.render(cam,now,true);
     return;
   }
-  badges.render(cam,now,!!(film.active || state.hideBadges || build || demolishing || tracking || follow || screen));
+  badges.render(cam,now,!!(overviewMode() || film.active || state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage(now);
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   skyMotion(reduced ? 0 : now * 0.001, light, clock);

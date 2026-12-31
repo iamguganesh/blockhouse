@@ -83,9 +83,14 @@ export function transportView(scene) {
         for (const leg of plan.legs)
           if (leg.from < leg.to) trace(overlay, leg.path, plan.mode);
     },
-    frame(lines, viewLine) {
+    frame(lines, viewLine, visible=()=>true) {
       for (const r of lines) {
         if (r.error) continue;
+        r.mesh.visible=visible(r);
+        if(!r.mesh.visible){
+          if(r.marker) r.marker.visible=false;
+          continue;
+        }
         r.mesh.position.set(
           r.x,
           r.mode === "Rail"

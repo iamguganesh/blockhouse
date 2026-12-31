@@ -59,7 +59,7 @@ export function entryGap(j,c,d,dx,dz) {
       return Math.max(0,d-3.75);
     }
   if (box.owner===c) return Infinity;
-  if (!box.owner && !box.occupied && !box.reverse) {
+  if (!box.owner && (!box.occupied || box.sole===c) && !box.reverse) {
     if (exitBlocked(c,box.cars,d+3.4,dx,dz)) {
       const queue=waiting.get(c);
       if (!queue || queue.j!==j) waiting.set(c,{j,since:box.time});
@@ -97,6 +97,8 @@ export function watch(j,cars,dt) {
   }
   const inside=cars.filter(c=>live(c) && dist(c,j)<3.3);
   box.occupied=inside.length>0;
+  // A lone driver on the detector boundary must not yield to itself.
+  box.sole=inside.length===1 ? inside[0] : null;
   if (box.owner && (!cars.includes(box.owner) || !live(box.owner) ||
       dist(box.owner,j)>6.2 || (!inside.includes(box.owner) && box.age>1.8)))
     box.owner=null;

@@ -254,7 +254,7 @@ export function rendezvous(s, residents) {
     !s.community ||
     s.festival?.status === "live" ||
     wet(s.weather) ||
-    s.clock < (s.day === 1 ? 16 : 16 + (s.day % 5)) ||
+    s.clock < (s.day === 1 || s.streetEvent?.kind==="fair" ? 16 : 16 + (s.day % 5)) ||
     s.clock >= 22 ||
     s.meetingDay === s.day
   )
@@ -273,7 +273,7 @@ export function rendezvous(s, residents) {
       p.history,
   );
   if (ready.length < 2) return;
-  const a = ready[Math.floor(Math.random() * ready.length)];
+  const a = ready.find(p=>p.lonely) || ready[Math.floor(Math.random() * ready.length)];
   const b = ready
     .filter((q) => q !== a)
     .sort((u, v) => (a.relations[v.id] || 0) - (a.relations[u.id] || 0))[0];
@@ -303,7 +303,7 @@ export function rendezvous(s, residents) {
           distance * 0.4 +
           Math.random() * 6 +
           (o.id === s.lastSpot ? 11 : 0) +
-          (road ? 6 : 0),
+          (s.streetEvent?.kind==="fair" && o.id===s.streetEvent.road ? -30 : road ? 6 : 0),
       };
     })
     .filter((x) => x.distance < (x.o.type === "shore" ? 44 : 33))

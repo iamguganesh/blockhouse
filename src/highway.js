@@ -385,7 +385,7 @@ export function highwayTraffic(scene) {
   const view = new THREE.Frustum(),
     projection = new THREE.Matrix4(),
     bounds = new THREE.Sphere(new THREE.Vector3(), 2.3);
-  const update = (state, dt, buses = [], camera) => {
+  const update = (state, dt, buses = [], camera, overview=false) => {
     if (camera) {
       camera.updateMatrixWorld();
       view.setFromProjectionMatrix(
@@ -396,8 +396,8 @@ export function highwayTraffic(scene) {
       );
     }
     const r = net.h;
-    shadows.visible = markers.visible = !!r;
-    for (const m of [...parts, ...trim]) m.visible = !!r;
+    shadows.visible = markers.visible = !!r && !overview;
+    for (const m of [...parts, ...trim]) m.visible = !!r && !overview;
     if (!r) return;
     const others = [
       ...Object.values(state.vehicles || {}).filter((c) =>
@@ -409,6 +409,7 @@ export function highwayTraffic(scene) {
       ...(net.van ? [net.van] : []),
     ];
     step(net, cars, dt, others, state);
+    if(overview) return;
     for (const mesh of trim) mesh.count = 0;
     for (const { main, name, mesh, j } of lamps)
       mesh.visible = phase(j, main) === name;

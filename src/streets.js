@@ -1,3 +1,4 @@
+import { nearby } from "./nearby.js";
 import { surfaces } from "./config.js";
 import { local, contains } from "./life.js";
 export function roadside(objects, p, range = 3) {
@@ -49,25 +50,22 @@ export function roadLoads(objects, population, hour, day) {
   );
   const peak = (hour >= 7 && hour < 10) || (hour >= 16 && hour < 20);
   const busy = [];
-  for (const road of objects) {
-    if (road.type !== "road" || road.highway) continue;
+  const roads=objects.filter(o=>o.type==="road" && !o.highway);
+  const around=nearby(roads,r=>{
+    const x=r.len/2+13, z=16, c=Math.abs(Math.cos(r.a)), s=Math.abs(Math.sin(r.a));
+    return {x:r.x,z:r.z,rx:c*x+s*z,rz:s*x+c*z};
+  });
+  const loads=new Map();
+  for(const b of sources) for(const road of around(b)){
+    if(!contains(road,b,13)) continue;
+    const demand=b.units ? b.units.reduce((sum,u)=>sum+Math.sqrt(u.locals||0)*.4+
+      (u.family||[]).reduce((n,p)=>n+(day && p.lastRideDay>=day-1 ? .4 : 1),0),0)
+      : b.type==="store"?6:14;
+    loads.set(road,(loads.get(road)||0)+demand);
+  }
+  for (const road of roads) {
     let load = Math.min(40, population / 24);
-    for (const b of sources)
-      if (contains(road, b, 13))
-        load += b.units
-          ? b.units.reduce(
-              (sum, u) =>
-                sum +
-                Math.sqrt(u.locals || 0) * 0.4 +
-                (u.family || []).reduce(
-                  (n, p) => n + (day && p.lastRideDay >= day - 1 ? 0.4 : 1),
-                  0,
-                ),
-              0,
-            )
-          : b.type === "store"
-            ? 6
-            : 14;
+    load+=loads.get(road)||0;
     const capacity =
       surfaces[road.surface || "asphalt"].capacity *
       (road.level || 1) *

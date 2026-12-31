@@ -6,6 +6,7 @@ import { releasePlots } from "./zone.js";
 // or its position in the object list while the confirmation is open.
 export function demolitionPlan(s, o) {
   if (!s.objects.includes(o)) return { reason: "This selection is no longer here." };
+  if (o.type==="bin" && o.street) return {reason:"Shared bins move with their street."};
   if (o.fixed || o.highway) return { reason: "The starting highway is protected." };
   if (o.investor) return { reason: "This property belongs to an investor." };
   if (inUse(s, o)) return { reason: "This site is in use. Empty it or wait for service to finish." };

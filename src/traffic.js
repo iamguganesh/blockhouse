@@ -65,6 +65,7 @@ function advance(c, dt, visible, bridges, signals) {
       (j.x - c.x) * forward + (j.z - c.z) * across < 0
     )
       continue;
+    if (signals?.lights?.some(q=>!q.ped && !q.highway && dist(j,q)<.5)) continue;
     if (
       visible.some(
         (other) =>
@@ -103,7 +104,8 @@ function advance(c, dt, visible, bridges, signals) {
   rampPose(next, path[c.index - 1], goal, d * (1 - k), bridges);
   if (
     obstructed(c, next, visible) ||
-    visible.some((o) => o !== c && !o.external && o.status !== "Away" && overlaps(next, o))
+    visible.some((o) => o !== c && !o.external && o.status !== "Away" &&
+      overlaps(next, o) && !(overlaps(c,o) && dist(next,o)>dist(c,o)))
   ) {
     c.velocity = 0;
     c.braking = true;
@@ -147,9 +149,9 @@ export function drive(state, seconds, signals) {
   for (const c of cars) {
     if (shuttleRiders.has(c.id) || !c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
       continue;
-    if (moving.some((o) => o.status !== (commute ? "Leaving" : "Arriving")))
+    if (moving.some((o) => o.lot===c.lot && o.status !== (commute ? "Leaving" : "Arriving")))
       continue;
-    if (!commute && visible.some((o) => dist(o, c.road.arrival[0]) < 5))
+    if (!commute && visible.some((o) => !o.queued && !o.done && o.status!=="Parked" && dist(o, c.road.arrival[0]) < 5))
       continue;
     if (
       commute &&

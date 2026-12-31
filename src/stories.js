@@ -102,6 +102,12 @@ export function lifeDay(s, random = Math.random) {
       if (u.occupied)
         for (const p of u.family || []) residents.set(p.id, { p, u });
   for (const { p, u } of residents.values()) {
+    p.socialSince ??= s.day;
+    if (s.day-p.socialSince>=2 && p.age>=6) {
+      if(!p.lonely) remember(p,s.day,"Missing company and hoping to meet someone");
+      p.lonely=true;
+      p.mood=Math.max(-50,(p.mood||0)-3);
+    }
     if (!p.story) remember(p, s.day, "Settled into the neighbourhood");
     if (p.spouse && !residents.has(p.spouse)) {
       remember(p, s.day, "Said goodbye to " + p.spouseName);
@@ -220,6 +226,7 @@ export function meetFriends(a, b, place, day, hour) {
     if (plan?.day !== day || plan.friend !== friend.id || plan.place !== place.id || plan.met) continue;
     plan.met = true;
     p.mood = Math.min(20, (p.mood || 0) + 3);
+    p.socialSince=day; p.lonely=false;
     remember(p, day, "Caught up with " + friend.name + " after lunch");
   }
 }

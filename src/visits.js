@@ -51,7 +51,7 @@ function paving(o){
 export function postcard(s){
   return {v:1,east:!!s.east,clock:s.clock,day:s.day,tiles:s.tiles,
     north:s.objects.find(o=>o.highway)?.z??-51,
-    sites:s.objects.filter(o=>!o.highway).map(o=>({...site(o),
+    sites:s.objects.filter(o=>!o.highway && !(o.type==="bin" && o.street)).map(o=>({...site(o),
       ...(o.units?{people:o.units.reduce((n,u)=>n+countUnit(u),0)}:{})})),
     paving:(s.pavers||[]).map(paving)};
 }
