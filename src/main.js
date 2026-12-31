@@ -2120,6 +2120,25 @@ function clearStroke() {
 function sweep(x,y) {
   const dx=x-stroke.x,dy=y-stroke.y;
   if ((!dx && !dy) || (!stroke.started && Math.hypot(dx,dy)<8)) return;
+  if(stroke.tiles){
+    const sample=(u,v)=>{
+      ray.setFromCamera(new THREE.Vector2(u/innerWidth*2-1,1-v/innerHeight*2),cam);
+      return pickTerrain(.125);
+    };
+    const start=sample(stroke.x,stroke.y),end=sample(x,y);
+    const steps=Math.max(1,Math.ceil(start.distanceTo(end)*5));
+    for(let i=stroke.started?1:0;i<=steps;i++){
+      const q=renderPavers.tileAt(start.clone().lerp(end,i/steps));
+      if(!q || stroke.tiles.has(q)) continue;
+      stroke.tiles.add(q);
+      const highlight=new THREE.Mesh(mark.geometry,brushPaint);
+      highlight.position.set(q.x,height(q.x,q.z)+.14,q.z);
+      highlight.rotation.y=q.a;
+      brushMarks.add(highlight);
+    }
+    Object.assign(stroke,{started:true,x,y});
+    return;
+  }
   const visible=world.children.filter(g=>g.visible || g.userData.overview);
   const steps=Math.ceil(Math.hypot(dx,dy)/9);
   for(let i=stroke.started?1:0;i<=steps;i++){
@@ -4887,9 +4906,9 @@ function outdoorPoint(tool, p) {
 function drawPaving() {
   renderPavers(state,build?.paving ? build.batch : [],build?.erase);
 }
-function openTiles() {
+function openTiles(erase=false) {
   close();
-  build={type:"paver",group:"Roads",paving:true,finish:"Stone",a:0,batch:[],snap:true};
+  build={type:"paver",group:"Roads",paving:true,erase:erase===true,finish:"Stone",a:0,batch:[],snap:true};
   bar();
   tilePanel();
 }
@@ -4899,13 +4918,17 @@ function tilePanel() {
   const reset=()=>{b.anchor=null;b.batch=[];tilePanel();};
   const cost=pavingCost(b.batch);
   const action=b.erase ? "Remove "+n : "Lay "+n+" · ₹"+cost;
-  const hint=b.erase ? "Tap existing tiles to select them for removal." :
+  const hint=b.erase ? "Drag to select tiles. Tap to toggle. Two fingers move the map." :
     b.area ? (b.anchor ? "Tap the opposite corner to preview the area." : "Tap the first corner.") :
     "Tap gaps to fit tiles automatically. Tap a preview again to deselect.";
-  panel("<b>Tiles</b> · ₹"+tilePrice+"/m² · No land purchase needed<small>"+hint+"</small>",[
+  panel(b.erase ? "<b>Demolish tiles</b><small>"+hint+"</small>" : "<b>Tiles</b> · ₹"+tilePrice+"/m² · No land purchase needed<small>"+hint+"</small>",[
     [action,()=>{
       if(!n) return;
-      if(b.erase) state.pavers=state.pavers.filter(q=>!b.batch.includes(q));
+      if(b.erase) {
+        const selected=new Set(b.batch);
+        b.undo=state.pavers;
+        state.pavers=state.pavers.filter(q=>!selected.has(q));
+      }
       else {
         if(!b.batch.every(q=>canPave(state,q,through.net().ramps))) {
           note("The site changed. Select a clear spot.");
@@ -4941,7 +4964,14 @@ function tilePanel() {
         tilePanel();
       },n>1],
     ]:[]),
-    [b.erase?"Back to laying":"Erase",()=>{b.erase=!b.erase;reset();}],
+    ...(b.erase && b.undo ? [["Undo removal",()=>{
+      state.pavers=b.undo;
+      delete b.undo;
+      groundCover();
+      if(!save(state)) note("Could not save this city");
+      reset();
+    }]] : []),
+    [b.erase?"Lay tiles":"Erase",()=>{delete b.undo;b.erase=!b.erase;reset();}],
     ["Clear",reset,!n],["Done",close],
   ]);
   const row=$("panel").lastElementChild;
@@ -4963,7 +4993,7 @@ function tilePanel() {
 function pickPaver(p) {
   const b=build;
   if(b.erase) {
-    const q=tileAtPoint(state.pavers||[],p);
+    const q=renderPavers.tileAt(p);
     if(!q) return note("Tap a paving tile");
     if(b.batch.includes(q)) b.batch=b.batch.filter(t=>t!==q);
     else b.batch.push(q);
@@ -5642,7 +5672,7 @@ function demolitionPanel(o) {
   mark.visible = false;
   const done = ["Done", close];
   if (!o) {
-    panel("<b>Demolish</b><small>Tap one site or drag across several. Release to review. Use two fingers to move the map.</small>", [done]);
+    panel("<b>Demolish</b><small>Tap one site or drag across several. Release to review. Use two fingers to move the map.</small>", [["Tiles",()=>openTiles(true)],done]);
     return;
   }
   const plan = demolitionPlan(state, o);
@@ -6215,6 +6245,8 @@ el.onpointerdown = (e) => {
   if (roomOpen) return;
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
+    if(build?.paving && build.erase && e.button===0 && !e.shiftKey)
+      stroke={x:e.clientX,y:e.clientY,tiles:new Set(build.batch)};
     if(demolishing && e.button===0 && !e.shiftKey) {
       demolitionPanel();
       stroke={x:e.clientX,y:e.clientY};
@@ -6349,6 +6381,12 @@ el.onpointerup = (e) => {
   if(stroke && !multi) {
     sweep(e.clientX,e.clientY);
     const drawn=stroke.started;
+    if(drawn && stroke.tiles){
+      build.batch=[...stroke.tiles];
+      clearStroke();
+      pts.delete(e.pointerId);
+      return tilePanel();
+    }
     stroke=null;
     pts.delete(e.pointerId);
     return drawn?reviewStroke():tap(e.clientX,e.clientY);

@@ -130,3 +130,16 @@ test("all nine tile finishes retain their color and cuts after saving",()=>{
     assert.ok(scene.getObjectByName("Cut paving").geometry.attributes.color.array.every(Number.isFinite));
   }
 });
+
+test("demolition picks the original paving only on visible parts and clears stale picks",()=>{
+  const home={...make("flat",9,-22),style:0};
+  const tile={x:10.6,z:-22,a:0,finish:"Slate"};
+  const next={...tile,x:11.6};
+  const render=pavingLayer(new Scene());
+  render({objects:[home],pavers:[tile,next]},[tile],true);
+  assert.equal(render.tileAt({x:10.15,z:-22}),undefined);
+  assert.equal(render.tileAt({x:11,z:-22}),tile);
+  assert.equal(render.tileAt(next),next);
+  render({objects:[home],pavers:[]});
+  assert.equal(render.tileAt(next),undefined);
+});

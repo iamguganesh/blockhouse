@@ -155,16 +155,31 @@ export function pavingLayer(scene) {
   const dummy=new T.Object3D(), color=new T.Color();
   const cutMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
   let mesh, offcuts;
+  // Keep visible cutouts linked to their saved tile. A brush sample only
+  // needs nearby pieces, even when the city has thousands of tiles.
+  const cells=new Map(), originals=new Map();
+  const key=(x,z)=>Math.floor(x/2)+","+Math.floor(z/2);
+  function nearby(p) {
+    const list=[];
+    for(let x=-2;x<=2;x+=2) for(let z=-2;z<=2;z+=2){
+      const bucket=cells.get(key(p.x+x,p.z+z));
+      if(bucket) list.push(...bucket);
+    }
+    return list;
+  }
+  render.tileAt=p=>originals.get(tileAtPoint(nearby(p),p));
   function render(state,preview=[],erase=false){
     // Recheck older saves and paving laid before a house was built.
     // Keep the original tiles intact in case the home is later moved.
     const residential={objects:state.objects.filter(o=>o.type==="flat")};
+    cells.clear(); originals.clear();
     const marked=new Set(preview);
     const pending=new Set(), tiles=[];
     for(const original of state.pavers||[]) {
       const visible=fitPaver(residential,original);
       if(!visible) continue;
       tiles.push(visible);
+      originals.set(visible,original);
       if(erase && marked.has(original)) pending.add(visible);
     }
     if(!erase) for(const q of preview) {
@@ -182,6 +197,11 @@ export function pavingLayer(scene) {
     const homes=state.objects.filter(o=>["flat","store","company","factory"].includes(o.type));
 
     const elevations=new Map();
+    for(const q of tiles){
+      const cell=key(q.x,q.z);
+      if(!cells.has(cell)) cells.set(cell,[]);
+      cells.get(cell).push(q);
+    }
     for(const q of tiles) {
       let top=height(q.x,q.z)+0.095;
       const home=tileAtLot(homes,q);
@@ -199,7 +219,7 @@ export function pavingLayer(scene) {
       const top=elevations.get(q);
       // Join a raised foundation to the existing pavement at its actual
       // edge, so a narrow cut does not leave a vertical step at the join.
-      const neighbours=q.cuts ? tiles.filter(t=>!t.cuts &&
+      const neighbours=q.cuts ? nearby(q).filter(t=>!t.cuts &&
         Math.abs(t.x-q.x)<1.42 && Math.abs(t.z-q.z)<1.42) : [];
       const levels=new Map();
       function surface(p) {
