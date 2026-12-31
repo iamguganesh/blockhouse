@@ -215,6 +215,24 @@ export function home(g, o, glass) {
       for (const z of [-1, 0.55]) glass(1.99 * side, y, z, 0.03, 0.8, 0.68);
     }
   }
+  if (o.level>=2) {
+    // Renovated terraces keep their footprint. A zinc canopy on brackets
+    // shelters the door, with planted window boxes on premium properties.
+    const trim=miniature("renovation/"+(o.level>=3)+"/"+modern,p=>{
+      const box=(...args)=>p("block",...args);
+      box(0x374644,-.85,1.48,1.97,1.35,.08,.68);
+      for(const x of [-1.38,-.32]) box(wood,x,1.34,1.81,.055,.28,.055);
+      if(o.level<3) return;
+      const z=modern?2.10:1.76;
+      box(0x935739,.95,.53,z,1.16,.16,.25);
+      for(let i=0;i<5;i++) {
+        const x=.51+i*.22;
+        p("stone",0x486137,x,.66,z,.29,.22,.24);
+        p("stone",i%2?0xdca262:0xc06960,x,.76,z,.12,.09,.13);
+      }
+    });
+    g.add(trim);
+  }
   const cap = crown(o.style);
   cap.position.y = 0.14 + o.floors * 1.7;
   g.add(cap);

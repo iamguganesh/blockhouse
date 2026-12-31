@@ -559,6 +559,10 @@ export function serviceMap(objects) {
       .map((o) => [o, null]),
   );
   const graph = network(objects, stops);
+  // Graph nodes lie on a particular street. Read its live load at query
+  // time so a cached network can respond to rush hour and storm damage.
+  const street = new Map();
+  for (const [road,nodes] of graph) for (const n of nodes) street.set(n,road);
   const median = new Set([...graph].find(([road])=>road.highway)?.[1]);
   return (source, target, delay) => {
     const start = stops.get(source),
@@ -573,7 +577,9 @@ export function serviceMap(objects) {
       if (n === end) break;
       for (const m of n.edges) {
         if (!source.highway && !target.highway && median.has(m)) continue;
-        const cost = costs.get(n) + dist(n, m) + (delay ? delay(n,m) : 0);
+        const r = street.get(n);
+        const factor = r === street.get(m) ? Math.min(3,Math.max(1,(r.load||0)/100)) : 1;
+        const cost = costs.get(n) + dist(n, m)*factor + (delay ? delay(n,m) : 0);
         if (cost >= (costs.get(m) ?? Infinity)) continue;
         costs.set(m, cost);
         prev.set(m, n);

@@ -74,7 +74,7 @@ export function book(s, o) {
 }
 const workers = (o) =>
   o.connected && o.cond && !o.abandoned
-    ? Math.min(o.jobs ?? Infinity, (o.staff || 0) + (o.localStaff || 0))
+    ? Math.min(o.jobs ?? Infinity, (o.staff || 0) + (o.localStaff || 0) + (o.visitingStaff || 0))
     : 0;
 const sectors = [
   ["Design studio", 48],
@@ -250,7 +250,12 @@ export function tradingHour(s, h) {
       b.exports = stock - b.deliveries;
       if (b.exports) mill.outgoing = (mill.outgoing || 0) + b.exports;
       b.market = quote;
-      const exportsValue = b.exports * quote.abroad;
+      const regional = Math.min(s.neighbourOrders || 0,b.exports);
+      if (regional) {
+        b.regional=regional;
+        s.neighbourOrders-=regional;
+      }
+      const exportsValue = b.exports * quote.abroad + regional;
       sale(s, mill, b.deliveries * quote.local + exportsValue);
       levy(s, "exports", exportsValue * 0.025, mill, b.exports);
       mill.stock = 0;

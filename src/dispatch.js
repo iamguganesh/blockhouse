@@ -1,3 +1,4 @@
+import { queueDelay } from "./errands.js";
 import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
@@ -287,6 +288,8 @@ function freight(s) {
   const active = (s.trips || []).filter((t) => t.kind === "freight");
   let free = (s.graphics === "low" ? 4 : 10) - active.length;
   if (free <= 0) return;
+  const delay = queueDelay([...(s.trips||[]),...activePeople(s).map(p=>p.shopCar),
+    ...Object.values(s.vehicles||{}).filter(v=>["Arriving","Leaving"].includes(v.status))]);
   const factories = s.objects.filter(
     (o) =>
       o.type === "factory" &&
@@ -305,7 +308,7 @@ function freight(s) {
     const inbound = order === "incoming";
     const from = inbound ? gate : o,
       to = inbound ? o : gate;
-    const path = routes(s)(from, to);
+    const path = routes(s)(from, to, delay);
     if (!path || path.length < 2) continue;
     const t = launch(s, "freight", from, to, path);
     Object.assign(t, {

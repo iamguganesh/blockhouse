@@ -9,8 +9,8 @@ const length = path => path.slice(1).reduce((n,p,i) => n+dist(p,path[i]),0);
 
 // Reuse the local road graph within a planning pass. Pickups and drop-offs
 // are short walks to the actual lane, never straight lines through buildings.
-export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
-  const slow=traffic.filter(c=>c && !c.queued && !c.done && (c.v??c.velocity)<2);
+export function queueDelay(traffic) {
+  const slow=traffic.filter(c=>c && !c.queued && !c.done && !(c.lift>0.5) && (c.v??c.velocity)<2);
   // Estimate queue delay in equivalent metres of free-flow driving.
   function delay(a,b) {
     const dx=b.x-a.x, dz=b.z-a.z, len=Math.hypot(dx,dz);
@@ -23,6 +23,11 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
     }
     return penalty;
   }
+  return delay;
+}
+
+export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
+  const delay=queueDelay(traffic);
   const wait=1+traffic.filter(c=>c?.cab && c.queued).length*0.5;
   let roads;
   const trips = new Map();
@@ -34,10 +39,10 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
       let car;
       if (!foot) {
         roads ??= serviceMap(objects);
-        const points = roads(from,to,cab ? delay : undefined);
+        const points = roads(from,to,delay);
         if (points?.length > 1) {
           const len = length(points);
-          const queue = cab ? points.slice(1).reduce((n,b,i)=>n+delay(points[i],b),0) : 0;
+          const queue = points.slice(1).reduce((n,b,i)=>n+delay(points[i],b),0);
           const pickup = walkTo(start,points[0]);
           const drop = walkTo(points.at(-1),end);
           if (pickup && drop && len > 4 && ((requireCar && !cab) ||

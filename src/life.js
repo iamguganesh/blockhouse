@@ -997,12 +997,16 @@ export function routines(s) {
           distance(start,b)>24 && !transitNearby(start,b);
         const familyRide = !same && from!==b && distance(start,from)<12 && p.age<16 &&
           b.type==="clinic" && distance(start,b)>24 && !transitNearby(start,b);
-        const cab = !schoolRide && !same && !finish && p.age>=16 && from!==b &&
+        const commute = !same && !finish && p.age>=18 && from!==b &&
+          (action==="Working" || (action==="Home" && previous?.id===p.job && p.job)) &&
+          distance(start,from)<10 && distance(start,b)>24 && !transitNearby(start,b) &&
+          homeDrive(o)!=null;
+        const cab = !commute && !schoolRide && !same && !finish && p.age>=16 && from!==b &&
           distance(start,from)<10 && distance(start,b)>(wet(s.weather)?14:24) &&
           !transitNearby(start,b) && !["Festival","Moving in"].includes(action);
         const transit=plan.outing && transitNearby(start,b);
         if (plan.outing && !cab && !transit) continue;
-        const trip = (schoolRide || familyRide) ? travel(start,from,b,false,true) : cab ? travel(start,from,b,true,plan.outing) :
+        const trip = (schoolRide || familyRide) ? travel(start,from,b,false,true) : commute ? travel(start,from,b) : cab ? travel(start,from,b,true,plan.outing) :
           errand && travel(start, action === "Shopping" ? o : previous, b);
         if (plan.outing && !transit && !trip?.car) continue;
         if (errand && !trip && action === "Shopping") continue;
@@ -1030,7 +1034,7 @@ export function routines(s) {
           if (trip?.car) {
             p.shopCar = trip.car;
             if (schoolRide) Object.assign(trip.car,{schoolBus:true,scale:0.8});
-            if (trip.car.cab || schoolRide) trip.car.streets=streets;
+            if (trip.car.cab || schoolRide || commute) trip.car.streets=streets;
           }
           p.x = start.x;
           p.z = start.z;

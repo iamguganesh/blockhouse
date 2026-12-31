@@ -107,3 +107,21 @@ test("driver backs out once and waits for the stationary blocker on a single roa
   }
   assert.ok(c.done);
 });
+
+import { watch,entryGap } from "./src/intersection.js";
+test("a waiting driver retries when a previously unavailable detour opens",()=>{
+  const c={x:-4,z:.53,angle:Math.PI/2,v:0,s:6,
+    route:{points:[{x:-10,z:.53},{x:26,z:.53}],len:36}};
+  const block={x:3.4,z:.53,angle:c.angle,v:0};
+  const j={x:0,z:0,streets:[loop[0]]};
+  for(let i=0;i<130;i++){
+    if(i===65){
+      assert.equal(c.route.points.length,2);
+      j.streets=loop;
+    }
+    watch(j,[c,block],.1);
+    entryGap(j,c,4,1,0);
+    if(c.route.points.length>2) break;
+  }
+  assert.ok(atDistance(c.route.points,9).z>3);
+});

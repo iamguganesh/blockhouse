@@ -247,7 +247,6 @@ import { model, glowMats, car, treeSeason, iceVendor } from "./models.js";
 import {
   occupancy,
   applications,
-  accrue,
   setRent,
   announceRent,
   raisedRent,
@@ -262,6 +261,7 @@ import {
   tick,
 } from "./sim.js";
 const $ = (id) => document.getElementById(id);
+import { shareServices, townName, regionalHour, switchTown, foundingCost, regionalUnlock } from "./region.js";
 function newTown() {
   const s = createCity();
 
@@ -2632,6 +2632,7 @@ function utilityDesk() {
         <small>${liters(water.discharge)} L/day discharged · ${liters(water.stored)} L awaiting tankers.
         Water supply at ${Math.round(100-(state.riverPollution||0)*.8)}% capacity.
         ${state.riverTreatment ? "Treatment removes up to 24,000 L/day." : "Natural recovery removes 48 L/day."}
+        ${state.objects.filter(r=>r.flooded).length} flooded roads · River purity below 65% risks illness.
         Tap a pump to change its outlet.</small>
         <small>Teal pipes have a pump. Orange pipes need a working station and a highway link.
         ${water.affected ? water.affected+" residents affected by smell. Check pump distance and backups." : ""}</small></section>` : "") +
@@ -2706,6 +2707,7 @@ function impact(o) {
 }
 function propertyAlerts(o) {
   const issues=[];
+  if (state.riverPollution>=35 && o.supplies?.water?.received) issues.push("Polluted water · Treat the river");
   if (o.noiseConflict) issues.push(o.noiseConflict+" · No new tenants");
   if (o.pumpOdor) issues.push("Pump smell · Move the station at least 8 m away");
   if (o.backupOdor) issues.push("Sewage backup · Check pump capacity");
@@ -3093,7 +3095,7 @@ function zonePanel() {
     kind==="apartment" ? ["Mixed","Sky gardens","Classic"] : null;
   const architecture=styles?.[build.styleIndex || 0];
   const gapMode = house && mode==="Fit gap";
-  const plots = gapMode ? infill(state.objects,build.gapTap,fits,through.net().ramps,build.compactLot) : lots(
+  const plots = gapMode ? infill(state.objects,build.gapTap,fits,through.net().ramps,build.compactLot,build.pair) : lots(
     chosen,
     !!build.roomsPerFloor,
     ([x, z, a, lotW, lotD], accepted) => {
@@ -3134,7 +3136,8 @@ function zonePanel() {
   }
   const cost = 0;
   const hint = gapMode ? (plots.length
-    ? plots[0][3]+" × "+plots[0][4]+" m · Street-facing home"
+    ? plots[0][3]+" × "+plots[0][4]+" m · "+(build.pair?"Two homes":"Street-facing home")
+    : build.pair ? "Tap the middle of a clear 6.2 × 3 m frontage for two homes."
     : build.gapTap ? "Needs at least 3 × 3 m. Tap closer to the curb or try another gap."
     : "Tap open ground beside a street to fit a house between buildings.")
     : !cells.length
@@ -3207,10 +3210,14 @@ function zonePanel() {
         build.rows = !build.rows;
         refresh();
       }]] : []),
-      ...(gapMode?[[build.compactLot?"Use full gap":"Limit to 3.8 m",()=>{
+      ...(gapMode?[[build.pair?"Single home":"Fit two homes",()=>{
+        build.pair=!build.pair;
+        build.compactLot=false;
+        refresh();
+      }],...(build.pair?[]:[[build.compactLot?"Use full gap":"Limit to 3.8 m",()=>{
         build.compactLot=!build.compactLot;
         refresh();
-      }]]:[]),
+      }]])]:[]),
       ...["Marquee", "Fill", "Paint", ...(house?["Fit gap"]:[])].map((m) => [
         m,
         () => {
@@ -3851,6 +3858,34 @@ function fleetDesk() {
     ],
   );
 }
+function regionDesk() {
+  close();
+  screen=regionDesk;
+  const other=state.neighbour;
+  const card=s=>`<section class="tradeToday"><b>${townName(s)} · ${cash(s.money)}</b>
+    <small>${s.census?.population||0} residents · ${s.commuters||0} commute out · ${s.shipped||0} goods sent at last close</small>
+    ${s.sharing?`<small>Received ${Math.round(s.importsUsed?.water?.used||0)} L water · ${Math.round(s.importsUsed?.solar?.used||0)} kWh/day</small>`:""}</section>`;
+  const locked=!other && !(state.peak>=regionalUnlock && state.money>=foundingCost);
+  panel("<b>Region · "+townName(state)+"</b>"+card(state)+(other?card(other):
+    "<small>Reach "+regionalUnlock+" residents and spend "+cash(foundingCost)+" to found Eastbank with its own treasury.</small>")+
+    (other?"<small>Share surplus water and power at ₹1/kL and ₹0.04/kWh. Local demand comes first.</small>":"")+
+    "<small>Both towns share one save. Their economies and households keep running. Only the open town moves vehicles. Connected businesses hire idle workers from across the highway. Surplus goods fill neighbouring orders at 18:00 for ₹1 extra per item.</small>",
+    [[other?"Visit "+townName(other):"Found Eastbank · "+cash(foundingCost),()=>{
+      const next=switchTown(state);
+      if (!next) return regionDesk();
+      if (!save(next)) return note("Save failed · Town unchanged. Check browser storage.");
+      // Do not run the old scene against a town with no vehicle cache.
+      // pagehide must save the new root, even if navigation takes a frame.
+      renderer.setAnimationLoop(null);
+      state=next;
+      location.reload();
+    },locked],
+    ...(other?[[state.sharing?"Stop utility trade":"Share water and power",()=>{
+      shareServices(state,!state.sharing);
+      changed();
+      regionDesk();
+    }]]:[]),["Back",cityDesk]]);
+}
 function cityDesk() {
   close();
   screen = cityDesk;
@@ -3870,6 +3905,7 @@ function cityDesk() {
       summary,
     [
       ...(o ? [["Locate", () => focus(o)], ...emergencyActions()] : []),
+      ["Region · "+townName(state),regionDesk],
       ["Earthquake bunkers", bunkerDesk],
       ...(state.trips || [])
         .filter((t) => t.kind === "waste")
@@ -3911,7 +3947,7 @@ function jobPanel(o) {
     jobPanel(o);
   };
   panel(
-    `<b data-submenu>${label(o)}</b><strong>${workers.length + (o.localStaff || 0)}/${slots(o)} jobs · ${o.localStaff || 0} local hires</strong>
+    `<b data-submenu>${label(o)}</b><strong>${workers.length + (o.localStaff || 0) + (o.visitingStaff||0)}/${slots(o)} jobs · ${o.localStaff || 0} local hires${o.visitingStaff?" · "+o.visitingStaff+" commuters":""}</strong>
  <small>08–${o.type === "store" ? "13" : "16"} · ${cash((o.type === "store" ? 5 : 12) * workers.length)}/day · ${o.manual ? "Manual hiring" : "One hire per hour"}</small>
  ${workers.length < slots(o) && pool.length ? '<select id="candidate" aria-label="Hire resident">' + pool.map((p) => '<option value="' + p.id + '">' + p.name + " #" + p.id + "</option>").join("") + "</select>" : ""}`,
     [
@@ -5044,7 +5080,8 @@ function refresh() {
         " · " +
         (o.load || 0) +
         "% capacity" +
-        (o.load > 100 ? " · Traffic noise" : "");
+        (o.load > 100 ? " · Traffic noise" : "") +
+        (o.flooded ? " · Flooded · Add drainage capacity" : "");
       actions.push([
         o.toll
           ? "Toll · " + cash(o.toll.rate)
@@ -5173,7 +5210,7 @@ function refresh() {
     }
     if (slots(o)) {
       actions.push([
-        "Jobs · " + ((o.staff || 0) + (o.localStaff || 0)) + "/" + slots(o),
+        "Jobs · " + ((o.staff || 0) + (o.localStaff || 0)+(o.visitingStaff||0)) + "/" + slots(o),
         () => jobPanel(o),
       ]);
       if (o.investor) html += " · " + o.investor;
@@ -5729,6 +5766,7 @@ $("menu").onclick = () => {
       close();
     }],
     ["Reports", () => cityReports()],
+    ["Region · "+townName(state),regionDesk],
     ["Auto repairs", maintenanceDesk],
 
     ...undoOptions(),
@@ -5778,7 +5816,7 @@ $("menu").onclick = () => {
     [
       "New game",
       () =>
-        panel("Erase this neighborhood?", [
+        panel(state.neighbour ? "Erase both towns and start over?" : "Erase this neighborhood?", [
           [
             "Yes, erase",
             () => {
@@ -6562,12 +6600,12 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const h = Math.floor(state.clock);
   if (
-    !state.community ||
+    state.neighbour || !state.community ||
     state.objects.some((o) => !o.fixed) ||
     Object.values(state.economy.policies).some(Boolean)
   )
     state.clock += (dt * speed * 24) / daySeconds;
-  if (h !== Math.floor(state.clock)) state.economy.lastDeposit = accrue(state);
+  if (h !== Math.floor(state.clock)) state.economy.lastDeposit = regionalHour(state);
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;

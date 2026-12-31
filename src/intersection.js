@@ -53,7 +53,11 @@ export function entryGap(j,c,d,dx,dz) {
   const last=retreats.get(c);
   if (last?.j===j && last.blocker && live(last.blocker) &&
       box.cars.includes(last.blocker) && dist(last.blocker,last)<0.65 && !last.turned)
-    return Math.max(0,d-3.75);
+    {
+      if (waiting.get(c)?.j!==j) waiting.set(c,{j,since:box.time});
+      waiting.get(c).seen=box.time;
+      return Math.max(0,d-3.75);
+    }
   if (box.owner===c) return Infinity;
   if (!box.owner && !box.occupied && !box.reverse) {
     if (exitBlocked(c,box.cars,d+3.4,dx,dz)) {
@@ -81,11 +85,15 @@ export function watch(j,cars,dt) {
   // Replan between movement ticks, never midway through a pose update.
   for (const c of cars) {
     const q=waiting.get(c);
-    if (q?.j!==j || q.tried || !live(c) || !pathOf(c) ||
+    if (q?.j!==j || q.retryAt>box.time || !live(c) || !pathOf(c) ||
         !(box.time-q.seen<0.5) || dist(c,j)>5 ||
         box.time-q.since<(j.officer?2:5)) continue;
-    q.tried=true;
-    if (turnAway(c,j,j.streets,cars)) waiting.delete(c);
+    // A side street blocked during the first attempt can open later.
+    q.retryAt=box.time+(j.officer?3:6);
+    if (turnAway(c,j,j.streets,cars)) {
+      waiting.delete(c);
+      retreats.delete(c);
+    }
   }
   const inside=cars.filter(c=>live(c) && dist(c,j)<3.3);
   box.occupied=inside.length>0;

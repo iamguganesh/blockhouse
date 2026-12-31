@@ -137,7 +137,7 @@ export function distribute(s) {
   }
 }
 export function totals(s, type) {
-  const result = { need: 0, received: 0, capacity: 0 };
+  const result = { need: 0, received: 0, capacity: s.intertie?.[type] || 0 };
   for (const o of s.objects) {
     if (o.type === type || (type === "recycling" && o.type === "landfill"))
       result.capacity += o.capacity || 0;
@@ -170,7 +170,9 @@ export function neighbourhoodDay(s, random) {
   );
   for (const o of s.objects) {
     if (!o.units) continue;
+    o.waterRisk = s.riverPollution >= 35 && o.supplies?.water?.received > 0;
     const dirty =
+      o.waterRisk ||
       o.environment?.air > 8 ||
       o.supplies?.water.received < o.supplies?.water.need ||
       o.waste > 0;
@@ -181,7 +183,7 @@ export function neighbourhoodDay(s, random) {
           30,
           Math.min(
             100,
-            (p.health ?? 100) + (dirty ? -2 : 2) + (o.clinic ? 2 : 0),
+            (p.health ?? 100) + (dirty ? -2 : 2) - (o.waterRisk ? 2 : 0) + (o.clinic ? 2 : 0),
           ),
         );
         if ((s.day - 1) % 30 === 0) p.age = (p.age ?? 30) + 1;

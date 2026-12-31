@@ -93,6 +93,11 @@ export function sewage(s, advance=false) {
     const area = road.drainId != null && groups.get(road.drainId);
     road.drainRate = area && road.cond !== 0 && area.capacity ?
       Math.min(1,area.capacity / Math.max(1,area.load+area.runoff)) : 0;
+    if (advance && !road.highway && !road.bridge) {
+      const rain = s.weather==="Rain" ? 1-road.drainRate : -1;
+      road.ponding = Math.max(0,Math.min(4,(road.ponding||0)+rain));
+      road.flooded = road.ponding>=2;
+    }
   }
   if (advance) {
     const load = total.discharge / 24;

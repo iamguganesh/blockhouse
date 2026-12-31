@@ -73,8 +73,9 @@ export function roadLoads(objects, population, hour, day) {
       (road.level || 1) *
       (road.wide ? 1.5 : 1) *
       Math.max(0.35, (road.cond ?? 100) / 100);
+    if (road.flooded) load += capacity * 0.9;
     road.load = Math.round((100 * load * (peak ? 1.45 : 0.8)) / capacity);
-    if (road.load > 100) busy.push(road);
+    if (road.load > 100 || road.flooded) busy.push(road);
   }
   return busy;
 }
@@ -83,6 +84,6 @@ export function speedFactor(net, p) {
   if (!p.lift)
     for (const r of net?.busy || [])
       if (contains(r, p))
-        factor = Math.min(factor, Math.max(0.33, 100 / r.load));
+        factor = Math.min(factor, r.flooded ? 0.4 : Math.max(0.33, 100 / r.load));
   return factor;
 }

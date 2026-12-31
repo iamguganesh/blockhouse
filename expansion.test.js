@@ -89,3 +89,18 @@ test("An occupied home can use a distant bank and keeps its savings",async()=>{
   assert.equal(u.account.bank,undefined);
   assert.equal(u.account.savings,50);
 });
+
+test("paired infill shares a diagonal gap between two full homes",()=>{
+  const a=.42,c=Math.cos(a),s=Math.sin(a);
+  const at=(u,v)=>({x:c*u+s*v,z:c*v-s*u,a});
+  const street=make("road",0,0,a,22);
+  const neighbours=[-5.4,5.4].map(u=>({...make("flat",0,0),...at(u,-5),lotW:4,lotD:7}));
+  const clear=b=>![street,...neighbours].some(o=>footprintsOverlap(b,o));
+  const plots=infill([street],at(0,-4),clear,[],false,true);
+  assert.equal(plots.length,2);
+  const homes=plots.map(([x,z,a,lotW,lotD])=>({x,z,a,lotW,lotD,type:"flat"}));
+  assert.ok(homes.every(h=>h.lotW>=3 && clear(h)));
+  assert.ok(!footprintsOverlap(...homes));
+  neighbours[0]={...neighbours[0],...at(-4,-5)};
+  assert.equal(infill([street],at(0,-4),clear,[],false,true).length,0);
+});

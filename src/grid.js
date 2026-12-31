@@ -144,6 +144,16 @@ export function routeUtilities(s) {
     if (o.type === "university") campuses.push(o);
     if (routes.includes(o.id)) stops.push(o);
   }
+  // A single shared quota per resource across all linked districts.
+  // Local plants dispatch first, and imports cannot be re-exported.
+  s.importsUsed={};
+  for (const key of keys) {
+    const capacity=s.intertie?.[key]||0;
+    if (!capacity) continue;
+    const supply={capacity,used:0};
+    for (const grid of new Set(roads.values())) grid[key].push(supply);
+    s.importsUsed[key]=supply;
+  }
   const markets = [];
   for (const o of s.objects.filter(privateLot)) {
     const grid = link(o);

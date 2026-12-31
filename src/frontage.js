@@ -348,7 +348,8 @@ export function plantingGaps(cells, plots, fits) {
 
 // A street-facing home can straddle the grid lines of an older street.
 // Search along the actual curb, keeping the tapped ground inside the lot.
-export function infill(objects, tap, fits, ramps=[], compact=false) {
+export function infill(objects, tap, fits, ramps=[], compact=false, pair=false) {
+  const maxWidth=pair?11.8:compact?3.8:5.8;
   if (!tap) return [];
   let best, score=-Infinity;
   for (const road of streetRuns(objects)) {
@@ -370,7 +371,7 @@ export function infill(objects, tap, fits, ramps=[], compact=false) {
     for (let k=0;k<=30;k++) {
       const shift=(k%2?1:-1)*Math.ceil(k/2)*0.1;
       const u=along+shift;
-      let w=3, d=Math.max(3,Math.ceil(depth*10)/10);
+      let w=pair?6.2:3, d=Math.max(3,Math.ceil(depth*10)/10);
       let lot=candidate(u,w,d);
       if (!lot) continue;
       for (const step of compact?[0.8,0.4,0.2,0.1]:[2,1,0.5,0.2,0.1]) {
@@ -378,7 +379,7 @@ export function infill(objects, tap, fits, ramps=[], compact=false) {
           while (true) {
             const x=axis==="width"?+(w+step).toFixed(1):w;
             const y=axis==="depth"?+(d+step).toFixed(1):d;
-            if (x>(compact?3.8:5.8) || y>(compact?3.8:7.8)) break;
+            if (x>maxWidth || y>(compact?3.8:7.8)) break;
             const next=candidate(u,x,y);
             if (!next) break;
             lot=next; w=x; d=y;
@@ -387,13 +388,21 @@ export function infill(objects, tap, fits, ramps=[], compact=false) {
       }
       const value=w*d-Math.abs(shift)*2-depth*0.1;
       if (value>score) {
-        let t=u+road.len/2;
-        const segment=road.parts.find(r=>(t-=r.len)<=0) || road.parts.at(-1);
-        best=[lot.x,lot.z,a,w,d,segment.id];
+        const segmentAt=offset=>{
+          let t=u+offset+road.len/2;
+          return (road.parts.find(r=>(t-=r.len)<=0) || road.parts.at(-1)).id;
+        };
+        // Divide a single verified clear envelope, retaining a 20 cm gap
+        // and the correct road segment under each front door.
+        const width=pair?+((w-.2)/2).toFixed(2):w;
+        best=(pair?[-1,1]:[0]).map(sign=>{
+          const offset=sign*(width+.2)/2;
+          return [lot.x+c*offset,lot.z-s*offset,a,width,d,segmentAt(offset)];
+        });
         score=value;
       }
-      if (compact ? w===3.8 && d===3.8 : w===5.8 && d===7.8) break;
+      if (w===maxWidth && d===(compact?3.8:7.8)) break;
     }
   }
-  return best?[best]:[];
+  return best || [];
 }

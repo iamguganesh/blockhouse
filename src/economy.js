@@ -111,7 +111,7 @@ export function utilization(o) {
   if (o.units) return o.units.filter(leased).length / o.units.length;
   return Math.min(
     1,
-    ((o.staff || 0) + (o.localStaff || 0)) / Math.max(1, o.jobs || 1),
+    ((o.staff || 0) + (o.localStaff || 0) + (o.visitingStaff||0)) / Math.max(1, o.jobs || 1),
   );
 }
 export function taxes(o) {
