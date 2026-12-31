@@ -78,6 +78,26 @@ export function friendsMenu(state,panel,close,note){
     ]);
     const field=input("text",cloud.configured?"Link or BH-ID":"Invitation link");
   }
+  function googleOption(link){
+    const row=document.getElementById("panel").lastElementChild;
+    if(link && cloud.linkedGoogle()) return;
+    cloud.googleAvailable().then(enabled=>{
+      if(!enabled || !row.isConnected) return;
+      const button=document.createElement("button");
+      button.textContent=link?"Link Google account":"Sign in with Google";
+      button.onclick=async()=>{
+        if(!save(state)) return note("Save failed. Free up space before signing in.");
+        button.disabled=true;
+        try{await cloud.beginGoogle(link);}
+        catch(e){
+          button.disabled=false;
+          note(e.code==="manual_linking_disabled" ? "Google linking needs manual linking enabled in Supabase." :
+            "Could not connect Google. Reopen City account and try again.");
+        }
+      };
+      row.prepend(button);
+    });
+  }
   function account(){
     let busy=false;
     const login=create=>async()=>{
@@ -102,11 +122,12 @@ export function friendsMenu(state,panel,close,note){
     panel("<b>City account</b><small>Guest access stays on this browser. Clearing site data loses that account. Email signup requires a confirmation email.</small>",[
       ["Play as guest",login("guest")],["Sign in",login(false)],["Create account",login(true)],["Back",back]
     ]);
+    googleOption(false);
     const email=input("email","Email"),password=input("password","Password");
   }
   function cloudMenu(){
     if(!cloud.signedIn()) return account();
-    panel("<b>"+(cloud.guest()?"Guest account":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
+    panel("<b>"+(cloud.guest()?"Guest account":cloud.linkedGoogle()?"Google linked":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
       ["Publish city",run(async()=>{
         const code=await cloud.publish(await encodeVisit(state));
         invite(base()+"#friend="+code);
@@ -133,6 +154,7 @@ export function friendsMenu(state,panel,close,note){
       })],
       ...(cloud.guest()?[]:[["Sign out",run(async()=>{await cloud.logout();back();})]]),["Back",back]
     ]);
+    googleOption(true);
   }
   panel("<b>Friends</b><small>Send a read-only copy of this town, including its layout and population. Names, finances and other towns stay private.</small>",[
     ["Invite a friend",run(async()=>{

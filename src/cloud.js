@@ -9,7 +9,7 @@ const storageKey="blockhouse-auth-v1";
 function auth(){
   if(!client){
     client=new AuthClient({url:url+"/auth/v1",headers,storageKey,
-      persistSession:true,autoRefreshToken:true,detectSessionInUrl:false});
+      flowType:"pkce",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false});
     client.onAuthStateChange((event,next)=>{
       session=next;
       if(!next) sharing=false;
@@ -91,4 +91,45 @@ if(configured && typeof window!=="undefined"){
       }).catch(()=>{});
     }
   }catch{}
+}
+
+const googlePending="blockhouse-google-return";
+export const linkedGoogle=()=>session?.user.identities?.some(i=>i.provider==="google");
+export async function googleAvailable(){
+  if(!configured || !navigator.onLine) return false;
+  try{
+    const r=await fetch(url+"/auth/v1/settings",{headers,cache:"no-store"});
+    return r.ok && (await r.json()).external?.google===true;
+  }catch{return false;}
+}
+export async function beginGoogle(link){
+  const api=auth();
+  if(await resume()!==link) throw Error("Account changed");
+  const options={redirectTo:location.origin+location.pathname,skipBrowserRedirect:true};
+  const credentials={provider:"google",options};
+  const {data,error}=await (link?api.linkIdentity(credentials):api.signInWithOAuth(credentials));
+  if(error) throw error;
+  if(!data.url) throw Error("Missing Google redirect");
+  sessionStorage.setItem(googlePending,link?session.user.id:"login");
+  location.assign(data.url);
+}
+export async function finishGoogle(){
+  const params=new URLSearchParams(location.search);
+  const code=params.get("code");
+  const failed=params.has("error") || new URLSearchParams(location.hash.slice(1)).has("error");
+  if(!configured || (!code && !failed)) return;
+  try{
+    const pending=sessionStorage.getItem(googlePending);
+    if(!pending) return;
+    sessionStorage.removeItem(googlePending);
+    // Remove the single-use code before building invitations or opening the game.
+    history.replaceState(null,"",location.pathname);
+    if(failed) return "Google sign-in cancelled or unavailable. Your city is unchanged.";
+    const {data,error}=await auth().exchangeCodeForSession(code);
+    if(error || !data.session) throw Error("Sign-in failed");
+    session=data.session;
+    if(pending==="login") return "Signed in with Google. Your local city is still open.";
+    if(session.user.id!==pending || !linkedGoogle()) return "Check your linked account in Friends.";
+    return "Google linked. Your city and friend ID stay the same.";
+  }catch{return "Google sign-in failed. Try again from City account.";}
 }

@@ -1,6 +1,6 @@
 import "./offline.js";
 import {decodeVisit} from "./visits.js";
-import {publishedCity} from "./cloud.js";
+import {publishedCity,finishGoogle} from "./cloud.js";
 
 const hash=location.hash;
 const visiting=/^#(visit|friend)=/.test(hash);
@@ -29,6 +29,11 @@ async function start(){
     } catch {
       title.textContent="Visit unavailable. Ask for a new invitation.";
     }
-  } else await import("./main.js");
+  } else {
+    const result=finishGoogle();
+    const game=await import("./main.js");
+    const message=await result;
+    if(message) game.accountNotice(message);
+  }
 }
 start();

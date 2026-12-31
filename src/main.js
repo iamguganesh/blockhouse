@@ -7388,3 +7388,5 @@ for (const [t, fn] of [
   b.onclick = fn;
   $("view").append(b);
 }
+
+export {note as accountNotice};
