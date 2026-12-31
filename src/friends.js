@@ -79,19 +79,34 @@ export function friendsMenu(state,panel,close,note){
     const field=input("text",cloud.configured?"Link or BH-ID":"Invitation link");
   }
   function account(){
-    const login=create=>run(async()=>{
-      await cloud.account(email.value.trim(),password.value,create);
+    let busy=false;
+    const login=create=>async()=>{
+      if(busy) return;
+      busy=true;
+      try{
+        if(create==="guest") await cloud.account();
+        else {
+          if(!email.value.trim() || !password.value) return note("Enter an email and password");
+          await cloud.account(email.value.trim(),password.value,create);
+        }
       if(!cloud.signedIn()) note("Confirm your email, then sign in.");
-      else cloudMenu();
-    });
-    panel("<b>City account</b><small>Sign in for this session. Local saves still work offline.</small>",[
-      ["Sign in",login(false)],["Create account",login(true)],["Back",back]
+        else cloudMenu();
+      }catch(e){
+        note(e.code==="anonymous_provider_disabled" ? "Guest access is not enabled yet. Invitation links still work." :
+          e.code==="email_address_not_authorized" ? "This email cannot receive confirmation. Try guest access." :
+          e.code==="over_email_send_rate_limit" ? "Email limit reached. Try again later." :
+          e.code==="email_not_confirmed" ? "Confirm your email before signing in." :
+          e.code==="invalid_credentials" ? "Check your email and password." : "Could not sign in. Check your connection and try again.");
+      }finally{busy=false;}
+    };
+    panel("<b>City account</b><small>Guest access stays on this browser. Clearing site data loses that account. Email signup requires a confirmation email.</small>",[
+      ["Play as guest",login("guest")],["Sign in",login(false)],["Create account",login(true)],["Back",back]
     ]);
     const email=input("email","Email"),password=input("password","Password");
   }
   function cloudMenu(){
     if(!cloud.signedIn()) return account();
-    panel("<b>City account</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
+    panel("<b>"+(cloud.guest()?"Guest account":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
       ["Publish city",run(async()=>{
         const code=await cloud.publish(await encodeVisit(state));
         invite(base()+"#friend="+code);
@@ -102,7 +117,7 @@ export function friendsMenu(state,panel,close,note){
         cloudMenu();
         note(cloud.visibleOnline()?"Visible to people with your published ID this session":"Online status hidden");
       })],
-      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);note("Friend ID disabled");})],
+      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);cloudMenu();note("Friend ID disabled");})],
       ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
         ["Back up",run(async()=>{await cloud.backup(state);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
       ["Restore",run(async()=>{
@@ -116,14 +131,14 @@ export function friendsMenu(state,panel,close,note){
             location.reload();
           }],["Cancel",cloudMenu]]);
       })],
-      ["Sign out",()=>{cloud.logout();back();}],["Back",back]
+      ...(cloud.guest()?[]:[["Sign out",run(async()=>{await cloud.logout();back();})]]),["Back",back]
     ]);
   }
   panel("<b>Friends</b><small>Send a read-only copy of this town, including its layout and population. Names, finances and other towns stay private.</small>",[
     ["Invite a friend",run(async()=>{
       const token=await encodeVisit(state);
       invite(base()+"#visit="+token,token);
-    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note)],["City account",cloudMenu,!navigator.onLine]]:[]),done
+    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note)],["City account",run(async()=>{await cloud.resume();cloudMenu();}),!navigator.onLine]]:[]),done
   ]);
 }
 export function saveOnExit(){if(current) save(current());}

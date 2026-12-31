@@ -1,29 +1,54 @@
+import {AuthClient} from "@supabase/auth-js";
 // Browser receives only the Supabase publishable key. Access is enforced by RLS.
 const url=import.meta.env?.VITE_SUPABASE_URL;
 const key=import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const configured=!!(url && key);
-let session;
+let client,session;
+const headers={apikey:key};
+const storageKey="blockhouse-auth-v1";
+function auth(){
+  if(!client){
+    client=new AuthClient({url:url+"/auth/v1",headers,storageKey,
+      persistSession:true,autoRefreshToken:true,detectSessionInUrl:false});
+    client.onAuthStateChange((event,next)=>{
+      session=next;
+      if(!next) sharing=false;
+    });
+  }
+  return client;
+}
+export async function resume(){
+  session=(await auth().getSession()).data.session;
+  return !!session;
+}
+export const guest=()=>!!session?.user.is_anonymous;
 export const signedIn=()=>!!session;
-async function request(path,body,method=body?"POST":"GET",auth=false){
+async function request(path,body,method="POST",authenticated=false){
   if(!configured) throw Error("Cloud unavailable");
-  const headers={apikey:key,"Content-Type":"application/json"};
-  if(auth) {
-    if(!session) throw Error("Sign in first");
-    headers.Authorization="Bearer "+session.access_token;
+  const options={...headers,"Content-Type":"application/json"};
+  if(authenticated) {
+    if(!await resume()) throw Error("Sign in first");
+    options.Authorization="Bearer "+session.access_token;
   }
-  const r=await fetch(url+path,{method,headers,body:body?JSON.stringify(body):undefined});
-  if(!r.ok){
-    if(r.status===401) {session=null;sharing=false;}
-    throw Error("Request failed");
-  }
+  const r=await fetch(url+path,{method,headers:options,body:JSON.stringify(body)});
+  if(!r.ok) throw Error("Request failed");
   const text=await r.text();
   return text?JSON.parse(text):null;
 }
 export async function account(email,password,create){
-  const data=await request("/auth/v1/"+(create?"signup":"token?grant_type=password"),{email,password});
-  if(data.access_token) session=data;
+  const api=auth();
+  const {data,error}=email===undefined ? await api.signInAnonymously() :
+    create ? await api.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}) :
+    await api.signInWithPassword({email,password});
+  if(error) throw error;
+  session=data.session;
 }
-export function logout(){if(visibleOnline()) presence(false).catch(()=>{});session=null;sharing=false;}
+export async function logout(){
+  if(visibleOnline()) await presence(false);
+  const {error}=await auth().signOut({scope:"local"});
+  if(error) throw error;
+  session=null;
+}
 export const codePattern=/^BH-[0-9A-F]{16}$/;
 export async function publishedCity(code){
   if(!codePattern.test(code)) throw Error("Invalid ID");
@@ -42,7 +67,11 @@ let sharing=false;
 export const visibleOnline=()=>sharing && signedIn();
 export async function presence(enabled){
   sharing=enabled;
-  try{await rpc("blockhouse_presence",{active:enabled});}
+  try{
+    await rpc("blockhouse_presence",{active:enabled});
+    if(enabled) sessionStorage.setItem("bh-visible",session.user.id);
+    else sessionStorage.removeItem("bh-visible");
+  }
   catch(error){sharing=false;throw error;}
 }
 function heartbeat(){
@@ -53,7 +82,13 @@ if(configured && typeof window!=="undefined"){
   setInterval(heartbeat,40000);
   document.addEventListener("visibilitychange",heartbeat);
   window.addEventListener("online",heartbeat);
-  window.addEventListener("pagehide",()=>{
-    if(visibleOnline()) presence(false).catch(()=>{});
-  });
+  // Keep presence opt-in for this tab across read-only visits.
+  try{
+    if(sessionStorage.getItem("bh-visible") && localStorage.getItem(storageKey)){
+      resume().then(()=>{
+        sharing=!!session && session.user.id===sessionStorage.getItem("bh-visible");
+        heartbeat();
+      }).catch(()=>{});
+    }
+  }catch{}
 }
