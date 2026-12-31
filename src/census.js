@@ -2,6 +2,7 @@ import { logDeath, hazard } from "./deaths.js";
 // Named households retain their own stories. Other leases store a headcount
 // per unit (per wing in larger apartment blocks), never a population multiplier.
 export const namedLimit = 96;
+export const estimatedAdults = locals => Math.round(locals * 0.62);
 export const leased = (u) => !!(u.occupied || u.locals);
 export const countUnit = (u) =>
   u.occupied ? u.family?.length || 1 : u.locals || 0;
@@ -38,7 +39,7 @@ export function totals(s) {
       }
     }
   }
-  const available = Math.round(locals * 0.62);
+  const available = estimatedAdults(locals);
   let left = available;
   for (const o of s.objects) {
     if (!o.jobs && !o.localStaff) continue;

@@ -1798,3 +1798,22 @@ body.visiting #view button:last-child { display:none !important; }
 }
 #visitor button {flex:none; background:#15836d;}
 #panel .invite {width:100%;padding:10px;margin:8px 0;border:1px solid #9cbbb8;border-radius:9px;}
+#panel .voteResult {
+  background: #e5eee9;
+  border-radius: 12px;
+  padding: 1px 12px 10px;
+  font-size: 13px;
+}
+.voteResult aside {
+  margin: 9px 0 5px;
+  height: 9px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #cb713d;
+}
+.voteResult i {
+  display: block;
+  height: 100%;
+  background: #137563;
+}
+.voteResult span + span { float: right; color: #93431c; }

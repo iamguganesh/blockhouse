@@ -3,12 +3,13 @@ import { countUnit, leased, totals } from "./census.js";
 // crowded building has the same vote as one in a detached house.
 const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
 export const unhappy = 40;
-export function assess(s) {
+export function assess(s, election) {
   totals(s);
   const services = s.objects.filter(
     (o) => o.cond && ["security", "firehouse", "park"].includes(o.type),
   );
   const police = services.some(b=>b.type==="security");
+  const fire = services.some(b=>b.type==="firehouse");
   const queues = s.objects.filter(
     (o) => o.type === "road" && o.load > 100 && o.cond,
   );
@@ -45,14 +46,15 @@ export function assess(s) {
       const u = o.supplies?.[k];
       return u?.need ? Math.min(1, u.received / u.need) : Number(!!o.connected);
     };
+    const park = near("park", 15);
     const local =
       18 +
       22 * supplied("water") +
       22 * supplied("solar") +
       (o.clinic ? 10 : 0) +
       (o.rich || police ? 10 : 0) +
-      (services.some(b=>b.type==="firehouse") ? 6 : 0) +
-      (near("park", 15) ? 7 : 0) +
+      (fire ? 6 : 0) +
+      (park ? 7 : 0) +
       (o.hall ? 8 : 0) +
       (o.school ? 5 : 0) -
       (o.environment?.air || 0) -
@@ -60,6 +62,20 @@ export function assess(s) {
       (jam ? 14 : 0) -
       (o.odor || 0) -
       tax;
+    if (election) {
+      const issues = [];
+      if (supplied("water")<1) issues.push("water");
+      if (supplied("solar")<1) issues.push("power");
+      if (o.odor) issues.push("waste");
+      if (o.environment?.air) issues.push("pollution");
+      if (o.noiseConflict || o.environment?.noise) issues.push("noise");
+      if (jam) issues.push("traffic");
+      if (tax>2) issues.push("taxes");
+      if (!o.clinic) issues.push("clinic");
+      if (!o.rich && !police) issues.push("safety");
+      if (!park) issues.push("parks");
+      election.set(o, {base:local, issues});
+    }
     let pop = 0,
       mood = 0;
     for (const u of o.units)

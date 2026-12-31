@@ -1,3 +1,4 @@
+import {monthOf, pollsOpen, voterCount, startElection, resultCard} from "./election.js";
 import {streetScene} from "./streetScene.js";
 import {curbBins,streetEvent,streetHour,eventNames} from "./streetLife.js";
 import {connection} from "./offline.js";
@@ -5950,9 +5951,30 @@ function maintenanceDesk() {
       ["Done",close],
     ]);
 }
+function electionDesk() {
+  screen = electionDesk;
+  const {eligible,estimated} = voterCount(state);
+  const open = pollsOpen(state);
+  const voted = state.election?.month === monthOf(state);
+  const next = monthOf(state) + Number(voted);
+  const status = open ? "Voting open today" : "Next vote · Month " + next + " · Day 30";
+  const rules = eligible ? eligible+" eligible · Age 18+" +
+    (estimated ? " · "+estimated+" estimated from household counts" : "") : "No eligible adults yet";
+  panel(`<b>Election</b><strong>${status}</strong>
+    <small>${rules}</small>
+    <small>One vote per month on day 30. More than half must be satisfied for approval.</small>
+    ${resultCard(state.election)}`, [
+    ...(voted ? [] : [["Start election", () => {
+      if (!visiting && startElection(state) && !save(state)) note("Result counted but could not be saved");
+      electionDesk();
+    }, !open || !eligible || visiting]]),
+    ["Back", ()=>$("menu").click()], ["Done", close]
+  ]);
+}
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.<small id=connection></small>", [
+    ...(!visiting ? [["Election", electionDesk]] : []),
     ["Street news",()=>{
       const e=streetEvent(state);
       const details={works:"Traffic waits or takes another route during repairs.",outage:"Buildings on this street have lost power.",fair:"Neighbours are meeting here.",theft:e?.officer?"Police are investigating · ₹15 loss":"No security post available · ₹60 loss"};
@@ -6722,6 +6744,7 @@ function daily() {
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
   sync();
+  if (pollsOpen(state) && voterCount(state).eligible) note("Election day · Vote today in Menu → Election");
   if (state.nextDeath > priorDeaths)
     note(state.nextDeath - priorDeaths + " passed away · Reports → Deaths");
   resetLines();
