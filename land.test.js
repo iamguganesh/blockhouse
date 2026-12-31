@@ -15,27 +15,32 @@ test("9 starting plots and 112 purchasable plots on an expanded motorway", () =>
   assert.equal(tiles.length, 121);
   assert.equal(s.tiles.length, 9);
   assert.equal(borders(s).length, 864);
-  for (const t of tiles) assert.equal(owns(s, t.x, t.z), !t.need);
+  for (const t of tiles) assert.equal(owns(s, t.x, t.z), t.starter);
   assert.equal(s.objects[0].len, 432);
   assert.equal(tileAt(198, 0), null);
 });
-test("multi-plot purchases are atomic and gated by population and cash", () => {
-  const s = fresh();
-  const initial = s.money;
-  assert.equal(buy(s, [2]), false);
-  s.peak = 100;
-  assert.equal(buy(s, [2, 1]), false);
-  assert.equal(s.money, initial);
-  assert.equal(buy(s, [2, 2, 6]), true);
-  assert.equal(s.money, initial - 10000);
-  assert.equal(buy(s, [2]), false);
-  assert.equal(owns(s, -72, -51), true);
-  assert.equal(owns(s, -72, 0), false);
-  const loaded = normalize(JSON.parse(JSON.stringify(s)));
-  assert.deepEqual(loaded.tiles, s.tiles);
-  loaded.money = 1;
-  loaded.peak = 5000;
-  assert.equal(buy(loaded, [0]), false);
+test("existing cities get two free expansions once, even with no population or funds",()=>{
+  const s=fresh();
+  s.money=0;
+  s.peak=0;
+  assert.equal(buy(s,[2,6,8]),false);
+  assert.equal(buy(s,[2,2,6]),true);
+  assert.equal(s.money,0);
+  assert.equal(owns(s,-72,-51),true);
+  const loaded=normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(loaded.landGrants,0);
+  assert.equal(buy(loaded,[8]),false);
+  loaded.money=tiles[8].price;
+  assert.equal(buy(loaded,[8]),true);
+  assert.equal(loaded.money,0);
+});
+test("multi-plot quotes use grants on the costliest plots and reject bad selections",()=>{
+  const s=fresh(),initial=s.money;
+  assert.equal(buy(s,[2,999]),false);
+  assert.equal(buy(s,[13,2]),false);
+  assert.equal(buy(s,[2,120,8]),true);
+  assert.equal(s.money,initial-tiles[2].price);
+  assert.equal(buy(s,[2]),false);
 });
 test("existing expanded saves keep land and the same highway identity", () => {
   const s = fresh();
@@ -85,7 +90,7 @@ test("guides find a perpendicular on slanted streets and close gaps to endpoints
 test("southern districts can be purchased, saved and mapped without remapping old IDs", () => {
   for(const t of tiles) {
     assert.equal(tileAt(t.x,t.z),t);
-    assert.ok(Number.isFinite(t.need));
+    assert.ok(Number.isFinite(t.price));
   }
   const s=fresh();
   s.peak=35000;

@@ -8,17 +8,13 @@ export const tiles = Array.from({ length: 121 }, (_, id) => {
     x = (col - 4) * size,
     z = (row - 1) * size;
   const tier = Math.max(0, Math.abs(col - 4) - 1) + Math.max(0, row - 2);
-  const need =
-    id >= 54
-      ? [400, 750, 1200, 1800, 2500][Math.min(4, Math.max(0, tier - 4))]
-      : [0, 50, 125, 250, 400, 750, 1200][tier];
   return {
     id,
     x,
     z,
     name: String.fromCharCode(col === -1 ? 75 : 65 + col) + (row + 1),
-    need,
-    price: tier ? 3000 + 1000 * tier + (row === 0 ? 1000 : 0) : 0,
+    starter: tier === 0,
+    price: tier ? 750 + 500 * tier + (row === 0 ? 250 : 0) : 0,
   };
 });
 export function initLand(s) {
@@ -27,7 +23,7 @@ export function initLand(s) {
     s.tiles = tiles
       .filter(
         (t) =>
-          !t.need ||
+          t.starter ||
           (old &&
             Math.hypot(
               Math.max(0, Math.abs(t.x) - 18),
@@ -53,18 +49,24 @@ export function owns(s, x, z) {
     ? s.tiles.includes(tile.id)
     : !!s.legacyRadius && Math.hypot(x, z) <= s.legacyRadius;
 }
+// A one-time expansion grant also applies to cities saved before this update.
+export const grantsLeft = s => s.landGrants ?? 2;
+export function quoteLand(s, ids) {
+  const order = [...new Set(ids)].map(id=>Number.isInteger(id) && tiles[id]);
+  if (order.some(t=>!t || s.tiles.includes(t.id))) return null;
+  // Use free plots on the most expensive selections regardless of tap order.
+  const grants = Math.min(grantsLeft(s), order.length);
+  const total = order.sort((a,b)=>b.price-a.price).slice(grants)
+    .reduce((sum,t)=>sum+t.price,0);
+  return {order,grants,total};
+}
 export function buy(s, ids) {
-  const order = [...new Set(ids)].map((id) => tiles[id]);
-  if (
-    !order.length ||
-    order.some((t) => !t || s.tiles.includes(t.id) || t.need > (s.peak || 0))
-  )
-    return false;
-  const total = order.reduce((sum, t) => sum + t.price, 0);
-  if (total > s.money) return false;
-  s.money -= total;
-  if (s.economy) s.economy.capital += total;
-  s.tiles.push(...order.map((t) => t.id));
+  const quote = quoteLand(s,ids);
+  if (!quote?.order.length || (quote.total && quote.total > s.money)) return false;
+  s.money -= quote.total;
+  if (s.economy) s.economy.capital += quote.total;
+  s.landGrants = grantsLeft(s)-quote.grants;
+  s.tiles.push(...quote.order.map(t=>t.id));
   return true;
 }
 export function borders(s) {

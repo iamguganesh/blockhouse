@@ -19,7 +19,11 @@ export function officeStyle(x, z) {
 export function skyline(o, group, window) {
   const office = o.type === "company",
     level = o.level || 1;
-  const variant = office ? officeStyle(o.x, o.z) : Math.abs(Math.round(o.x * 7 + o.z * 11)) % 3;
+  const seed = officeStyle(o.x,o.z);
+  const variant = office ? (o.architecture==="Brick" ? 1 : seed) : seed%3;
+  const split = office ? "Twin towers" : "Sky gardens";
+  if (o.architecture===split || (!o.architecture && seed===(office?2:4)))
+    return splitBlock(group,window,office?8+level+seed%3:Math.max(2,o.floors+level-1),office,seed);
   const floors = office
     ? [6, 3, 7, 4, 9, 3][variant] + level * 2 + (variant===4?level:0)
     : Math.min(14, o.floors + level - 1);
@@ -215,4 +219,78 @@ export function skyline(o, group, window) {
           w * 0.13,
         );
     }
+}
+
+// Two independent office wings with a glazed footbridge, or a sequence
+// of planted residential decks. Both keep the entrance at street centre.
+function splitBlock(group,window,floors,office,variant) {
+  const step=office?1.29:1.63;
+  const glass=office?0x395667:0x536866, trim=office?0xb5c5c5:0xe1d9c8;
+  const metal=0x303b42, timber=variant%2?0x985b42:0xb2875c;
+  const block=miniature(["split",office,floors,variant%2].join("/"),p=>{
+    const box=(...a)=>p("block",...a);
+    box(0x8b8981,0,-0.61,0,5.96,1.58,5.96);
+    box(timber,0,step/2+0.18,0,5.58,step,5.15);
+    box(glass,0,step/2+0.18,2.61,4.95,step*0.9,0.1);
+    for(let j=-3;j<=3;j++) box(metal,j*0.78,step/2+0.18,2.69,0.068,step,0.11);
+    box(trim,0,step+0.18,0,5.88,0.16,5.96);
+    for(const side of [-1,1]) {
+      box(metal,side*2.22,0.34,2.82,1.29,0.32,0.32);
+      box(0x536d40,side*2.22,0.57,2.82,1.23,0.24,0.3);
+    }
+    for(let i=1;i<floors;i++) {
+      const y=0.18+i*step;
+      if(office) {
+        for(const side of [-1,1]) {
+          const top=side===1?floors-3:floors;
+          if(i>=top) continue;
+          const x=side*1.62;
+          box(glass,x,y+step/2,0,2.13,step,4.76);
+          box(metal,x,y,0,2.21,0.13,4.83);
+          for(const k of [-1,1]) {
+            box(trim,x+k,y+step/2,0,0.11,step,5.05);
+            box(metal,x,y+0.27,k*2.4,1.95,0.28,0.08);
+          }
+          for(let j=-2;j<=2;j++) box(trim,x+side*1.09,y+step/2,j*0.88,0.15,step,0.07);
+          if(i===top-1){
+            box(trim,x,y+step,0,2.33,0.21,5.03);
+            box(metal,x,y+step+0.29,-0.4,1.64,0.56,2.67);
+            for(let j=0;j<4;j++) box(trim,x,y+step+0.17+j*0.11,-0.4,1.69,0.038,2.72);
+          }
+        }
+        if(i===floors-5) {
+          box(0x65828b,0,y+0.57,0,1.2,1.13,1.72);
+          for(const h of [0,1.13]) box(trim,0,y+h,0,1.22,0.1,1.85);
+        }
+      } else {
+        const shift=(i%2?1:-1)*0.39;
+        box(glass,shift,y+step/2,-0.36,4.48,step,4.24);
+        box(timber,-shift*3,y+step/2,1.8,1.1,step,0.16);
+        box(trim,0,y+step,0,5.75,0.16,5.68);
+        for(const side of [-1,1]){
+          box(metal,side*2.67,y+0.36,0,0.085,0.58,5.23);
+          for(const z of [-1.6,-0.77,0.06,0.89]) box(trim,shift+side*2.25,y+step/2,z,0.12,step,0.09);
+        }
+        box(0x789193,0,y+0.36,2.59,5.36,0.48,0.082);
+        box(metal,0,y+0.64,2.59,5.44,0.056,0.09);
+        box(timber,shift*3,y+0.29,2.34,2.13,0.39,0.38);
+        for(let k=-3;k<=3;k++) p("stone",k%2?0x687d43:0x405f39,shift*3+k*0.3,y+0.64,2.38,0.46,0.47,0.42);
+      }
+    }
+    if(!office) {
+      const y=0.18+step*floors;
+      box(timber,-1.46,y+0.52,-1,1.6,1.04,2.15);
+      box(trim,-1.46,y+1.09,-1,1.76,0.14,2.28);
+      for(const x of [0.18,2.25]) for(const z of [-1.9,1.9])
+        box(metal,x,y+0.67,z,0.08,1.34,0.08);
+      for(let i=-6;i<=6;i++) box(timber,1.22,y+1.36,i*0.33,2.34,0.09,0.16);
+      box(0x526d40,-1.28,y+0.19,2.26,2.35,0.3,0.65);
+    }
+  });
+  group.add(block);
+  for(let i=1;i<floors;i++){
+    const y=0.18+step*(i+0.56);
+    if(office) window(i%2 && i<floors-3?1.62:-1.62,y,2.394,1.72,0.57,0.04);
+    else window(i%2?1.24:-1.24,y,1.77,1.59,1.06,0.04);
+  }
 }

@@ -641,6 +641,7 @@ header button:hover,
   margin: 0 0 13px;
   box-shadow: none;
 }
+.atlas header button { color: #163d50; background: #dbe9ed; font-size: 20px; }
 .atlas header strong {
   margin-left: auto;
   color: #11755f;
@@ -691,9 +692,6 @@ header button:hover,
   background: #10798b9e;
   font-size: 19px;
 }
-.atlas .map .locked {
-  background: #173344ca;
-}
 .atlas .map .chosen {
   background: #e99e26;
   border: 2px solid white;
@@ -723,7 +721,7 @@ header button:hover,
   background: #338c94;
 }
 .atlas .legend span:last-child:before {
-  background: #25485a;
+  background: #e99e26;
 }
 .atlas footer {
   margin: 14px 0 0;

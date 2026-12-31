@@ -192,6 +192,7 @@ export function growZones(s, dt, pressure) {
       lotW,
       lotD,
       zoned: true,
+      architecture: zone.architecture,
       industry: zone.kind === "factory",
     };
     s.objects.push(o);
@@ -222,6 +223,7 @@ export function growZones(s, dt, pressure) {
   const o = make("flat", x, z, a);
   if (lotW) Object.assign(o, { lotW, lotD, roadId });
   o.zoned = true;
+  o.architecture=zone.architecture;
   if (zone.infill) o.infill=true;
   if (zone.rows || (zone.infill && (lotW<3.8 || lotD<3.8))) o.terrace=true;
   o.rich = !!zone.rich;
@@ -233,9 +235,12 @@ export function growZones(s, dt, pressure) {
       .map((b) => ({ style: b.style, d: (x - b.x) ** 2 + (z - b.z) ** 2 }))
       .sort((a, b) => a.d - b.d)
       .slice(0, 3);
-    const choices = [0, 1, 2, 3, 4, 5, 6].filter(
+    const palette = zone.architecture==="Modern" ? [1,3,6] :
+      zone.architecture==="Garden" ? [0,2,4,5] : [0,1,2,3,4,5,6];
+    const choices = palette.filter(
       (style) => !nearby.some((b) => b.style === style),
     );
+    if (!choices.length) choices.push(...palette);
     o.style = choices[Math.floor(Math.random() * choices.length)];
   }
   if (zone.unlock) {

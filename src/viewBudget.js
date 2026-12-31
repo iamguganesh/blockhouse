@@ -108,7 +108,7 @@ export function modelKey(o, profile, exits) {
     o.lotW,
     o.lotD,
     !!o.roadId,
-    o.style, o.terrace,
+    o.style, o.terrace, o.architecture,
     o.shopStyle,
     o.special,
     o.level,

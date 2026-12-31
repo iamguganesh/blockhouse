@@ -259,3 +259,10 @@ test("six-metre office rows use several material families", () => {
   }
   assert.ok(styles.size >= 4);
 });
+
+test("both new skyline profiles render on old and upgraded buildings",()=>{
+  for(const level of [1,3]) {
+    check(model({...make("company",4,3),level,architecture:"Twin towers"}),"twin offices");
+    check(model({...make("flat",0,0),roomsPerFloor:5,floors:4,level,architecture:"Sky gardens"}),"planted apartments");
+  }
+});

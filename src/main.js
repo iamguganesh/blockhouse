@@ -2368,7 +2368,7 @@ function overview(tab = "Homes") {
       cityDesk,
     ],
     ["Utilities", utilityDesk],
-    ["Land", landShop],
+    ["Buy land", landShop],
     ["Finances", finances],
     ["Savings", () => bankPanel()],
     ["Close", close],
@@ -3075,6 +3075,10 @@ function zonePanel() {
           : build.roomsPerFloor
             ? "apartment"
             : "house";
+  const styles = house ? ["Mixed","Garden","Modern"] :
+    kind==="company" ? ["Mixed","Twin towers","Brick"] :
+    kind==="apartment" ? ["Mixed","Sky gardens","Classic"] : null;
+  const architecture=styles?.[build.styleIndex || 0];
   const gapMode = house && mode==="Fit gap";
   const plots = gapMode ? infill(state.objects,build.gapTap,fits,through.net().ramps,build.compactLot) : lots(
     chosen,
@@ -3097,7 +3101,7 @@ function zonePanel() {
   function confirmZone(plant) {
     if (plant && (!gaps.every(fits) || !spend(plantingCost))) return;
     if (plots.length) (state.zones ??= []).push({
-      kind, grid:true, rows:house && build.rows && !gapMode, infill:gapMode, rich:build.rich, unlock:build.unlock,
+      kind, grid:true, architecture:architecture==="Mixed"?undefined:architecture, rows:house && build.rows && !gapMode, infill:gapMode, rich:build.rich, unlock:build.unlock,
       special:build.special, plots,
     });
     if (plant) {
@@ -3182,6 +3186,10 @@ function zonePanel() {
         () => confirmZone(true),
         state.money < plantingCost,
       ]] : []),
+      ...(styles ? [["Style · "+architecture,()=>{
+        build.styleIndex=((build.styleIndex || 0)+1)%styles.length;
+        refresh();
+      }]] : []),
       ...(house && !gapMode ? [[build.rows ? "Detached homes" : "Row homes", () => {
         build.rows = !build.rows;
         refresh();
@@ -4839,6 +4847,7 @@ function refresh() {
     return panel(
       `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" + (pump ? " · " + guidance : "") : guidance}`,
       [
+        ...(!ok && corners(build).some(([x,z])=>!owns(state,x,z)) ? [["Buy land",landShop]] : []),
         [
           offline ? (move ? "Move offline" : "Build offline") : move ? "Move here" : "Build",
           () => {

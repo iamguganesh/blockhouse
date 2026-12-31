@@ -14,7 +14,7 @@ test("starter zoning stays open while density and services require population", 
     assert.equal(requirement({ type }), 0);
   assert.equal(requirement({ type: "store", commercial: true }), 0);
   assert.equal(requirement({ type: "store" }), 0);
-  assert.equal(requirement({ type: "flat", roomsPerFloor: 5 }), 250);
+  assert.equal(requirement({ type: "flat", roomsPerFloor: 5 }), 75);
   assert.equal(
     requirement({ type: "flat", roomsPerFloor: 5, rich: true }),
     1000,

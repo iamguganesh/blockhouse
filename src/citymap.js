@@ -60,7 +60,14 @@ export function citymap(jump, showReports) {
   picker.setAttribute("aria-label", "Planning layer");
   for (const name of modes) picker.add(new Option(name, name));
   block.querySelector("#layer").replaceWith(picker);
+  picker.add(new Option("Buy land…","land"));
   picker.onchange = () => {
+    if (picker.value==="land") {
+      picker.selectedIndex=layer;
+      block.classList.remove("expanded");
+      document.getElementById("map").click();
+      return;
+    }
     layer = picker.selectedIndex;
     last = -Infinity;
   };
