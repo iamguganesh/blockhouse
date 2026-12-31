@@ -1,3 +1,4 @@
+import {friendsMenu,watchSave} from "./friends.js";
 import { officeStyles, apartmentStyles } from "./landmarks.js";
 import { tollView } from "./tollView.js";
 import { plantingSites, avenues } from "./avenues.js";
@@ -275,10 +276,12 @@ function newTown() {
   return s;
 }
 const sound = gameAudio();
-let state = load() || newTown(),
+const visiting=!!window.blockhouseVisit;
+let state = window.blockhouseVisit || load() || newTown(),
   speed = 1,
   sel = null,
   build = null;
+if(visiting) state.graphics="low";
 startEconomy(state);
 for (const l of state.lines || []) l.capital ??= planLine(state, l.ids).cost;
 settle(state);
@@ -5979,6 +5982,7 @@ function maintenanceDesk() {
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.", [
+    ["Friends",()=>friendsMenu(state,panel,close,note)],
     ...installOptions(panel, close, note),
     [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
       state.hideBadges = !state.hideBadges;
@@ -6058,6 +6062,7 @@ $("menu").onclick = () => {
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function tap(x, y) {
+  if(visiting) return;
   if (roomOpen) return;
   ray.setFromCamera(
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
@@ -6781,6 +6786,7 @@ function hour() {
   else if (screen) screen();
 }
 addEventListener("keydown", (e) => {
+  if(visiting) return;
   if (demolishing && e.key === "Escape") return close();
   if (
     linearTool() &&
@@ -6812,7 +6818,7 @@ addEventListener("keydown", (e) => {
     hour();
   }
 });
-addEventListener("pagehide", () => save(state));
+if(!visiting) watchSave(()=>state);
 let lastShadow = -Infinity,
   last = performance.now();
 routines(state);
@@ -6849,7 +6855,7 @@ renderer.setAnimationLoop((now) => {
     state.objects.some((o) => !o.fixed) ||
     Object.values(state.economy.policies).some(Boolean)
   )
-    state.clock += (dt * speed * 24) / daySeconds;
+    if(!visiting) state.clock += (dt * speed * 24) / daySeconds;
   if (h !== Math.floor(state.clock)) state.economy.lastDeposit = regionalHour(state);
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();

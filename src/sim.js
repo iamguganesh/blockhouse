@@ -264,6 +264,7 @@ export function load() {
   return null;
 }
 export function save(s) {
+  if(s===globalThis.blockhouseVisit) return false;
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
     return true;

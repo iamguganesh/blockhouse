@@ -1788,3 +1788,13 @@ body.filming > :is(header,#tools,#bar,#panel,#view,#pulse,#district,#note,#celeb
 @media(min-width:1151px){#mapKey:not([hidden]){bottom:110px}}
 body.filming #mapKey,#panel:not([hidden]) ~ #mapKey,#district.expanded ~ #mapKey {display:none!important}
 .filmTools button[aria-pressed=true]{background:#16695f!important}
+
+body.visiting > :not(canvas,#visitor,#view),
+body.visiting #view button:last-child { display:none !important; }
+#visitor {
+  position:fixed; z-index:6; inset:calc(10px + env(safe-area-inset-top)) 10px auto;
+  padding:9px 10px 9px 15px; display:flex; align-items:center; justify-content:space-between;
+  gap:8px; color:white; background:#112d3eea; border-radius:17px;
+}
+#visitor button {flex:none; background:#15836d;}
+#panel .invite {width:100%;padding:10px;margin:8px 0;border:1px solid #9cbbb8;border-radius:9px;}

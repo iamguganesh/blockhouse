@@ -1,0 +1,125 @@
+import {encodeVisit,decodeVisit} from "./visits.js";
+import {save,normalize} from "./sim.js";
+import * as cloud from "./cloud.js";
+
+const base=()=>location.href.split("#")[0];
+function input(type,placeholder){
+  const el=document.createElement("input");
+  el.className="invite";
+  el.type=type;
+  el.placeholder=placeholder;
+  el.setAttribute("aria-label",placeholder);
+  const panel=document.getElementById("panel");
+  panel.insertBefore(el,panel.lastElementChild);
+  return el;
+}
+function visit(token){
+  location.hash="visit="+token;
+}
+function download(token){
+  const a=document.createElement("a");
+  a.download="Blockhouse.city";
+  a.href=URL.createObjectURL(new Blob([token],{type:"text/plain"}));
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+export function friendsMenu(state,panel,close,note){
+  const back=()=>friendsMenu(state,panel,close,note);
+  const done=["Done",close];
+  const run=fn=>async()=>{
+    try{await fn();}
+    catch(e){if(e.name!=="AbortError") note("Could not finish. Check the invitation or connection.");}
+  };
+  function invite(link,token){
+    panel("<b>Invite a friend</b><small>Anyone with this link can explore this snapshot. Share a new one after changes.</small>"+
+      (token && link.length>2000?"<small>Long link. Send the city file if your chat cuts it short.</small>":""),[
+      ["Copy link",async()=>{
+        try{await navigator.clipboard.writeText(link);note("Link copied");}
+        catch{field.select();note("Copy the selected link");}
+      }],
+      ...(navigator.share?[["Share",run(()=>navigator.share({title:"Visit my city",url:link}))]]:[]),
+      ...(token?[["City file",()=>download(token)]]:[]),
+      ["Preview",()=>location.assign(link)],["Back",back],done
+    ]);
+    const field=input("text","Invitation link");
+    field.readOnly=true;
+    field.value=link;
+    field.onclick=()=>field.select();
+  }
+  function join(){
+    panel("<b>Visit a city</b><small>Paste an invitation link"+(cloud.configured?" or friend ID":"")+" or open a .city file. Visits are read-only.</small>",[
+      ["Visit",run(async()=>{
+        const value=field.value.trim();
+        if(cloud.configured && cloud.codePattern.test(value.toUpperCase())){
+          location.hash="friend="+value.toUpperCase();
+          return;
+        }
+        const hash=new URL(value).hash;
+        if(cloud.configured && hash.startsWith("#friend=") && cloud.codePattern.test(hash.slice(8))){
+          location.hash=hash;return;
+        }
+        if(!hash.startsWith("#visit=")) throw Error();
+        await decodeVisit(hash.slice(7));
+        visit(hash.slice(7));
+      })],
+      ["Open file",()=>{
+        const file=document.createElement("input");
+        file.type="file"; file.accept=".city,text/plain";
+        file.onchange=run(async()=>{
+          const f=file.files[0];
+          if(!f || f.size>1500000) throw Error();
+          const token=(await f.text()).trim();
+          await decodeVisit(token);
+          visit(token);
+        });
+        file.click();
+      }],["Back",back],done
+    ]);
+    const field=input("text",cloud.configured?"Link or BH-ID":"Invitation link");
+  }
+  function account(){
+    const login=create=>run(async()=>{
+      await cloud.account(email.value.trim(),password.value,create);
+      if(!cloud.signedIn()) note("Confirm your email, then sign in.");
+      else cloudMenu();
+    });
+    panel("<b>City account</b><small>Sign in for this session. Local saves still work offline.</small>",[
+      ["Sign in",login(false)],["Create account",login(true)],["Back",back]
+    ]);
+    const email=input("email","Email"),password=input("password","Password");
+  }
+  function cloudMenu(){
+    if(!cloud.signedIn()) return account();
+    panel("<b>City account</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID.</small>",[
+      ["Publish city",run(async()=>{
+        const code=await cloud.publish(await encodeVisit(state));
+        invite(base()+"#friend="+code);
+        document.querySelector("#panel b").textContent="Friend ID · "+code;
+      })],
+      ["Stop sharing",run(async()=>{await cloud.publish(null);note("Friend ID disabled");})],
+      ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
+        ["Back up",run(async()=>{await cloud.backup(state);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
+      ["Restore",run(async()=>{
+        const data=await cloud.restore();
+        if(!data) return note("No cloud backup yet");
+        const city=normalize(data);
+        panel("<b>Replace this device’s city with your day "+Number(city.day)+" backup?</b>",[
+          ["Replace local save",()=>{
+            if(!save(city)) return note("Storage unavailable");
+            window.removeEventListener("pagehide",saveOnExit);
+            location.reload();
+          }],["Cancel",cloudMenu]]);
+      })],
+      ["Sign out",()=>{cloud.logout();back();}],["Back",back]
+    ]);
+  }
+  panel("<b>Friends</b><small>Send a read-only copy of this town, including its layout and population. Names, finances and other towns stay private.</small>",[
+    ["Invite a friend",run(async()=>{
+      const token=await encodeVisit(state);
+      invite(base()+"#visit="+token,token);
+    })],["Visit a city",join],...(cloud.configured?[["City account",cloudMenu]]:[]),done
+  ]);
+}
+export function saveOnExit(){if(current) save(current());}
+let current;
+export function watchSave(getState){current=getState;window.addEventListener("pagehide",saveOnExit);}
