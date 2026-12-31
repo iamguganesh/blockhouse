@@ -68,6 +68,7 @@ export function assess(s) {
         for (const p of u.family || []) mood += p.mood || 0;
       }
     o.satisfaction = clamp(local + (pop ? (mood / pop) * 0.3 : 0));
+    if (o.noiseConflict) o.satisfaction = Math.min(39-o.environment.noise,o.satisfaction);
     count += pop;
     total += pop * o.satisfaction;
   }

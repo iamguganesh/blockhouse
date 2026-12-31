@@ -126,3 +126,70 @@ test("pump odour affects nearby lots and roof warnings follow current service",(
   assert.equal(h.landValue,h.baseLandValue);
   assert.deepEqual(roofStatus({...h,satisfaction:85,missing:[]}),["happy"]);
 });
+
+test("river split reserves half for a real tanker, saves pollution and restores clean water",()=>{
+  const {s,h,pump}=city();
+  const tower=s.objects.find(o=>o.type==="water");
+  const full=tower.capacity;
+  pump.outfall=true;
+  s.objects.push(pump);
+  settle(s);
+  assert.equal(s.sewage.discharge,192);
+  assert.equal(s.sewage.exported,0);
+  for(let i=0;i<12;i++){s.clock=i;accrue(s);accrue(s);}
+  assert.equal(h.pickupTank,96);
+  assert.ok(s.riverPollution>0 && tower.capacity<full);
+  const saved=normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(saved.riverPollution,s.riverPollution);
+  assert.equal(saved.sewage.stored,96);
+  schedule(s);
+  serviceStep(s,60);
+  assert.equal(pump.hauled,96);
+  assert.equal(h.pickupTank,0);
+  pump.outfall=false;
+  s.riverTreatment=true;
+  s.clock++;
+  accrue(s);
+  assert.equal(s.riverPollution,0);
+  assert.equal(tower.capacity,full);
+  assert.equal(s.sewage.exported,384);
+});
+
+import { demand } from "./src/sim.js";
+test("road access survives a power failure and a distant frontage",()=>{
+  const {s,h,road}=city();
+  h.x=6.9;
+  s.objects.find(o=>o.type==="solar").cond=0;
+  settle(s);
+  assert.equal(h.roadConnected,true);
+  assert.equal(h.connected,false);
+  assert.deepEqual(h.missing,["Power"]);
+  assert.ok(h.supplies.water.received>0);
+  assert.ok(!demand(s,h,h.units[0]).why.includes("No road link to town"));
+  road.cond=0;
+  settle(s);
+  assert.equal(h.roadConnected,false);
+  assert.ok(h.missing.includes("Road to highway"));
+});
+
+test("industrial neighbours coexist but homes need a quiet setback",()=>{
+  const {s,h}=city();
+  const plant=s.objects.find(o=>o.type==="solar");
+  const factory=make("factory",-4,-30);
+  s.objects.push(factory);
+  settle(s);
+  assess(s);
+  assert.match(h.noiseConflict,/Factory/);
+  assert.ok(h.satisfaction<40);
+  assert.equal(demand(s,h,h.units[0]).chance,0);
+  factory.z=-18;
+  plant.x=4;
+  plant.z=-25;
+  settle(s);
+  assert.match(h.noiseConflict,/Solar/);
+  plant.z=-19;
+  settle(s);
+  assert.equal(h.noiseConflict,"");
+  assert.ok(factory.connected && plant.attached);
+  assert.ok(assess(s)>=40);
+});

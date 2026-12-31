@@ -2,6 +2,7 @@ import { requirement } from "./progression.js";
 import { sewage } from "./sewage.js";
 import { tradingHour, receipt, settleCash, serviceRates } from "./commerce.js";
 import { leased, record, countUnit } from "./census.js";
+import { distribute } from "./utilities.js";
 import { assess, unhappy } from "./wellbeing.js";
 import { price, height } from "./config.js";
 import { bankDistance, pierFee } from "./river.js";
@@ -204,7 +205,9 @@ export function economyTick(s) {
     stamp = s.day * 24 + Math.floor(s.clock);
   if (e.stamp >= stamp) return 0;
   e.stamp = stamp;
+  const before = s.riverPollution || 0;
   sewage(s, true);
+  if (before !== s.riverPollution) distribute(s);
   const flow = weekly(s);
   if (flow.repayment) e.loanHours--;
   for (const k of ["tax", "fees", "cost"]) e.month[k] += flow[k] / week;
@@ -254,7 +257,6 @@ export function develop(s, expandHome) {
   for (const o of s.objects.filter(privateLot)) {
     const short =
       !o.connected ||
-      score < unhappy ||
       o.satisfaction < unhappy ||
       (o.roomsPerFloor && o.missing?.length);
     o.stress = short ? (o.stress || 0) + 1 : 0;

@@ -84,8 +84,8 @@ export function migrate(s, random = Math.random) {
   for (const o of s.objects) {
     if (!o.units || o.abandoned) continue;
     const cap = roomLimit(o);
-    const happy = Math.min(o.satisfaction ?? 65, s.satisfaction ?? 65);
-    const viable = o.connected && happy >= 40 && o.cond > 0;
+    const happy = o.satisfaction ?? s.satisfaction ?? 65;
+    const viable = !o.noiseConflict && o.connected && happy >= 40 && o.cond > 0;
     const space = o.units.reduce(
       (n, u) =>
         n +

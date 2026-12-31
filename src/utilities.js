@@ -1,7 +1,7 @@
 import { ITEMS } from "./config.js";
 import { logDeath, hazard } from "./deaths.js";
 import { plotCount, plotLimit, serveBurials } from "./capacity.js";
-import { indexPower, falloff, strength } from "./noise.js";
+import { setback, indexPower, falloff, strength } from "./noise.js";
 import { countUnit, record } from "./census.js";
 import { routeUtilities } from "./grid.js";
 export const utilities = {
@@ -82,6 +82,11 @@ export function distribute(s) {
   const plantsOnline = indexPower(s);
   for (const h of homes) {
     const env = h.environment;
+    const loud = factories.find(f => f.type==="factory" && f.cond && !f.abandoned &&
+      distance(f,h)<setback(f)) || plantsOnline.find(p => distance(p,h)<setback(p));
+    h.noiseConflict = loud ? (loud.type==="factory" ? "Factory" :
+      loud.generator ? "Generator" : "Solar plant") + " too close · Keep homes at least " + setback(loud) + " m away" : "";
+    if (loud) for (const u of h.units) delete u.expected;
     let power = 0;
     for (const plant of plantsOnline)
       power += falloff(plant, distance(plant, h)) * strength(plant);

@@ -58,7 +58,8 @@ export function invalidateRoutes(s) {
       }
       if (t.fee && !t.returning) s.money += t.fee;
       if (t.kind==="tanker" && t.returning && t.liters && from) {
-        from.backlog=(from.backlog||0)+t.liters;
+        from.backlog=(from.backlog||0)+t.liters-(t.tankLiters||0);
+        from.pickupTank=(from.pickupTank||0)+(t.tankLiters||0);
         sewage(s);
       }
       if (t.kind === "waste")
@@ -328,9 +329,9 @@ function tankerRounds(s) {
         s.trips?.some(t=>t.base===pump.id)) continue;
     const routine = pump.cleanedDay!==s.day && s.clock>=6 && s.clock<21;
     const stops = s.objects.filter(o=>o.marketId===pump.drainId && o.cond &&
-      (o.backlog>=1 || (routine && o.effluent>0)) &&
+      (o.backlog>=1 || o.pickupTank>=1 || (routine && o.effluent>0)) &&
       !s.trips?.some(t=>t.kind==="tanker" && t.to===o.id))
-      .sort((a,b)=>(b.backlog||0)-(a.backlog||0) || (a.cleanedAt||0)-(b.cleanedAt||0));
+      .sort((a,b)=>(b.backlog||0)-(a.backlog||0) || (b.pickupTank||0)-(a.pickupTank||0) || (a.cleanedAt||0)-(b.cleanedAt||0));
     for (const site of stops) {
       const path=routes(s)(pump,site);
       if (!path || path.length<2 || !routes(s)(site,pump)) continue;
@@ -475,6 +476,9 @@ function arrive(s, t) {
   if (t.kind==="tanker") {
     t.liters=Math.min(3000,target.backlog||0);
     target.backlog=(target.backlog||0)-t.liters;
+    t.tankLiters=Math.min(3000-t.liters,target.pickupTank||0);
+    target.pickupTank=(target.pickupTank||0)-t.tankLiters;
+    t.liters+=t.tankLiters;
     target.cleanedAt=s.day*24+s.clock;
     base.cleanedDay=s.day;
     sewage(s);

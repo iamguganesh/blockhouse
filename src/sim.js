@@ -310,7 +310,7 @@ export function demand(s, flat, u, live = linked(s)) {
     ["security", 12, 16, "Safety"],
     ["lamp", 5, 5, "Dark at night"],
   ])
-    if ((flat.rich && t === "security") || near(t, r)) {
+    if ((flat.rich && t === "security") || (t === "road" ? (flat.roadConnected ?? near(t,r)) : near(t,r))) {
       score +=
         pts +
         2 *
@@ -401,7 +401,7 @@ export function demand(s, flat, u, live = linked(s)) {
     why,
     fair,
     chance:
-      s.economy && flat.satisfaction < unhappy
+      flat.noiseConflict || (s.economy && flat.satisfaction < unhappy)
         ? 0
         : Math.min(0.96, chance * growthFactor(s)),
   };
@@ -483,7 +483,6 @@ export function tick(s, random = Math.random) {
         u.occupied &&
         (d < 40 ||
           f.satisfaction < unhappy ||
-          s.satisfaction < unhappy ||
           u.family?.some((p) => p.mood <= -35)) &&
         random() < 0.12
       ) {

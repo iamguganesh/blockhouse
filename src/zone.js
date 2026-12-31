@@ -1,3 +1,4 @@
+import { active, setback } from "./noise.js";
 import { farmStart } from "./progression.js";
 import { walkRange } from "./shops.js";
 import { leased } from "./census.js";
@@ -98,6 +99,7 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
   const roads = new Map(
     s.objects.filter((o) => o.type === "road").map((r) => [r.id, r]),
   );
+  const noisy = s.objects.filter(o => active(o) || (o.type==="factory" && o.cond && !o.abandoned));
   const issues = new Map();
   return (z, p) => {
     const [x, y, , , lotD, id] = p;
@@ -114,6 +116,11 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
         if (id != null) issues.set(key, issue);
       }
       if (issue) return issue;
+    }
+    if (z.kind==="house" || z.kind==="apartment") {
+      const source = noisy.find(o=>Math.hypot(o.x-x,o.z-y)<setback(o));
+      if (source) return "Excessive noise · Keep homes "+setback(source)+" m from "+
+        (source.type==="factory"?"factories":"power equipment");
     }
     if (z.grid && !pressure[z.kind]) {
       if (s.satisfaction < 40) return "Restore satisfaction to 40%";

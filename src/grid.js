@@ -1,4 +1,4 @@
-import { sewage } from "./sewage.js";
+import { sewage, freshYield } from "./sewage.js";
 import { seasonIndex } from "./climate.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
@@ -134,7 +134,7 @@ export function routeUtilities(s) {
               (o.regional ? 5 : o.generator ? 2 : 1) *
               o.level *
               o.funding *
-              boost,
+              boost * (o.type === "water" ? freshYield(s) : 1),
           )
         : 0;
       if (o.capacity && grid) grid[o.type].push(o);
@@ -154,6 +154,7 @@ export function routeUtilities(s) {
         : Math.max(2, (o.staff || 0) + (o.localStaff || 0)),
       o.roomsPerFloor,
     );
+    o.roadConnected = !!grid;
     o.marketId = grid?.id;
     o.serviceDemand = demand;
     o.connected = served(grid, demand);
@@ -164,8 +165,8 @@ export function routeUtilities(s) {
         available = grid ? remaining(grid, k) : 0;
       if (available < need) o.missing.push(utilities[k].name);
       if (o.units)
-        o.supplies[k] = { need, received: o.connected ? need : 0, available };
-      if (o.connected)
+        o.supplies[k] = { need, received: available >= need ? need : 0, available };
+      if (grid && (o.connected || (o.units && available >= need)))
         for (const b of grid[k]) {
           const take = Math.min(b.capacity - b.used, need);
           b.used += take;

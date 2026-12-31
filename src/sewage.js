@@ -14,9 +14,10 @@ export function pumpBuffer(objects,pump) {
       "No nearby homes or businesses");
 }
 export const pumpRate = 36000;
+export const freshYield = s => 1 - (s.riverPollution || 0) * 0.008;
 export function sewage(s, advance=false) {
   const groups=new Map();
-  const total={load:0, exported:0, capacity:0, backlog:0, runoff:0, affected:0};
+  const total={discharge:0, stored:0, load:0, exported:0, capacity:0, backlog:0, runoff:0, affected:0};
   function district(id) {
     if(!groups.has(id)) groups.set(id,{sources:[],stations:[],capacity:0,load:0,runoff:0});
     return groups.get(id);
@@ -51,10 +52,22 @@ export function sewage(s, advance=false) {
       station.used=Math.min(station.capacity,remaining);
       remaining-=station.used;
     }
+    // Only today's sanitary inflow is split. Stormwater and old backups
+    // continue through the regional system, even at a mixed station.
+    const share = area.stations.reduce((n,p)=>n+(p.outfall?p.used:0),0) /
+      (load+runoff || 1);
     for(const o of area.sources) {
       const flow=o.effluent;
       if (advance) o.backlog=Math.min(3*Math.max(flow,96),
         ((o.backlog||0)+flow/24)*(1-rate));
+      const diverted = flow * share;
+      total.exported -= diverted;
+      const held = o.pickupTank || 0;
+      const pickup = Math.min(Math.max(0,3000-held),diverted/48);
+      // A full holding tank overflows into the same outfall.
+      total.discharge += diverted - pickup*24;
+      if (advance && pickup) o.pickupTank = held + pickup;
+      total.stored += o.pickupTank || 0;
       o.sewerCoverage=rate;
       total.load+=flow;
       total.backlog+=o.backlog||0;
@@ -80,6 +93,12 @@ export function sewage(s, advance=false) {
     const area = road.drainId != null && groups.get(road.drainId);
     road.drainRate = area && road.cond !== 0 && area.capacity ?
       Math.min(1,area.capacity / Math.max(1,area.load+area.runoff)) : 0;
+  }
+  if (advance) {
+    const load = total.discharge / 24;
+    const removal = s.riverTreatment ? 1000 : 2;
+    s.riverPollution = Math.max(0,Math.min(100,
+      (s.riverPollution || 0) + (load-removal)/200));
   }
   networks.set(s, groups);
   s.sewage=total;
@@ -107,12 +126,12 @@ export function pumpReport(s, pump, districtId, preview = false) {
   const used = preview ? Math.min(capacity, Math.max(0,load-others)) : pump.used;
   const title = !load ? "Connected · No wastewater yet" :
     !used ? "Connected · Standby" : load > capacity + others ? "Network overloaded" :
-    backlog ? "Clearing backed-up sewage" : "Pumping to regional treatment";
+    backlog ? "Clearing backed-up sewage" : pump.outfall ? "River outlet active" : "Pumping to regional treatment";
   const advice = !load ? "Occupied homes, working businesses and rain generate flow." :
     load > capacity + others ? "Extend a pump or add capacity on these streets." :
     !used ? "Other pumps already handle the flow." :
     backlog ? "Storage updates each game hour. Clearing it reduces odour." :
-    "Wastewater leaves town automatically through buried pipes.";
+    pump.outfall ? "Half the new sewage goes to tanker storage and half to the river. Full tanks overflow into the river." : "Wastewater leaves town automatically through buried pipes.";
   return {title, detail:
     (preview ? "Estimated extra flow " : "This pump ") + liters(used) + " / " +
     liters(capacity) + " L/day · " + residents + " residents on this network · " +

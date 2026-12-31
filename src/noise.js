@@ -1,5 +1,7 @@
 // Radii in world metres. One shared audio voice, irrespective of plant count.
 const sources = new WeakMap();
+export const setback = o => o.type === "factory" ? 10 :
+  o.type === "solar" ? (o.generator ? 11 : o.regional ? 9 : 7) : 0;
 export const radius = (o) => (o.generator ? 26 : o.regional ? 19 : 11);
 export const strength = (o) => (o.generator ? 32 : o.regional ? 20 : 12);
 export const active = (o) =>

@@ -57,7 +57,7 @@ import { woodland } from "./trees.js";
 import { skyMotion } from "./feel/atmosphere.js";
 import { diorama } from "./feel/diorama.js";
 import { citymap } from "./citymap.js";
-import { radius } from "./noise.js";
+import { radius, setback } from "./noise.js";
 import { drainAt, readyAt, updateHarvest } from "./grid.js";
 import {
   startEconomy,
@@ -2625,9 +2625,14 @@ function utilityDesk() {
   panel(
     "<b>Utilities</b><strong class=utilityHeading>Served / demand</strong><small>Place plants within 7 m of a linked street.</small>" +
       serviceRows() +
-      (water ? `<section class="tradeToday"><b>Sewage · ${liters(water.exported)} L/day pumped out</b>
+      (water ? `<section class="tradeToday"><b>Sewage · ${liters(water.exported)} L/day to regional treatment</b>
         <small>${liters(water.load)} L/day incoming, including ${liters(water.runoff)} L of rain.
         Capacity ${liters(water.capacity)} L/day · ${liters(water.backlog)} L backed up.</small>
+        <b>River · ${Math.round(100-(state.riverPollution||0))}% clean</b>
+        <small>${liters(water.discharge)} L/day discharged · ${liters(water.stored)} L awaiting tankers.
+        Water supply at ${Math.round(100-(state.riverPollution||0)*.8)}% capacity.
+        ${state.riverTreatment ? "Treatment removes up to 24,000 L/day." : "Natural recovery removes 48 L/day."}
+        Tap a pump to change its outlet.</small>
         <small>Teal pipes have a pump. Orange pipes need a working station and a highway link.
         ${water.affected ? water.affected+" residents affected by smell. Check pump distance and backups." : ""}</small></section>` : "") +
       (collectionEnabled(state)
@@ -2640,6 +2645,12 @@ function utilityDesk() {
         label(spec) + " " + cash(quote(state, spec)),
         () => placeService(spec.type, spec),
       ]),
+      ...(!state.riverTreatment ? [["Install river treatment · ₹1,500",()=>{
+        if (!spend(1500)) return;
+        state.riverTreatment=true;
+        changed();
+        utilityDesk();
+      }]] : []),
       ["Garbage collection", garbageDesk],
       ["Close", close],
     ],
@@ -2689,11 +2700,13 @@ function impact(o) {
       ? " residential building · "
       : " residential buildings · ") +
     affected.reduce((n, b) => n + (b.population || 0), 0) +
-    " residents exposed"
+    " residents exposed" + (setback(o) ? " · Keep homes "+setback(o)+" m away ("+
+      affected.filter(b=>Math.hypot(b.x-o.x,b.z-o.z)<setback(o)).length+" too close)" : "")
   );
 }
 function propertyAlerts(o) {
   const issues=[];
+  if (o.noiseConflict) issues.push(o.noiseConflict+" · No new tenants");
   if (o.pumpOdor) issues.push("Pump smell · Move the station at least 8 m away");
   if (o.backupOdor) issues.push("Sewage backup · Check pump capacity");
   if (o.missing?.includes("Water")) issues.push("No water");
@@ -2709,10 +2722,10 @@ function homePanel(o) {
   const u = o.units[floor],
     d = demand(state, o, u),
     { filled, total, income } = occupancy(o);
-  const connected = !o.zoned || accessRoute(network(state.objects), o);
+  const connected = o.roadConnected ?? (!o.zoned || !!accessRoute(network(state.objects), o));
   if (o.units.every((unit) => unit.unlisted))
     return panel(
-      `<b>${label(o)}</b> · ${o.units.length} ready${connected ? "" : "<small>Connect a street to the highway</small>"}`,
+      `<b>${label(o)}</b> · ${o.units.length} ready${propertyAlerts(o)}${connected ? "" : "<small>Connect a street to the highway</small>"}`,
       [
         [
           "Set rent",
@@ -2753,9 +2766,9 @@ function homePanel(o) {
       ? u.locals + " residents · " + o.satisfaction + "% happy"
       : u.occupied
         ? '<meter max="100" value="' +
-          d.score +
+          o.satisfaction +
           '"></meter> ' +
-          d.score +
+          o.satisfaction +
           "% happy"
         : gauge(d.chance);
   const html = `<b>${label(o)}</b><strong>${propertyStatus(o)}</strong><small>${o.population} / ${beds(o)} residents · Private rent ₹${income}/mo</small>
@@ -2832,7 +2845,7 @@ function improve(o) {
       "</b><small>" +
       propertyStatus(o) +
       "</small>" + progress +
-      "<small>Seven days without services or with low satisfaction can cause abandonment.</small>",
+      (o.stress ? "<small>At risk of abandonment · "+o.stress+"/7 days</small>" : ""),
     [["Back", refresh]],
   );
 }
@@ -5087,6 +5100,12 @@ function refresh() {
         (truck ? tripStatus(state,truck) : "Tanker · Daily drain cleaning and emergency pickups")+
         " · "+(o.rounds||0)+" trips · "+Math.round(o.hauled||0)+" L collected</small>";
       if (truck) actions.push(["Follow tanker",()=>watchTrip(truck)]);
+      html += "<small>River outlet sends half to tankers and half to the river. Overflow pollutes drinking water.</small>";
+      actions.push([o.outfall ? "Restore regional treatment" : "Open river outlet · 50% split",()=>{
+        o.outfall=!o.outfall;
+        changed();
+        utilityDesk();
+      }]);
       actions.push(["View sewer network",utilityDesk]);
     }
     if (f.capacity) html += " · Capacity " + f.capacity;
@@ -6342,7 +6361,8 @@ function riverDesk(center = true) {
   panel(
     "<b>Willow River</b><strong>" +
       (pier ? cash(pier.earned) : "Passenger pier") +
-      '</strong><div class="riverline">← ' +
+      "</strong><small>River · "+Math.round(100-(state.riverPollution||0))+"% clean · "+(state.riverTreatment?"Treatment active":"Manage in Services → Utilities")+"</small>" +
+      '<div class="riverline">← ' +
       ports[0] +
       " · Pier · " +
       ports[1] +
