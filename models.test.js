@@ -266,3 +266,23 @@ test("both new skyline profiles render on old and upgraded buildings",()=>{
     check(model({...make("flat",0,0),roomsPerFloor:5,floors:4,level,architecture:"Sky gardens"}),"planted apartments");
   }
 });
+
+import {landmarkModel} from "./src/landmarks.js";
+import {Group} from "three";
+test("landmark exteriors share two meshes per design and stay inside the lot",()=>{
+  for(const type of ["flat","company"]){
+    let height=0;
+    for(const level of [1,2,3]){
+      const a=new Group(),b=new Group(),o={type,floors:6,level};
+      landmarkModel(o,a);
+      landmarkModel(o,b);
+      check(a,type);
+      assert.equal(a.children.length,2);
+      a.children.forEach((m,i)=>assert.equal(m.geometry,b.children[i].geometry));
+      const box=new Box3().setFromObject(a);
+      assert.ok(box.min.x>=-3 && box.min.z>=-3 && box.max.x<=3 && box.max.z<=3);
+      assert.ok(box.max.y>height);
+      height=box.max.y;
+    }
+  }
+});

@@ -1,3 +1,4 @@
+import { landmark, landmarkModel } from "./landmarks.js";
 import { roofMotion, curtainGlass } from "./feel/atmosphere.js";
 import { miniature } from "./miniatures.js";
 
@@ -18,6 +19,7 @@ export function officeStyle(x, z) {
 
 // Bake the facade, crown, terrace and plaza once per style and height.
 export function skyline(o, group, window) {
+  if(landmark(o)) return landmarkModel(o,group);
   const office = o.type === "company",
     level = o.level || 1;
   const seed = officeStyle(o.x,o.z);

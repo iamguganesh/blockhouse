@@ -1,3 +1,4 @@
+import { officeStyles, apartmentStyles } from "./landmarks.js";
 import { tollView } from "./tollView.js";
 import { plantingSites, avenues } from "./avenues.js";
 import { planningView } from "./planning.js";
@@ -3017,6 +3018,34 @@ function improve(o) {
     [["Back", refresh]],
   );
 }
+// Aim along the ground plane so panning and placement still use the same camera.
+function frameTower(o,menu=false) {
+  const root=world.children.find(r=>r.userData.owner===o);
+  if(!root) return;
+  const h=new THREE.Box3().setFromObject(root).max.y-height(o.x,o.z);
+  if(h<9 && !menu) return;
+  const {w,d}=box2(o);
+  const margin=Math.hypot(w,d);
+  const room=menu ? .47 : .65;
+  cam.zoom=Math.min(menu?1.28:.75,cam.top*2*room/(h*Math.cos(pitch)+margin*Math.sin(pitch)),cam.right*1.35/margin);
+  zoom(1);
+  const back=(h*.5*Math.cos(pitch)-(menu ? .19 : 0)*cam.top/cam.zoom)/Math.sin(pitch);
+  target.set(o.x-back*Math.sin(yaw),0,o.z-back*Math.cos(yaw));
+}
+function towerMenu(o) {
+  frameTower(o,true);
+  const choices=o.type==="company"?officeStyles:apartmentStyles;
+  panel("<b data-submenu>Building style</b><small>Free exterior change. Jobs, rent and residents stay the same.</small>",[
+    ...choices.map(name=>[name,()=>{
+      if(!state.objects.includes(o)) return close();
+      o.architecture=name==="Mixed"?undefined:name;
+      draw();
+      if(!save(state)) note("Could not save this city");
+      towerMenu(o);
+    },name===(o.architecture||"Mixed")]),
+    ["Back",()=>propertyMenu(o)],["Done",close]
+  ]);
+}
 function propertyMenu(o) {
   if (
     o.type === "road" &&
@@ -3028,6 +3057,8 @@ function propertyMenu(o) {
     );
   panel("<b data-submenu>" + label(o) + "</b>", [
     ...(refundable(state) === o ? undoOptions() : []),
+    ...((o.roomsPerFloor || o.type==="company") && box2(o).w>=2 ?
+      [["Building style",()=>towerMenu(o)]] : []),
     ...(o.units?.length > 1
       ? [
           [
@@ -3257,8 +3288,8 @@ function zonePanel() {
             ? "apartment"
             : "house";
   const styles = house ? ["Mixed","Garden","Modern"] :
-    kind==="company" ? ["Mixed","Glass terraces","Twin towers","Brick"] :
-    kind==="apartment" ? ["Mixed","Sky gardens","Classic"] : null;
+    kind==="company" ? officeStyles :
+    kind==="apartment" ? apartmentStyles : null;
   const architecture=styles?.[build.styleIndex || 0];
   const gapMode = house && mode==="Fit gap";
   const plots = gapMode ? infill(state.objects,build.gapTap,fits,through.net().ramps,build.compactLot,build.pair) : lots(
@@ -7288,6 +7319,22 @@ function centerTown() {
 }
 centerTown();
 draw();
+// Keep the first neighbourhood in view when loading a developed city.
+function frameNeighbourhood() {
+  let prominent, tallest=9;
+  const bounds=new THREE.Box3();
+  for(const root of world.children){
+    const o=root.userData.owner;
+    if(!(o.type==="company" || o.roomsPerFloor) || Math.hypot(o.x-target.x,o.z-target.z)>18) continue;
+    const rise=bounds.setFromObject(root).max.y-height(o.x,o.z);
+    if(rise>tallest){
+      tallest=rise;
+      prominent=o;
+    }
+  }
+  if(prominent) frameTower(prominent);
+}
+frameNeighbourhood();
 hud();
 bar();
 if (state.community && !homes(state).length)

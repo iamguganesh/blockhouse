@@ -1,3 +1,4 @@
+import { landmark } from "./landmarks.js";
 import * as T from "three";
 
 // The river bends the grid, so derive bounds from actual vertices. Reuse one
@@ -168,6 +169,21 @@ export function cityWindow(scene, dimensions) {
       o.type==="store"?0xb48a69:[0xcdb89e,0xb9b8a8,0xb68062][(o.style||0)%3];
     const x=o.x,z=o.z,W=w*(tower ? .8 : .76),D=d*(tower ? .8 : .74);
     part(o,x,y-.21,z,w,.54,d,0x929686);
+    const style=tower && landmark(o);
+    if(style==="Harbour spire"){
+      for(const [lo,hi,width,c] of [[0,.11,1,0x354c57],[.11,.54,.85,0x426f7e],
+          [.54,.56,.86,0xc9ad78],[.56,.71,.69,0x53808e],[.71,.73,.71,0xc9ad78],
+          [.73,.86,.53,0x6997a1],[.86,.9,.32,0xad996d],[.9,1,.04,0xc4caca]])
+        part(o,x,y+h*(lo+hi)/2,z,w*width,h*(hi-lo),d*width,c);
+      return;
+    }
+    if(style==="Pool terraces"){
+      part(o,x,y+h*.45,z,W,h*.9,D,0x4b676e);
+      for(let i=1;i<=5;i++) part(o,x,y+h*i*.18,z,w*.97,h*.037,d*.97,0xe3dcca);
+      part(o,x,y+h*.93,z,W*.89,h*.035,D*.87,0x339ca2);
+      part(o,x-W*.22*Math.cos(o.a||0),y+h*.975,z+W*.22*Math.sin(o.a||0),W*.39,h*.05,D*.85,0xb78c65);
+      return;
+    }
     part(o,x,y+h*.43,z,W,h*.86,D,wall);
     part(o,x,y+h*.91,z,W*1.04,h*.11,D*1.04,o.units && !tower?0x624c43:0xadb4af);
     if(tower){

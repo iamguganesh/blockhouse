@@ -126,6 +126,8 @@ curtainGlass.onBeforeCompile=shader=>{
   shader.fragmentShader="varying vec3 facadePoint; varying vec3 facadeNormal; varying float buildingSeed; uniform float cityDusk;\n"+
     shader.fragmentShader.replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
     float alongPane=dot(facadePoint.xz,abs(facadeNormal.zx));
+    if(min(abs(facadeNormal.x),abs(facadeNormal.z))>.001)
+      alongPane=atan(facadePoint.x,facadePoint.z)*length(facadePoint.xz);
     vec2 grid=vec2(alongPane*2.15+.5,facadePoint.y*.785);
     vec2 cell=fract(grid);
     vec2 fw=max(fwidth(grid),vec2(.001));
@@ -134,9 +136,16 @@ curtainGlass.onBeforeCompile=shader=>{
     float suite=fract(sin(dot(floor(grid),vec2(23.7,47.13))+buildingSeed)*378.12);
     float blinds=step(.74,suite)*smoothstep(.4,.46,cell.y);
     float reflection=smoothstep(1.,19.,facadePoint.y+alongPane*.7);
-    float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    float edge=pow(clamp(1.-abs(dot(normal,normalize(vViewPosition))),0.,1.),3.);
+    float skyline=fract(sin(floor(alongPane*.78+buildingSeed)*51.23)*352.7);
+    float sky=smoothstep(.0,.75,facadePoint.y-2.-skyline*5.-alongPane*.42);
+    float haze=1.-smoothstep(0.,4.,abs(facadePoint.y-10.+alongPane*.62));
+    float vertical=1.-smoothstep(.82,.87,abs(facadeNormal.y));
+    pane*=vertical;
+    totalEmissiveRadiance+=pane*(1.-cityDusk)*sky*
+      (vec3(.035,.093,.145)+vec3(.105,.119,.12)*haze+vec3(.17,.20,.23)*edge);
     diffuseColor.rgb*=mix(.32,.83+suite*.26,pane);
     diffuseColor.rgb+=pane*(vec3(.11,.15,.18)*(reflection+edge)+vec3(.14,.12,.09)*blinds);
     totalEmissiveRadiance+=pane*smoothstep(.58,.66,suite)*cityDusk*
-      vec3(.49,.31,.15)*(.63+.37*smoothstep(.62,.76,cell.y));`);
+      mix(vec3(.59,.34,.14),vec3(.36,.44,.47),step(.87,suite))*(.63+.37*smoothstep(.62,.76,cell.y));`);
 };
