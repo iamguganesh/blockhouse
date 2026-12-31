@@ -1,3 +1,4 @@
+import { bankDistance } from "./river.js";
 import * as T from "three";
 import { box2, height } from "./config.js";
 import { sections, roadProfiles } from "./roadmesh.js";
@@ -69,6 +70,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
           const depth=Math.abs(z-highway.z);
           if (depth<3.8 || (depth<9.8 && mouths.some(at=>Math.abs(x-at)<15))) continue;
         }
+        if (bankDistance(x,z)<1.5) continue;
         if (manual.some(o=>Math.hypot(o.x-x,o.z-z)<2)) continue;
         // Leave intersecting carriageways clear.
         if (roads.some(o=>{

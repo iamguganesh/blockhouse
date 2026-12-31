@@ -85,7 +85,7 @@ import {
 } from "./climate.js";
 import {
   quay,
-  riverZ,
+  riverZ, crossingPoints,
   halfWidth,
   bankDistance,
   ports,
@@ -3329,7 +3329,7 @@ function highwayStart() {
   cam.updateProjectionMatrix();
 }
 function linearTool() {
-  return build?.type === "path" || build?.type === "road";
+  return build?.type === "path" || (build?.type === "road" && !build.riverTool);
 }
 function plannedSegments(points) {
   return planStreets(points, build.mode).map((r) => ({
@@ -3468,6 +3468,12 @@ function placeRoad(points, finish = false) {
   state.objects.push(...placed);
   build.points = [points.at(-1)];
   roadHover = null;
+  if (build.riverTool) {
+    close();
+    changed();
+    note("Bridge built · Connect a street at each end");
+    return;
+  }
   changed();
   if (finish) close();
   else if (build.type === "road")
@@ -3505,6 +3511,44 @@ function hoverRoad(e) {
         (treeNotice(segments) || " · Tap or Enter")
       : roadNotice(segments);
 }
+function openCrossing() {
+  close();
+  build={type:"road",surface:"asphalt",riverTool:true,mode:"Straight",group:"Roads",points:[],free:true};
+  let x=target.x;
+  // Start on a buildable site near the current camera when one is available.
+  for(let k=0;k<=80;k++){
+    const u=target.x+(k%2?1:-1)*Math.ceil(k/2);
+    const span=plannedSegments(crossingPoints(state.objects,u))[0];
+    if(span && crossingAllowed(span)){ x=u; break; }
+  }
+  build.points=crossingPoints(state.objects,x);
+  const mid=build.points[0].x;
+  target.set(mid,0,riverZ(mid));
+  cam.zoom=Math.min(1.4,cam.right/13,cam.top/19);
+  zoom(1);
+  bar();
+  refresh();
+}
+function crossingAllowed(r) {
+  return fits(r) && Math.abs(r.x-quay.x)>3.4 &&
+    !state.objects.some(o=>o.type==="road" && hit(r,o) &&
+      Math.abs(Math.sin(o.a-r.a))<0.25 &&
+      Math.abs((r.x-o.x)*Math.cos(o.a)-(r.z-o.z)*Math.sin(o.a)) < o.len/2+5);
+}
+function crossingPanel() {
+  const points=build.points, [r]=plannedSegments(points);
+  const ok=crossingAllowed(r), cost=capitalCost(r);
+  const missing=corners(r).some(([x,z])=>!owns(state,x,z));
+  previewStreet(points,[r],ok);
+  const detail=missing ? "Own both banks first" : !ok ? "Move clear of the pier, buildings or existing crossings" :
+    state.money<cost ? "Short "+cash(cost-state.money) : "Connect streets to both ends";
+  panel("<b>River bridge · "+r.len.toFixed(1)+" m</b><strong>"+cash(cost)+
+    "</strong><small>Tap along the river to move the crossing. "+detail+".</small>",[
+    ["Build bridge",()=>{ if(crossingAllowed(r)) placeRoad(points,true); }, !ok || state.money<cost],
+    ...(missing?[["Buy land",landShop]]:[]),
+    ["Cancel",close],
+  ]);
+}
 function roadPanel() {
   roadHover = null;
   const points = build.points,
@@ -3537,6 +3581,7 @@ function roadPanel() {
         (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
+    ...(!path && !points.length ? [["River bridge",openCrossing]] : []),
     ...(path
       ? []
       : [
@@ -4752,6 +4797,7 @@ function refresh() {
   )
     return milestones();
   if (build?.lineTool) return linePanel();
+  if (build?.riverTool) return crossingPanel();
   if (build?.tollTool) return tollPanel();
   if (build?.signalTool) return signalPanel();
   if (build && !build.original) {
@@ -5463,7 +5509,7 @@ function bar() {
       });
       if (name === "Zones" && state.zones?.some((z) => z.grid))
         options.push(["Pending zones", zoningQueue]);
-      if (name === "Roads") options.push(["Tolls", tollTool], ["Tiles",openTiles],
+      if (name === "Roads") options.push(["Tolls", tollTool], ["Tiles",openTiles],["River bridge",openCrossing],
         ["Street trees · "+(state.streetTrees===false?"Off":"On"),()=>{
           state.streetTrees=state.streetTrees===false;
           close();draw();save(state);
@@ -5535,7 +5581,11 @@ function bar() {
         const tiles=buttons[catalog.length+1];
         tiles.className="tile paverCard";
         tiles.innerHTML="<b>Tiles</b><i></i><span>₹"+tilePrice+" / m²</span>";
-        tiles.parentElement.prepend(tiles);
+        const crossing=buttons[catalog.length+2];
+        crossing.className="tile";
+        crossing.setAttribute("aria-label","River bridge");
+        crossing.innerHTML='<img alt="" src="'+icons.bridge+'"><span>River bridge</span>';
+        tiles.parentElement.prepend(crossing,tiles);
       }
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
@@ -5801,6 +5851,10 @@ function tap(x, y) {
   }
   const p = pickTerrain();
   if (!build || !p) return close();
+  if (build.riverTool) {
+    build.points=crossingPoints(state.objects,pickTerrain(-1.85).x);
+    return refresh();
+  }
   if (build.signalTool || build.tollTool) {
     build.at = roadside(state.objects, p);
     return refresh();
@@ -6854,7 +6908,7 @@ renderer.setAnimationLoop((now) => {
     state,
     light,
     screen === refreshRiver || build?.type === "road",
-    pierLinked,
+    pierLinked, angle, warm*(1-cloudCover), cloudCover,
   );
   const goldenHour = warm * (1 - cloudCover * 0.82);
   scene.background

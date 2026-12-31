@@ -61,26 +61,56 @@ export function riverView(scene) {
   for (let i = 0; i < pos.count; i++)
     pos.setZ(i, pos.getZ(i) + riverZ(pos.getX(i)));
   const clock = { value: 0 },
-    sun = { value: 1 };
+    sun = { value: 1 },
+    cloud = { value: 0 },
+    daylight = { value: new THREE.Vector3() };
   const surface = new THREE.Mesh(
     geometry,
     new THREE.ShaderMaterial({
-      uniforms: { clock, sun },
+      uniforms: { clock, sun, cloud, daylight },
       vertexShader: `varying vec2 pos;varying float edge;
  void main(){pos=position.xz;edge=uv.y*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `uniform float clock,sun;varying vec2 pos;varying float edge;
+      fragmentShader: `uniform float clock,sun,cloud;
+ uniform vec3 daylight;
+ varying vec2 pos;
+ varying float edge;
+ float hashWater(vec2 p){
+   vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+   q+=dot(q,q.yzx+33.33);
+   return fract((q.x+q.y)*q.z);
+ }
+ float current(vec2 p){
+   vec2 i=floor(p),f=fract(p);
+   f=f*f*(3.-2.*f);
+   return mix(mix(hashWater(i),hashWater(i+vec2(1,0)),f.x),
+              mix(hashWater(i+vec2(0,1)),hashWater(i+1.),f.x),f.y);
+ }
  void main(){
- float t=clock*.76;
- vec2 p=pos;
- float d=abs(edge);
- float swell=sin(p.x*2.-t)*.16+sin(p.y*2.4-t)*.2;
- float ripples=sin(p.y*12.+t*2.+sin(p.x*3.-t)+swell*4.)*.5+.5;
- float glint=pow(ripples,12.)*smoothstep(.3,.95,sin(p.x*3.3-t)*cos(p.y*4.-t));
- vec3 col=mix(vec3(.012,.155,.245),vec3(.027,.46,.49),smoothstep(.04,.84,d+swell*.13));
- col=mix(col,vec3(.38,.77,.65),smoothstep(.68,.94,d));
- col+=.04*swell+.023*ripples+.43*glint;
- col+=smoothstep(.79,.87,d+.02*sin(d*90.-t*3.))*.22;
- gl_FragColor=vec4(col*(.18+sun*.82),1.);
+   // Channel coordinates bend with the shoreline. Different speeds shear
+   // the wavelets downstream while the shallows remain fixed to the bank.
+   float d=abs(edge),t=clock*(1.-.43*d*d);
+   vec2 p=vec2(pos.x,edge*6.);
+   float large=current(p*vec2(.47,1.6)-vec2(t*.68,0.));
+   float fine=current(p*vec2(1.6,7.)+vec2(-t*1.9,large*2.));
+   float chop=current(p*vec2(4.,13.)-vec2(t*3.,t*.28));
+   vec2 slope=vec2(fine-.5,large+chop*.55-.775);
+   vec3 n=normalize(vec3(slope.x*.22,1.,slope.y*.37));
+   vec3 eye=isOrthographic ? vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2])
+     : normalize(cameraPosition-vec3(pos.x,-1.85,pos.y));
+   float grazing=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+   float depth=smoothstep(.27,.86,d+.09*(large-.5));
+   vec3 bed=mix(vec3(.012,.088,.095),vec3(.115,.248,.184),depth);
+   vec3 sky=mix(vec3(.34,.57,.71),vec3(.39,.46,.49),cloud);
+   sky=mix(sky,vec3(.85,.46,.24),daylight.z);
+   float reflected=clamp(.08+grazing*.72+.15*fine+.05*chop,0.,.9);
+   vec3 col=mix(bed,sky,reflected);
+   vec3 ray=normalize(vec3(daylight.x,daylight.y,.47));
+   float shine=pow(max(dot(reflect(-ray,n),eye),0.),96.);
+   col+=vec3(1.,.85,.61)*shine*(1.-cloud)*sun;
+   float rim=smoothstep(.69,.81,d+.045*(fine-.5));
+   col=mix(col,vec3(.29,.32,.205),rim*.55);
+   col+=.24*rim*smoothstep(.56,.91,chop*.55+fine*.45);
+   gl_FragColor=vec4(col*(.12+.88*sun),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
@@ -139,6 +169,9 @@ export function riverView(scene) {
   scene.add(spans);
   const block = new THREE.BoxGeometry(),
     steel = new THREE.MeshStandardMaterial({ color: 0x637485 });
+  const shadowMat=new THREE.MeshBasicMaterial({
+    color:0x08212b,transparent:true,opacity:0.42,depthWrite:false
+  });
   function rebuild(objects) {
     spans.clear();
     for (const o of objects) {
@@ -155,6 +188,37 @@ export function riverView(scene) {
         deck.scale.set(end - start, 0.34, d);
         deck.receiveShadow = true;
         spans.add(deck);
+        if(o.type!=="road" || o.tunnel || end-start<8 || Math.abs(sn)<0.6) return;
+        const shade=new THREE.Mesh(block,shadowMat);
+        shade.rotation.y=o.a;
+        shade.position.set(deck.position.x+.38,-1.84,deck.position.z-.32);
+        shade.scale.set(end-start,.012,d+.42);
+        spans.add(shade);
+        // Keep the middle of the channel free for passing ferries.
+        const rail=miniature("river-rail",p=>{
+          const box=(...a)=>p("block",...a);
+          box(0x40535a,0,-0.27,0,1,0.33,0.14);
+          box(0xc9c6b9,0,0.23,0,1,0.23,0.14);
+          for(const y of [0.48,0.72]) box(0x42545c,0,y,0,1,0.055,0.085);
+          for(let i=-6;i<=6;i++) {
+            box(0x546469,i/12,0.53,0,0.006,0.46,0.072);
+            if(i%3===0) box(0xffbf57,i/12,0.78,0,0.009,0.07,0.11);
+          }
+        });
+        for(const side of [-1,1]){
+          const m=side===1?rail:rail.clone();
+          m.scale.x=end-start;
+          m.rotation.y=o.a;
+          const v=side*(d/2-0.035);
+          m.position.set(deck.position.x+v*sn,0,deck.position.z+v*c);
+          spans.add(m);
+          const u=mid+side*(end-start)*0.32;
+          const pier=new THREE.Mesh(block,steel);
+          pier.rotation.y=o.a;
+          pier.position.set(o.x+u*c,-1.72,o.z-u*sn);
+          pier.scale.set(.62,2.98,d-.36);
+          spans.add(pier);
+        }
       }
       // Older saves can contain buildings on the new channel. Support
       // their footprints while limiting new road decks to actual crossings.
@@ -179,10 +243,12 @@ export function riverView(scene) {
       }
     }
   }
-  function update(s, light, viewing, connected) {
+  function update(s, light, viewing, connected, angle, warm, cover) {
     const time = (s.day - 1) * 24 + s.clock;
     clock.value = time * 2.5;
     sun.value = light;
+    cloud.value=cover;
+    daylight.value.set(-Math.cos(angle),Math.max(.1,Math.sin(angle)),warm);
     pilot.visible = viewing;
     dock.visible = !!s.pier;
     boats.forEach((m, i) => {
