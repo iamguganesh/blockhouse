@@ -1,4 +1,4 @@
-import { roofMotion } from "./feel/atmosphere.js";
+import { roofMotion, curtainGlass } from "./feel/atmosphere.js";
 import { miniature } from "./miniatures.js";
 
 // Six material families. Avoid the repeating modulo pattern on a 6 m grid.
@@ -10,9 +10,10 @@ const offices = [
   [0x525861, 0xb69a74, 0x54473e, 0.16, 0.52],
   [0x445764, 0x67727a, 0x293945, 0.07, 0],
   [0x636459, 0xe3dcca, 0x857d6a, 0.27, 0.9],
+  [0x33505b, 0xb1b9b4, 0x263f49, 0.055, 0.58],
 ];
 export function officeStyle(x, z) {
-  return Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453)) % offices.length;
+  return Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453)) % 6;
 }
 
 // Bake the facade, crown, terrace and plaza once per style and height.
@@ -20,12 +21,12 @@ export function skyline(o, group, window) {
   const office = o.type === "company",
     level = o.level || 1;
   const seed = officeStyle(o.x,o.z);
-  const variant = office ? (o.architecture==="Brick" ? 1 : seed) : seed%3;
+  const variant = office ? (o.architecture==="Glass terraces"?6:o.architecture==="Brick" ? 1 : seed) : seed%3;
   const split = office ? "Twin towers" : "Sky gardens";
   if (o.architecture===split || (!o.architecture && seed===(office?2:4)))
     return splitBlock(group,window,office?8+level+seed%3:Math.max(2,o.floors+level-1),office,seed);
   const floors = office
-    ? [6, 3, 7, 4, 9, 3][variant] + level * 2 + (variant===4?level:0)
+    ? [6, 3, 7, 4, 9, 3, 10][variant] + level * 2 + (variant===4?level:0)
     : Math.min(14, o.floors + level - 1);
   const [glazing, frame, band, mullion, setback] = offices[variant];
   const stone = office ? frame : [0xe3dfce, 0xe2d2c5, 0xe3e9ea][variant],
@@ -38,6 +39,7 @@ export function skyline(o, group, window) {
   const size = (i) => {
     if (i<2) return 5.6;
     if (!office) return 4.6-(i>=floors-2 && floors>5 ? 0.68 : 0);
+    if(variant===6) return 5.36-.59*Math.floor((i-1)/4);
     const base=[4.65,5.25,4.7,4.95,3.95,5.05][variant];
     return base-(i>=floors-2 ? setback : 0);
   };
@@ -50,7 +52,7 @@ export function skyline(o, group, window) {
       for (let i = 0; i < floors; i++) {
         const w = size(i),
           y = 0.28 + i * step;
-        box(i === 0 ? ink : glass, 0, y + step / 2, 0, w, step, w);
+        if(!office || !i) box(i === 0 ? ink : glass, 0, y + step / 2, 0, w, step, w);
         box(office ? trim : stone, 0, y + 0.06, 0, w + 0.16, 0.13, w + 0.16);
         if (i>0) {
           // Recessed glazed bays, occasional closed blinds and terrace rails.
@@ -196,6 +198,17 @@ export function skyline(o, group, window) {
     },
   );
   group.add(tower);
+  if(office){
+    const skin=miniature("office-glass/"+variant+"/"+floors,p=>{
+      for(let i=1;i<floors;i++){
+        const w=size(i);
+        p("block",glass,0,.28+step*(i+.5),0,w,step,w);
+      }
+    });
+    skin.material=curtainGlass;
+    group.add(skin);
+    return;
+  }
   roofMotion(group, top, office && variant % 2 === 0);
   for (let i = 0; i < floors; i++)
     for (const side of [-1, 1]) {
@@ -245,7 +258,7 @@ function splitBlock(group,window,floors,office,variant) {
           const top=side===1?floors-3:floors;
           if(i>=top) continue;
           const x=side*1.62;
-          box(glass,x,y+step/2,0,2.13,step,4.76);
+          // Both wings share a separate glazed skin below.
           box(metal,x,y,0,2.21,0.13,4.83);
           for(const k of [-1,1]) {
             box(trim,x+k,y+step/2,0,0.11,step,5.05);
@@ -288,6 +301,17 @@ function splitBlock(group,window,floors,office,variant) {
     }
   });
   group.add(block);
+  if(office){
+    const skin=miniature("bridge-glass/"+floors,p=>{
+      for(const side of [-1,1]){
+        const n=floors-(side===1?4:1);
+        p("block",glass,side*1.62,.18+step*(1+n/2),0,2.13,step*n,4.76);
+      }
+    });
+    skin.material=curtainGlass;
+    group.add(skin);
+    return;
+  }
   for(let i=1;i<floors;i++){
     const y=0.18+step*(i+0.56);
     if(office) window(i%2 && i<floors-3?1.62:-1.62,y,2.394,1.72,0.57,0.04);

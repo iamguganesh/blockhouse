@@ -112,3 +112,31 @@ export function roofMotion(group, top, flag) {
     group.add(banner);
   }
 }
+
+// A single shared shader for glazed storeys. Pane divisions are filtered
+// at distance and use the same daylight cycle as the street windows.
+export const curtainGlass=new T.MeshStandardMaterial({vertexColors:true,roughness:.24,metalness:.16});
+curtainGlass.onBeforeCompile=shader=>{
+  shader.uniforms.cityDusk=dusk;
+  shader.vertexShader="varying vec3 facadePoint; varying vec3 facadeNormal; varying float buildingSeed;\n"+
+    shader.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>
+      facadePoint=position;
+      facadeNormal=normal;
+      buildingSeed=dot(modelMatrix[3].xz,vec2(3.71,5.12));`);
+  shader.fragmentShader="varying vec3 facadePoint; varying vec3 facadeNormal; varying float buildingSeed; uniform float cityDusk;\n"+
+    shader.fragmentShader.replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+    float alongPane=dot(facadePoint.xz,abs(facadeNormal.zx));
+    vec2 grid=vec2(alongPane*2.15+.5,facadePoint.y*.785);
+    vec2 cell=fract(grid);
+    vec2 fw=max(fwidth(grid),vec2(.001));
+    vec2 joint=smoothstep(vec2(.015),vec2(.015)+fw,min(cell,1.-cell));
+    float pane=mix(joint.x*joint.y,.9,smoothstep(.13,.54,fw.x));
+    float suite=fract(sin(dot(floor(grid),vec2(23.7,47.13))+buildingSeed)*378.12);
+    float blinds=step(.74,suite)*smoothstep(.4,.46,cell.y);
+    float reflection=smoothstep(1.,19.,facadePoint.y+alongPane*.7);
+    float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    diffuseColor.rgb*=mix(.32,.83+suite*.26,pane);
+    diffuseColor.rgb+=pane*(vec3(.11,.15,.18)*(reflection+edge)+vec3(.14,.12,.09)*blinds);
+    totalEmissiveRadiance+=pane*smoothstep(.58,.66,suite)*cityDusk*
+      vec3(.49,.31,.15)*(.63+.37*smoothstep(.62,.76,cell.y));`);
+};

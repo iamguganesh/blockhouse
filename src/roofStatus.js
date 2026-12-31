@@ -39,7 +39,7 @@ export function roofLabels() {
         const o=root.userData.owner;
         if (!o || !(o.units || o.serviceDemand)) continue;
         if (!heights.has(root)) heights.set(root,box.setFromObject(root).max.y);
-        roofs.push({o,y:heights.get(root)});
+        roofs.push({o,root,y:heights.get(root)});
       }
       last=0;
     },
@@ -50,6 +50,7 @@ export function roofLabels() {
       camera.updateMatrixWorld();
       const visible=[];
       for (const roof of roofs) {
+        if(!roof.root.visible) continue;
         const {o,y}=roof;
         point.set(o.x,y+0.25,o.z).project(camera);
         if (Math.abs(point.x)>1 || Math.abs(point.y)>1 || Math.abs(point.z)>1) continue;

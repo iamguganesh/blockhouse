@@ -10,7 +10,7 @@ const legends={
   Noise:[[green,"Quiet"],[red,"Affected"]],
   "Land value":[[green,"High"],[amber,"Base"],[red,"Low"]],
   Air:[[green,"Clean"],[amber,"Exposed"],[red,"High"],["#cf98ff","Industry"]],
-  Jobs:[[green,"Hiring"],[amber,"Full"],[red,"Offline"]]
+  Jobs:[[green,"Vacancies"],[amber,"Full"],[red,"Offline"]]
 };
 
 export function layerColor(mode,o) {
@@ -23,7 +23,7 @@ export function layerColor(mode,o) {
   if(mode==="Utilities" && (privateLot(o)||["water","solar"].includes(o.type)))
     return !o.cond || o.missing?.length || o.attached===false || o.connected===false ? red : blue;
   if(mode==="Noise" && o.units) return o.environment?.noise ? red : green;
-  if((mode==="Land value" && o.landValue!=null) || (mode==="Jobs" && o.jobs) ||
+  if((mode==="Land value" && o.landValue!=null) || (mode==="Jobs" && (o.jobs || ["company","store","factory","farm"].includes(o.type))) ||
      (mode==="Air" && ((o.units && o.environment) || o.type==="factory")))
     return planningColor(mode,o);
 }
@@ -53,6 +53,14 @@ export function planningView(jump) {
       last=now;mode=name;
       key.innerHTML=legends[name].map(([hex,label])=>
         '<span style="--swatch:'+hex+'">'+label+'</span>').join("");
+      if(mode==="Jobs"){
+        const vacancy=s.objects.find(o=>layerColor(mode,o)==="#69e9be");
+        const b=document.createElement("button");
+        b.textContent=vacancy?"Find vacancy ↗":"No vacancies";
+        b.disabled=!vacancy;
+        b.onclick=()=>jump(vacancy);
+        key.append(b);
+      }
       if(mode==="Traffic"){
         const worst=s.objects.filter(o=>o.type==="road" && !o.highway)
           .reduce((a,b)=>!a || (b.load||0)>(a.load||0)?b:a,null);

@@ -65,3 +65,19 @@ test("protected, occupied service and changed selections cannot be confirmed", (
   assert.equal(demolish(s, home, plan), false);
   assert.equal(s.objects.length, 2);
 });
+
+import {demolishGroup} from "./src/demolition.js";
+test("drag demolition validates the complete group before removing any site",()=>{
+  const s=fresh(),r=make("road",0,1,0,15),h=make("flat",0,5);
+  s.objects.push(r,h);
+  const select=o=>({o,plan:demolitionPlan(s,o)});
+  const group=[r,h].map(select);
+  assert.equal(demolishGroup(s,[...group,select(s.objects[0])]),false);
+  assert.equal(demolishGroup(s,[...group,group[0]]),false);
+  h.units[0].locals=4;
+  assert.equal(demolishGroup(s,group),false);
+  assert.ok(s.objects.includes(r));
+  assert.equal(demolishGroup(s,[r,h].map(select)),true);
+  assert.equal(s.objects.length,1);
+  assert.equal(s.demographics.at(-1).departures,4);
+});

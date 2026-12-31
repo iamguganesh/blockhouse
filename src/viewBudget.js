@@ -147,3 +147,70 @@ export function retainModels(world, objects, makeRoot) {
       if (m.isInstancedMesh) m.dispose();
     });
 }
+
+// Detailed roots stay available for selection. At street-map scale, draw
+// occupied lots in a single instanced pass with their actual height and yaw.
+export function cityWindow(scene, dimensions) {
+  const bounds=new WeakMap(), geometry=new T.BoxGeometry();
+  const paint=new T.MeshLambertMaterial(), matrix=new T.Matrix4(), tint=new T.Color();
+  const scale=new T.Vector3(), extent=new T.Box3();
+  let blocks, count, overview=false;
+  function part(o,x,y,z,w,h,d,color) {
+    matrix.makeRotationY(o.a||0).scale(scale.set(w,h,d)).setPosition(x,y,z);
+    blocks.setMatrixAt(count,matrix);
+    blocks.setColorAt(count++,tint.setHex(color));
+  }
+  function simplify(root,o,box) {
+    const {w,d}=dimensions(o);
+    const y=root.children[0]?.position.y || 0, h=Math.max(.6,box.max.y-y);
+    const tower=o.roomsPerFloor || o.type==="company";
+    const wall=o.type==="factory"?0x966950:o.type==="company"?0x526c77:
+      o.type==="store"?0xb48a69:[0xcdb89e,0xb9b8a8,0xb68062][(o.style||0)%3];
+    const x=o.x,z=o.z,W=w*(tower ? .8 : .76),D=d*(tower ? .8 : .74);
+    part(o,x,y-.21,z,w,.54,d,0x929686);
+    part(o,x,y+h*.43,z,W,h*.86,D,wall);
+    part(o,x,y+h*.91,z,W*1.04,h*.11,D*1.04,o.units && !tower?0x624c43:0xadb4af);
+    if(tower){
+      part(o,x,y+h*.97,z,W*.49,h*.06,D*.48,0x637072);
+      for(let i=1;i<6;i++) part(o,x,y+h*i*.14,z,W+.04,h*.034,D+.04,0x344854);
+    }
+  }
+  return (roots,view,pixels,film=false)=>{
+    // Hysteresis keeps a small pinch or a quality adjustment from flickering.
+    overview=!film && pixels<(overview?11:9);
+    count=0;
+    if(overview && (!blocks || blocks.instanceMatrix.count<roots.length*9)){
+      if(blocks){scene.remove(blocks);blocks.dispose();}
+      blocks=new T.InstancedMesh(geometry,paint,Math.max(90,roots.length*12));
+      blocks.frustumCulled=false;
+      blocks.castShadow=blocks.receiveShadow=true;
+      blocks.name="District silhouettes";
+      scene.add(blocks);
+    }
+    for(const root of roots){
+      const o=root.userData.owner;
+      let box=bounds.get(root);
+      if(!box){
+        box=new T.Box3().setFromObject(root);
+        bounds.set(root,box);
+        // The renderer recursively updates invisible subtrees by default.
+        const update=root.updateMatrixWorld;
+        root.updateMatrixWorld=function(force){
+          if(this.visible) update.call(this,force);
+        };
+      }
+      const visible=film || view.intersectsBox(extent.copy(box).expandByScalar(5));
+      const proxy=visible && overview && !!(o.units || ["company","factory","store"].includes(o.type));
+      root.userData.overview=proxy;
+      root.visible=visible && !proxy;
+      if(proxy) simplify(root,o,box);
+    }
+    if(blocks){
+      blocks.count=count;
+      blocks.visible=count>0;
+      upload(blocks.instanceMatrix,count);
+      if(count) upload(blocks.instanceColor,count);
+    }
+    return count;
+  };
+}

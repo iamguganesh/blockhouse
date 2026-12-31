@@ -163,3 +163,18 @@ test("specialty stores enter the daily rotation and attract matching errands", (
     assert.equal(p.why,spec.errand);
   }
 });
+
+test("a household without a named profile commutes to an active office and comes home",()=>{
+  const home={...make("flat",0,-5),population:3,connected:true,marketId:1};
+  home.units[0].locals=3;
+  const firm={...make("company",20,-4),marketId:1,connected:true,localStaff:1,cond:100};
+  const s={objects:[home,firm],day:2,clock:7,census:{locals:3}};
+  const walkers=neighbourhoodWalkers(new Group());
+  walkers.update(s,home,0,.1);
+  assert.equal(walkers.journeys()[0].goal,firm);
+  for(let i=1;i<200;i++) walkers.update(s,home,100*i,.1);
+  assert.equal(walkers.journeys().length,0);
+  s.clock=16;
+  walkers.update(s,home,21000,.1);
+  assert.equal(walkers.journeys()[0].goal,home);
+});

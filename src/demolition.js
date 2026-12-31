@@ -37,3 +37,16 @@ export function demolish(s, o, confirmed) {
   if (s.shuttle?.id === o.id) delete s.shuttle;
   return true;
 }
+
+// Validate every selected site before changing the first one.
+export function demolishGroup(s, entries) {
+  if (!entries.length || new Set(entries.map(e=>e.o)).size!==entries.length) return false;
+  for (const {o,plan} of entries) {
+    const current=demolitionPlan(s,o);
+    if (current.reason || !plan?.plots || current.residents!==plan.residents ||
+        current.plots.length!==plan.plots.length ||
+        current.plots.some((p,i)=>p!==plan.plots[i])) return false;
+  }
+  for (const {o,plan} of entries) demolish(s,o,plan);
+  return true;
+}

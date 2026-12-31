@@ -18,10 +18,10 @@ import { advanceErrand } from "./errands.js";
 import { estatePlan } from "./estates.js";
 import { lightRoads, streetlights, lampView, patterns } from "./streetlights.js";
 import { shops, walkRange, spendAt } from "./shops.js";
-import { demolitionPlan, demolish } from "./demolition.js";
+import { demolitionPlan, demolish, demolishGroup } from "./demolition.js";
 import { lampRadius, nightLights } from "./night.js";
 import {
-  terrainWindow,
+  terrainWindow, cityWindow,
   indexPlants,
   retainModels,
   modelKey,
@@ -446,6 +446,14 @@ const land = new THREE.Mesh(
 );
 land.receiveShadow = true;
 const world = new THREE.Group();
+const selectCity=cityWindow(scene,box2);
+const visibleShows=[];
+const carBounds=new THREE.Sphere(new THREE.Vector3(),5);
+function carInView(c){
+  if(!lastView || film.active) return true;
+  carBounds.center.set(c.x,height(c.x,c.z)+(c.lift||0),c.z);
+  return view.intersectsSphere(carBounds);
+}
 const grade = gradeLots(scene, grass, lg);
 const showPipes = sewerView(scene);
 const plantAvenues=avenues(scene);
@@ -484,9 +492,11 @@ function groundCover() {
 }
 function trimFoliage(now) {
   const viewpoint=film.active ? film.camera : cam;
-  const low = state.graphics === "low";
+  const pixels=innerHeight*cam.zoom/(2*cam.top);
+  const detail=film.active || !!build || demolishing || updateAtlas.mode()!=="Districts";
+  const low = state.graphics === "low" || (!film.active && pixels<12);
   if (
-    lastView && lastView.film===film.active && (!film.active || now-lastView.now<130) &&
+    lastView && lastView.detail===detail && lastView.film===film.active && (!film.active || now-lastView.now<130) &&
     lastView.low === low &&
     lastView.yaw === yaw &&
     lastView.pitch === pitch &&
@@ -494,15 +504,49 @@ function trimFoliage(now) {
     Math.hypot(lastView.x - target.x, lastView.z - target.z) < 3
   )
     return;
-  lastView = { low, yaw, pitch, film:film.active, now, zoom: cam.zoom, x: target.x, z: target.z };
+  lastView = { detail, low, yaw, pitch, film:film.active, now, zoom: cam.zoom, x: target.x, z: target.z };
   viewpoint.updateMatrixWorld();
   view.setFromProjectionMatrix(
     viewMatrix.multiplyMatrices(viewpoint.projectionMatrix, viewpoint.matrixWorldInverse),
   );
+  const density=world.children.length>160?Math.min(pixels,cam.zoom*23):pixels;
+  selectCity(world.children,view,detail?Infinity:density,film.active);
+  updateVisibleLots();
   showTerrain(view, low);
   for (const f of foliage) {
     f.select ??= indexPlants(f);
-    f.select(view, cleared, low && cam.zoom < 0.6, blockedPlant);
+    if(!film.active && pixels<9 && f.m.userData.groundCover) f.m.visible=false;
+    else f.select(view, cleared, low && cam.zoom < 0.6, blockedPlant);
+  }
+}
+function updateVisibleLots() {
+  visibleShows.length=0;
+  const origin=film.active?film.camera.position:target;
+
+  for (const g of world.children) {
+    const d2 = (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2;
+
+    if (!g.visible) continue;
+    const far = film.active ? d2>3600 : d2 > 625 || cam.zoom < 0.65 || state.graphics === "low";
+    if (far !== g.userData.far) {
+      g.userData.far = far;
+      g.traverse((m) => {
+        if (
+          m.isMesh &&
+          !m.userData.own &&
+          !m.userData.load &&
+          !m.userData.essential
+        )
+          m.visible =
+            !far ||
+            (!m.userData.small &&
+              Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65);
+      });
+    }
+    if(g.userData.animateShow) {
+      if(d2<1225) visibleShows.push(g);
+      else g.userData.animateShow(false,0);
+    }
   }
 }
 function scatter(geo, color, spots, lift, sx, sy) {
@@ -736,6 +780,7 @@ function sync() {
       o.id,
       {
         o,
+        root: world.children[i],
         base: world.children[i].children[0]?.position.y || 0,
         updateLoad: world.children[i].userData.updateLoad,
       },
@@ -851,7 +896,8 @@ function renderDispatch(dt) {
       scene.add(m);
       serviceModels.set(t, m);
     }
-    m.visible = !t.queued;
+    m.visible = !t.queued && (tracking===t || carInView(t));
+    if(!m.visible && tracking!==t) continue;
     m.position.set(
       t.x,
       height(t.x, t.z) + (t.onRamp ? 0.25 : 0.16) + (t.lift || 0),
@@ -933,6 +979,7 @@ function renderDispatch(dt) {
 function watchTrip(t) {
   close();
   tracking = t;
+  if(t.kind==="commuter"){cam.zoom=1.7;zoom(1);}
   panel(tripStatus(state, t), [
     ["Fleet", fleetDesk],
     ...(t.kind === "hearse" ? [["Deaths", () => deathReport()]] : []),
@@ -1105,7 +1152,7 @@ function shoppingTraffic(dt) {
       advanceErrand(p,dt,net,traffic,net.bridges);
       if (ride.cab && ride.done) state.cabTrips=(state.cabTrips||0)+1;
       const c=p.shopCar;
-      if(!c || c.queued) continue;
+      if(!c || c.queued || !carInView(c)) continue;
       const pool=c.schoolBus?schoolFleet:c.cab?cabFleet:errandFleet;
       const index=c.schoolBus?shuttles++:c.cab?taxis++:shown++;
       if (!pool[index]) {
@@ -1126,10 +1173,11 @@ function shoppingTraffic(dt) {
   for(let i=shown;i<errandFleet.length;i++) errandFleet[i].visible=false;
 }
 function traffic(dt) {
-  drive(state, dt, through.net());
+  const net=through.net();
+  drive(state, dt, net);
   for (const c of Object.values(state.vehicles)) {
     const m = fleet.get(c.id);
-    m.visible = !["Away", "Blocked"].includes(c.status);
+    m.visible = c.status!=="Away" && c.status!=="Blocked" && carInView(c);
     if (!m.visible) continue;
     const f = properties.get(c.lot);
     const blend = THREE.MathUtils.clamp(
@@ -1139,8 +1187,8 @@ function traffic(dt) {
     );
     const ground =
       height(c.x, c.z) +
-      (c.lift ?? elevation(state.objects, c, c.angle)) +
-      (c.onRamp || state.objects.some((r) => r.highway && contains(r, c))
+      (c.lift ?? elevation(net.bridges, c, c.angle)) +
+      (c.onRamp || (net.h && contains(net.h,c))
         ? 0.24
         : 0.12);
     m.position.set(c.x, ground + (f.base + 0.09 - ground) * blend, c.z);
@@ -1152,9 +1200,9 @@ function traffic(dt) {
       (1 - blend) *
       Math.atan2(
         height(c.x - dx, c.z - dz) +
-          elevation(state.objects, { x: c.x - dx, z: c.z - dz }, c.angle) -
+          elevation(net.bridges, { x: c.x - dx, z: c.z - dz }, c.angle) -
           height(c.x + dx, c.z + dz) -
-          elevation(state.objects, { x: c.x + dx, z: c.z + dz }, c.angle) -
+          elevation(net.bridges, { x: c.x + dx, z: c.z + dz }, c.angle) -
           (c.grade || 0) * 1.2,
         1.2,
       );
@@ -1193,7 +1241,8 @@ let factories = [];
 function smoke(time) {
   let n = 0;
   for (const o of factories) {
-    if (o.cond === 0 || n >= 240) continue;
+    if(n>=240) break;
+    if(!o.cond || !properties.get(o.id)?.root.visible) continue;
     const plan = o.lotW >= 5 && o.lotD >= 5 ? estatePlan(o) : null;
     const outlet = o.lotW < 2 ? workshopStack(o) : null;
     const y = properties.get(o.id).base + (outlet?.y ?? (plan ? 0.06 + 6.2*plan.scaleY : 6));
@@ -1360,6 +1409,14 @@ const wishRing = new THREE.LineLoop(
 wishRing.visible = false;
 wishRing.renderOrder = 4;
 scene.add(wishRing);
+// A depth-independent halo keeps a followed traveller visible behind towers.
+const tripRing=new THREE.Mesh(new THREE.RingGeometry(.45,.53,32),
+  new THREE.MeshBasicMaterial({color:0xffd262,transparent:true,opacity:.9,
+    depthTest:false,depthWrite:false,side:THREE.DoubleSide}));
+tripRing.rotation.x=-Math.PI/2;
+tripRing.renderOrder=12;
+tripRing.visible=false;
+scene.add(tripRing);
 function highlight(home, range = 12) {
   wishRing.material.color.set(
     home.type === "solar" || home.type === "factory" || home.type === "landfill"
@@ -2051,17 +2108,75 @@ function panel(html, actions = []) {
   }
   p.append(row);
 }
-let demolishing = false;
+let demolishing = false, stroke=null;
+const selectedSites=new Map(), brushMarks=new THREE.Group();
+const brushPaint=new THREE.MeshBasicMaterial({color:0xff493b,depthTest:false,depthWrite:false,transparent:true,opacity:.62});
+scene.add(brushMarks);
+function clearStroke() {
+  stroke=null;
+  selectedSites.clear();
+  brushMarks.clear();
+}
+function sweep(x,y) {
+  const dx=x-stroke.x,dy=y-stroke.y;
+  if ((!dx && !dy) || (!stroke.started && Math.hypot(dx,dy)<8)) return;
+  const visible=world.children.filter(g=>g.visible || g.userData.overview);
+  const steps=Math.ceil(Math.hypot(dx,dy)/9);
+  for(let i=stroke.started?1:0;i<=steps;i++){
+    const u=stroke.x+dx*i/steps,v=stroke.y+dy*i/steps;
+    ray.setFromCamera(new THREE.Vector2(u/innerWidth*2-1,1-v/innerHeight*2),cam);
+    let root=ray.intersectObjects(visible,true)[0]?.object;
+    while(root && root.parent!==world) root=root.parent;
+    const o=root?.userData.owner;
+    if(!o || selectedSites.has(o)) continue;
+    const plan=demolitionPlan(state,o);
+    if(plan.reason) continue;
+    selectedSites.set(o,{o,plan});
+    showMark(o,0xff493b);
+    const highlight=mark.clone();
+    highlight.material=brushPaint;
+    brushMarks.add(highlight);
+    mark.visible=false;
+  }
+  stroke={started:true,x,y};
+}
+function reviewStroke() {
+  const list=[...selectedSites.values()];
+  if(!list.length) return demolitionPanel();
+  const residents=list.reduce((n,e)=>n+e.plan.residents,0);
+  const plots=list.reduce((n,e)=>n+e.plan.plots.length,0);
+  const roads=list.filter(e=>e.o.type==="road").length;
+  const count=list.length;
+  panel("<b>Clear "+count+" selected sites?</b><small>No refund. Protected sites skipped. "+
+    (residents?residents+" residents will move out. ":"")+
+    (roads?roads+" roads removed. Nearby services may disconnect. ":"")+
+    (plots?plots+" planned lots released.":"")+"</small>",[
+    ["Demolish "+count,()=>{
+      if(!demolishing || selectedSites.size!==count) return;
+      if(!demolishGroup(state,list)){
+        demolitionPanel();
+        return note("Sites changed. Select again.");
+      }
+      clearStroke();
+      changed();
+      demolitionPanel();
+      note(count+" sites demolished");
+    }],["Cancel",()=>demolitionPanel()],["Done",close]]);
+  $("panel").querySelector("button").classList.add("confirmDemolition");
+}
 function close() {
   if (build?.paving) renderPavers(state);
   showPipes(null);
+  clearStroke();
   demolishing = false;
   hover = null;
   preview.show(null);
   document.body.classList.remove("zoning");
   trackingLine = viewLine = null;
   transport.show();
+  if(tracking?.kind==="commuter"){cam.zoom=1;zoom(1);}
   tracking = null;
+  if(localFollow){localFollow=null;cam.zoom=1;zoom(1);}
   wishRing.visible = false;
   clearPlan();
   drawZones(state);
@@ -2084,6 +2199,7 @@ function spend(n) {
   state.economy.capital += n;
   return true;
 }
+let localFollow=null;
 let floor = 0,
   follow = null,
   debug = false,
@@ -2246,26 +2362,42 @@ function deathReport(page = 0) {
     box.append(card);
   }
 }
+function followPerson(p) {
+  close();
+  follow=p;
+  cam.zoom=3;
+  zoom(1);
+  panel("Following "+p.name,[["All trips",districtTrips],["Stop",close]]);
+}
 function districtTrips() {
   close();
+  screen=districtTrips;
   const routes=Object.entries(state.districtVisits||{}).sort((a,b)=>b[1]-a[1]);
-  const travelling=active.filter(p=>{
-    const b=state.objects.find(o=>o.id===p.dest);
-    return b && p.originDistrict && p.originDistrict!==tileAt(b.x,b.z)?.name &&
-      (p.shopCar || p.ride || p.path?.length);
-  });
-  panel("<b>District travel</b><p>Connect districts by street or transit. Residents travel for work, shopping and afternoon park visits.</p>"+
-    "<strong>"+travelling.length+" travelling now</strong><small>"+
-    (routes.length? "Visits since tracking began<br>"+routes.slice(0,10).map(([pair,n])=>pair+" · "+n).join("<br>"):"No visits recorded yet")+"</small>",[
-      ...travelling.map(p=>[p.name+" · "+doing(p),()=>profile(p)]),
-      ["Back",()=>cityReports()],
+  const travelling=active.filter(p=>!p.away && (p.shopCar || p.ride || p.path?.length));
+  const locals=neighbourhood.journeys();
+  const runs=(state.trips||[]).filter(t=>t.kind==="commuter");
+  const total=travelling.length+locals.length+runs.length;
+  panel("<b>Live trips · "+total+"</b><small>"+(total?"Choose a journey to follow it.":
+    "No trips right now. Check 07:00–10:00 for work and shopping, or 16:00–19:00 for journeys home.")+
+    " Zoom in for neighbourhood walks. Regional shuttles leave at 05:00 and 16:00 when residents have jobs in another town.</small>"+
+    (routes.length?"<details><summary>Visits between districts</summary>"+routes.slice(0,10).map(([pair,n])=>pair+" · "+n).join("<br>")+"</details>":""),[
+      ...runs.map(t=>[tripStatus(state,t),()=>watchTrip(t)]),
+      ...travelling.map(p=>[p.name+" · "+doing(p),()=>followPerson(p)]),
+      ...locals.map(p=>[(p.shopCar?"Car":"Walk")+" · "+label(p.goal),()=>{
+        close();
+        localFollow=p;
+        cam.zoom=3;
+        zoom(1);
+        panel("To "+label(p.goal),[["All trips",districtTrips],["Stop",close]]);
+      }]),
+      ["Region",regionDesk],["Close",close],
     ]);
 }
 function cityReports(page = 0) {
   close();
   panel('<section id="reports"></section>', [
     ["Town news", updateHistory],
-    ["District travel", districtTrips],
+    ["Live trips", districtTrips],
     ["Bunkers", bunkerDesk],
     ["Planning map", () => {
       close();
@@ -3106,7 +3238,7 @@ function zonePanel() {
             ? "apartment"
             : "house";
   const styles = house ? ["Mixed","Garden","Modern"] :
-    kind==="company" ? ["Mixed","Twin towers","Brick"] :
+    kind==="company" ? ["Mixed","Glass terraces","Twin towers","Brick"] :
     kind==="apartment" ? ["Mixed","Sky gardens","Classic"] : null;
   const architecture=styles?.[build.styleIndex || 0];
   const gapMode = house && mode==="Fit gap";
@@ -4150,6 +4282,7 @@ function populationReport() {
       row("Housing spaces available", Math.max(0, c.capacity - c.population)) +
       row("Employed", c.employed) +
       row("Unemployment", c.unemployment + "%") +
+      "<small>"+c.seeking+" of "+(c.seeking+c.employed)+" workers have no job. This includes households without individual profiles. Check Jobs for vacancies. If businesses are full, zone shops, offices or industry.</small>" +
       row("School places short", state.schoolShort || 0) +
       row("Clinic coverage short", state.healthShort || 0) +
       "<small>Housing pressure · +" +
@@ -4157,6 +4290,7 @@ function populationReport() {
       "% market rent</small>",
     [
       ["Seeking work",jobSeekers],
+      ["Jobs map",()=>{close();updateAtlas.open("Jobs");}],
       ["Deaths", () => deathReport()],
       ["Milestones", milestones],
       ["City goals", goalPanel],
@@ -5504,10 +5638,11 @@ function startCatalogBuild(name, spec) {
   refresh();
 }
 function demolitionPanel(o) {
+  clearStroke();
   mark.visible = false;
   const done = ["Done", close];
   if (!o) {
-    panel("<b>Demolish</b><small>Tap a road or building to select it. Confirm to clear the space.</small>", [done]);
+    panel("<b>Demolish</b><small>Tap one site or drag across several. Release to review. Use two fingers to move the map.</small>", [done]);
     return;
   }
   const plan = demolitionPlan(state, o);
@@ -5791,6 +5926,7 @@ $("menu").onclick = () => {
     }],
     ["Reports", () => cityReports()],
     ["Region · "+townName(state),regionDesk],
+    ["Live trips",districtTrips],
     ["Auto repairs", maintenanceDesk],
 
     ...undoOptions(),
@@ -5884,7 +6020,7 @@ function tap(x, y) {
     }
   }
   const hits = ray.intersectObjects(
-    world.children.filter((g) => g.visible),
+    world.children.filter((g) => g.visible || g.userData.overview),
     true,
   );
   if (demolishing) {
@@ -6054,8 +6190,10 @@ function tap(x, y) {
 }
 let yaw = -0.41,
   pitch = 0.77;
+// Allow a wider aerial view as the player purchases additional land.
+const minimumZoom=()=>Math.max(.06,Math.min(.25,.75/Math.sqrt(state.tiles?.length||1)));
 const zoom = (f) => {
-  cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, 0.25, 7);
+  cam.zoom = THREE.MathUtils.clamp(cam.zoom * f, minimumZoom(), 7);
   cam.updateProjectionMatrix();
 };
 const pts = new Map();
@@ -6077,6 +6215,10 @@ el.onpointerdown = (e) => {
   if (roomOpen) return;
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
+    if(demolishing && e.button===0 && !e.shiftKey) {
+      demolitionPanel();
+      stroke={x:e.clientX,y:e.clientY};
+    }
     if (
       linearTool() &&
       !build.original &&
@@ -6099,6 +6241,7 @@ el.onpointerdown = (e) => {
   pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (pts.size > 1) {
     multi = true;
+    if(stroke) clearStroke();
     zoneDrag = null;
     if (build) delete build.dragStart;
   }
@@ -6156,6 +6299,7 @@ el.onpointermove = (e) => {
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
+  if(stroke) return sweep(e.clientX,e.clientY);
   if (build?.dragStart && moved > 10 && !build.points.length) {
     build.points = [build.dragStart];
     delete build.dragStart;
@@ -6202,6 +6346,13 @@ function updateZoneDrag(e) {
   zoneDrag.started = true;
 }
 el.onpointerup = (e) => {
+  if(stroke && !multi) {
+    sweep(e.clientX,e.clientY);
+    const drawn=stroke.started;
+    stroke=null;
+    pts.delete(e.pointerId);
+    return drawn?reviewStroke():tap(e.clientX,e.clientY);
+  }
   if (build) delete build.dragStart;
   if (zoneDrag && build?.cells && !multi) updateZoneDrag(e);
   const dragged = zoneDrag?.started;
@@ -6225,6 +6376,7 @@ el.onpointerleave = () => {
   if (!pts.size && linearTool() && !build.original) refresh();
 };
 el.onpointercancel = (e) => {
+  if(stroke) clearStroke();
   zoneDrag = null;
   pts.delete(e.pointerId);
 };
@@ -6607,7 +6759,7 @@ const updateAtlas = citymap((x, z) => {
   target.set(x, 0, z);
   cam.zoom = 0.78;
   zoom(1);
-}, () => cityReports());
+}, () => cityReports(),districtTrips,populationReport);
 renderer.setAnimationLoop((now) => {
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);
@@ -6792,7 +6944,15 @@ renderer.setAnimationLoop((now) => {
     van.rotation.set(-slope, angle, 0, "YXZ");
     van.scale.setScalar(0.79);
   }
-  neighbourhood.update(state, target, now, dt * speed, through.net().lights, true);
+  neighbourhood.update(state,target,now,dt*speed,through.net().lights,true,cam.zoom<.38 && !film.active);
+  if(localFollow){
+    if(!localFollow.home) districtTrips();
+    else {
+      target.x=localFollow.x;
+      target.z=localFollow.z;
+      $("panel").firstChild.textContent=(localFollow.shopCar?"Car":"Walk")+" · "+label(localFollow.goal);
+    }
+  }
   const list =
     follow && !active.includes(follow) ? [...active, follow] : active;
   const activeSet = new Set(list);
@@ -6856,7 +7016,7 @@ renderer.setAnimationLoop((now) => {
     const indoors=indoorAction(p,b,state.clock);
     const entry=entranceProgress(m.userData,p,indoors,motionTime);
     m.visible =
-      !p.away && !(p.shopCar && !p.shopCar.queued) &&
+      (p===follow || film.active || cam.zoom>=.34) && !p.away && !(p.shopCar && !p.shopCar.queued) &&
       !p.ride?.on &&
       (indoors ? entry<1 : !["Home", "Sheltering"].includes(p.activity)) &&
       (p === follow ||
@@ -6945,34 +7105,8 @@ renderer.setAnimationLoop((now) => {
       refresh();
     else if (screen && !$("deathReport")) screen();
   }
-  const origin=film.active?film.camera.position:target;
-  const extent = film.active?155:(Math.hypot(cam.right, cam.top) * 1.8) / cam.zoom + 20;
-  for (const g of world.children) {
-    const d2 = (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2;
-    g.visible = !g.userData.property || d2 < extent * extent;
-    if (!g.visible) continue;
-    const far = film.active ? d2>3600 : d2 > 625 || cam.zoom < 0.65 || state.graphics === "low";
-    if (far !== g.userData.far) {
-      g.userData.far = far;
-      g.traverse((m) => {
-        if (
-          m.isMesh &&
-          !m.userData.own &&
-          !m.userData.load &&
-          !m.userData.essential
-        )
-          m.visible =
-            !far ||
-            (!m.userData.small &&
-              Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65);
-      });
-    }
-    if (g.userData.animateShow)
-      g.userData.animateShow(
-        cam.zoom > 0.6 && d2 < 1225 && showing(state, g.userData.venue),
-        motionTime,
-      );
-  }
+  for(const g of visibleShows) g.userData.animateShow(
+    cam.zoom>.6 && showing(state,g.userData.venue),motionTime);
   if (debug || $("debug").textContent)
     $("debug").textContent = debug
       ? `Day ${state.day} · ${state.census.population} residents · ${renderer.info.render.calls} draws · D skips day`
@@ -7000,6 +7134,11 @@ renderer.setAnimationLoop((now) => {
   scene.fog.color.copy(scene.background);
   scene.fog.near = (pitch<0.32 ? 247 : 258) - 36 * mist;
   scene.fog.far = (pitch<0.32 ? 326 : 379) - 77 * mist;
+  if (!film.active && cam.zoom<.25) {
+    const range=1-.25**(.25/cam.zoom-1);
+    scene.fog.near+=range*115;
+    scene.fog.far+=range*250;
+  }
   hemi.intensity = 0.84 + light * (0.66 + 0.19 * cloudCover);
   hemi.color
     .setHex(0x879fcc)
@@ -7048,6 +7187,13 @@ renderer.setAnimationLoop((now) => {
     speed,
     through.net().busy,
   );
+  const traveller=localFollow || follow || tracking;
+  tripRing.visible=!!traveller && !film.active;
+  if(tripRing.visible){
+    const {x,z}=traveller;
+    tripRing.position.set(x,height(x,z)+.18+(traveller.shopCar?.lift||traveller.lift||0),z);
+    tripRing.scale.setScalar((tracking || traveller.shopCar || traveller.ride?.on ? 2.4:1)+.08*Math.sin(4*motionTime));
+  }
   const viewing=showInterior();
   if (viewing!==roomOpen) $("view").style.visibility=viewing?"hidden":"";
   roomOpen=viewing;
@@ -7123,7 +7269,7 @@ for (const [t, fn] of [
       pitch = 0.81;
       const size = bounds.getSize(new THREE.Vector3());
       cam.zoom = Math.max(
-        0.25,
+        minimumZoom(),
         Math.min(
           0.64,
           (cam.right * 1.6) / (size.x + size.z * 0.36 + 16),

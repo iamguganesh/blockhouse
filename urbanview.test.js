@@ -50,3 +50,28 @@ test("3D planning colours reflect road capacity, outages, air and jobs",()=>{
   assert.equal(layerColor("Air",{units:[],environment:{air:11}}),"#ff634a");
   assert.equal(layerColor("Jobs",{jobs:2,cond:100,connected:true}),"#69e9be");
 });
+
+import {cityWindow} from "./src/viewBudget.js";
+test("a thousand buildings share one overview batch and restore detail on zoom",()=>{
+  const scene=new T.Scene(), window=cityWindow(scene,()=>({w:5,d:5}));
+  const box=new T.BoxGeometry(4,10,4),mat=new T.MeshBasicMaterial();
+  const roots=Array.from({length:1024},(_,i)=>{
+    const g=new T.Group(), m=new T.Mesh(box,mat);
+    const x=i%32*6,z=Math.floor(i/32)*6;
+    g.userData.owner=make("company",x,z);
+    g.position.set(x,0,z);
+    const pad=new T.Group();
+    g.add(pad);pad.add(m);m.position.y=5;
+    return g;
+  });
+  const all=new T.Box3(new T.Vector3(-20,-20,-20),new T.Vector3(220,40,220));
+  assert.equal(window(roots,all,6),1024*9);
+  assert.equal(scene.children.length,1);
+  assert.ok(roots.every(r=>!r.visible && r.userData.overview));
+  const street=new T.Box3(new T.Vector3(-5,-1,-5),new T.Vector3(10,20,10));
+  assert.equal(window(roots,street,24),0);
+  assert.ok(roots[0].visible && !roots[1023].visible);
+  assert.ok(!scene.children[0].visible);
+  window(roots,all,24);
+  assert.ok(roots.every(r=>r.visible && !r.userData.overview));
+});

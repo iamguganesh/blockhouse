@@ -143,7 +143,7 @@ export function drive(state, seconds, signals) {
     ...(state.trips || []),
   ])
     visible.push({ ...o, external: true });
-  const bridges = state.objects.filter((o) => o.type === "bridge");
+  const bridges = signals?.bridges ?? state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
     if (shuttleRiders.has(c.id) || !c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
       continue;

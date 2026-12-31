@@ -19,14 +19,14 @@ export function planningColor(mode, o) {
     return impact >= 10 ? "#ff634a" : impact > 0 ? "#ffbe5f" : "#68dfb8";
   }
   if (mode === "Air" && o.type === "factory") return "#cf98ff";
-  if (mode === "Jobs" && o.jobs) {
-    if (!o.connected || o.abandoned || !o.cond) return "#ff725d";
-    return (o.staff || 0) + (o.localStaff || 0) < o.jobs ? "#69e9be" : "#ffc767";
+  if (mode === "Jobs" && (o.jobs || ["company","store","factory","farm"].includes(o.type))) {
+    if (!o.connected || o.abandoned || !o.cond || !o.jobs) return "#ff725d";
+    return (o.staff || 0) + (o.localStaff || 0) + (o.visitingStaff||0) < o.jobs ? "#69e9be" : "#ffc767";
   }
   return "#465965";
 }
 
-export function citymap(jump, showReports) {
+export function citymap(jump, showReports, trips, population) {
   const block = document.createElement("aside");
   block.id = "district";
   block.innerHTML = `
@@ -56,12 +56,34 @@ export function citymap(jump, showReports) {
     z0 = 0;
   const modes = ["Districts", "Traffic", "Utilities", "Walking", "Noise", "Land value", "Air", "Jobs"];
 
+  const guide=document.createElement("small");
+  guide.textContent="Use Districts to see how each area is used. Jobs highlights workplaces with open positions. Unemployment counts residents without work. Use Live trips to follow people on their way to work or shops.";
+  guide.style.display="none";
+  block.append(guide);
   const picker = document.createElement("select");
   picker.setAttribute("aria-label", "Planning layer");
   for (const name of modes) picker.add(new Option(name, name));
   block.querySelector("#layer").replaceWith(picker);
+  picker.add(new Option("Map guide…","guide"));
+  picker.add(new Option("Live trips…","trips"));
+  picker.add(new Option("Unemployment…","population"));
   picker.add(new Option("Buy land…","land"));
   picker.onchange = () => {
+    guide.style.display="none";
+    if (picker.value==="guide") {
+      guide.style.display="block";
+      picker.selectedIndex=layer;
+      block.classList.add("expanded");
+      last=-Infinity;
+      return;
+    }
+    if (picker.value==="population" || picker.value==="trips") {
+      const action=picker.value==="trips"?trips:population;
+      picker.selectedIndex=layer;
+      block.classList.remove("expanded");
+      action();
+      return;
+    }
     if (picker.value==="land") {
       picker.selectedIndex=layer;
       block.classList.remove("expanded");
@@ -72,11 +94,13 @@ export function citymap(jump, showReports) {
     last = -Infinity;
   };
   function expand() {
+    guide.style.display="none";
     block.classList.toggle("expanded");
     last = -Infinity;
   }
   block.querySelector("#expand").onclick = expand;
   canvas.onclick = (e) => {
+    guide.style.display="none";
     const b = canvas.getBoundingClientRect();
     jump(
       x0 + ((e.clientX - b.left) * 480) / b.width / scale,
@@ -220,14 +244,14 @@ export function citymap(jump, showReports) {
       h = cam.top / cam.zoom / Math.sin(pitch);
     ctx.strokeRect(-w, -h, 2 * w, 2 * h);
     block.querySelector("small").textContent = [
-      "Green homes · Blue retail · Gold industry · Lime farms · Violet offices",
+      "Tap the map to move there. Districts show land use. Green homes · Blue retail · Gold industry · Lime farms · Violet offices",
       "Green flowing · Amber busy · Red overloaded",
       "Coral needs service · Aqua supplied",
       "Teal sidewalks · Gold pavement · White walkers",
       "Power & industry · Red homes affected · Green quiet",
       "Green above base value · Gold normal · Red below base. Parks raise nearby values.",
       "Homes · Green clean · Amber affected · Red high exposure · Purple factories",
-      "Green hiring · Gold fully staffed · Red closed or disconnected",
+      "Green has vacancies · Gold fully staffed · Red offline. Check road, water and power.",
     ][layer];
   }
   update.open = (name) => {

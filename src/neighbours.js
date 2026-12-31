@@ -8,6 +8,7 @@ import { height } from "./config.js";
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
 export function neighbourhoodWalkers(scene) {
   const pool = [];
+  const departures=new WeakMap();
   let last = -Infinity,
     index = 0,
     elapsed = 0;
@@ -20,14 +21,14 @@ export function neighbourhoodWalkers(scene) {
       delete entry.shopCar;
     }
   }
-  function update(s, target, now, dt, lights, cars = false) {
+  function update(s, target, now, dt, lights, cars = false, overview=false) {
     if (!s.census?.locals || s.clock < 6 || s.clock > 22) {
       clear();
       return;
     }
     elapsed += dt;
     const limit = s.graphics === "low" ? 6 : 16;
-    if (now - last > 420 && dt > 0) {
+    if (!overview && now - last > 420 && dt > 0) {
       last = now;
       const homes = s.objects.filter(
         (o) =>
@@ -53,15 +54,23 @@ export function neighbourhoodWalkers(scene) {
         const shop = s.objects.filter(o => localSale(home,o,stamp) &&
           !pool.some(p => p.home && p.dest === o))
           .sort((a,b)=>distance(home,a)-distance(home,b))[0];
-        const dest = shop || places[Math.floor(Math.random() * places.length)];
+        const morning=s.clock>=7 && s.clock<10;
+        const shift=s.day*2+Number(!morning);
+        const work=!shop && departures.get(home)!==shift && (morning || s.clock>=16 && s.clock<19)
+          && home.connected && s.objects.filter(o=>o.localStaff>0 && o.connected && o.cond &&
+            !o.abandoned && o.marketId===home.marketId && distance(home,o)<90)
+            .sort((a,b)=>distance(a,home)-distance(b,home))[0];
+        const from=work && !morning?work:home;
+        const dest = shop || (work && (morning?work:home)) || places[Math.floor(Math.random() * places.length)];
         if (dest) {
-          const start = facility(home).entrance;
+          const start = facility(from).entrance;
           const foot = (a,b) => route(s.objects,a,b,0.12,3600);
-          if (shop && cars) travel ??= errandPlanner(s.objects,foot,b=>facility(b).entrance);
-          const trip = shop && cars && travel(start,home,shop);
+          if ((work || shop) && cars) travel ??= errandPlanner(s.objects,foot,b=>facility(b).entrance);
+          const trip = (work || shop) && cars && travel(start,from,dest);
           const path = trip?.path || foot(start,facility(dest).entrance);
-          const back = trip?.car && travel(facility(shop).entrance,shop,home);
-          if (path?.length && (!trip?.car || back)) {
+          const back = shop && trip?.car && travel(facility(shop).entrance,shop,home);
+          if (path?.length && (work || !trip?.car || back)) {
+            if (work) departures.set(home,shift);
             if (shop) {
               home.lastErrand = s.day;
               shop.unshownSales--;
@@ -79,11 +88,11 @@ export function neighbourhoodWalkers(scene) {
             }
             Object.assign(entry, start, {
               home,
-              dest: shop,
+              dest: shop, goal:dest, origin:from,
               // Paths are stacks. Retrace the actual walk without another search.
               shopCar: trip?.car,
               returnCar: back?.car,
-              back: back?.path || [start, ...path.slice(1).reverse()],
+              back: work?null:back?.path || [start, ...path.slice(1).reverse()],
               checkout: 0,
               carryBag: false,
               activity: "Walking",
@@ -112,6 +121,7 @@ export function neighbourhoodWalkers(scene) {
         m.position.y = height(p.x, p.z) + 0.15;
         gesture(m, p, null, elapsed, false);
         if (p.checkout >= 1) {
+          p.goal=p.home;
           p.shopCar = p.returnCar;
           p.path = p.back;
           p.back = null;
@@ -121,6 +131,7 @@ export function neighbourhoodWalkers(scene) {
         continue;
       }
       if (!p.path.length && p.back) {
+        p.goal=p.home;
         p.path = p.back;
         p.back = null;
       }
@@ -132,10 +143,10 @@ export function neighbourhoodWalkers(scene) {
       const waiting = walk(p, p.speed * dt, lights);
       m.position.set(p.x, height(p.x, p.z) + 0.15, p.z);
       m.rotation.y = p.angle || 0;
-      m.visible = true;
+      m.visible = !overview;
       p.raining = s.weather === "Rain";
       gesture(m, p, null, elapsed, !waiting);
     }
   }
-  return { update, clear, customers: o=>pool.filter(p=>p.home && p.dest===o && p.activity==="Shopping"), riders: () => pool.filter(p=>p.home && p.shopCar) };
+  return { update, clear, journeys:()=>pool.filter(p=>p.home && (p.path?.length || p.shopCar)), customers: o=>pool.filter(p=>p.home && p.dest===o && p.activity==="Shopping"), riders: () => pool.filter(p=>p.home && p.shopCar) };
 }
