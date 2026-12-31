@@ -1,3 +1,4 @@
+import "./offline.js";
 import {decodeVisit} from "./visits.js";
 import {publishedCity} from "./cloud.js";
 

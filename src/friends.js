@@ -1,3 +1,4 @@
+import {roster} from "./roster.js";
 import {encodeVisit,decodeVisit} from "./visits.js";
 import {save,normalize} from "./sim.js";
 import * as cloud from "./cloud.js";
@@ -90,13 +91,18 @@ export function friendsMenu(state,panel,close,note){
   }
   function cloudMenu(){
     if(!cloud.signedIn()) return account();
-    panel("<b>City account</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID.</small>",[
+    panel("<b>City account</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
       ["Publish city",run(async()=>{
         const code=await cloud.publish(await encodeVisit(state));
         invite(base()+"#friend="+code);
         document.querySelector("#panel b").textContent="Friend ID · "+code;
       })],
-      ["Stop sharing",run(async()=>{await cloud.publish(null);note("Friend ID disabled");})],
+      [cloud.visibleOnline()?"Hide online status":"Show online status",run(async()=>{
+        await cloud.presence(!cloud.visibleOnline());
+        cloudMenu();
+        note(cloud.visibleOnline()?"Visible to people with your published ID this session":"Online status hidden");
+      })],
+      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);note("Friend ID disabled");})],
       ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
         ["Back up",run(async()=>{await cloud.backup(state);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
       ["Restore",run(async()=>{
@@ -117,7 +123,7 @@ export function friendsMenu(state,panel,close,note){
     ["Invite a friend",run(async()=>{
       const token=await encodeVisit(state);
       invite(base()+"#visit="+token,token);
-    })],["Visit a city",join],...(cloud.configured?[["City account",cloudMenu]]:[]),done
+    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note)],["City account",cloudMenu,!navigator.onLine]]:[]),done
   ]);
 }
 export function saveOnExit(){if(current) save(current());}

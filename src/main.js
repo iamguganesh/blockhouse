@@ -1,3 +1,4 @@
+import {connection} from "./offline.js";
 import {friendsMenu,watchSave} from "./friends.js";
 import { officeStyles, apartmentStyles } from "./landmarks.js";
 import { tollView } from "./tollView.js";
@@ -5981,7 +5982,7 @@ function maintenanceDesk() {
 }
 $("menu").onclick = () => {
   close();
-  panel("Your neighborhood saves automatically.", [
+  panel("Your neighborhood saves automatically.<small id=connection></small>", [
     ["Friends",()=>friendsMenu(state,panel,close,note)],
     ...installOptions(panel, close, note),
     [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
@@ -6058,6 +6059,7 @@ $("menu").onclick = () => {
     ],
     ["Close", close],
   ]);
+  connection();
 };
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
