@@ -232,6 +232,27 @@ export function serviceVehicle(kind, recycling = false) {
     g.userData = { crew, lift, lamps: [] };
     return g;
   }
+  if (kind==="commuter") {
+    const g=new THREE.Group(), teal=0x136866, ivory=0xf1ead9, glass=0x294653;
+    add(g,teal,0,.48,0,1.05,.53,2.91);
+    add(g,ivory,0,.96,-.04,1,.58,2.72);
+    add(g,glass,0,.98,1.33,.92,.43,.04);
+    add(g,glass,0,.98,-1.41,.88,.38,.04);
+    add(g,ivory,0,1.28,-.04,1.04,.08,2.8);
+    add(g,0x768184,0,1.36,-.52,.76,.1,.79);
+    for(const side of [-1,1]){
+      for(let i=0;i<4;i++) add(g,glass,side*.505,.98,-1.04+i*.66,.035,.43,.59);
+      add(g,0xeabd68,side*.535,.64,0,.02,.072,2.88);
+      for(const z of [-.93,.93]){
+        add(g,0x202325,side*.49,.22,z,.45,.15,.45,pole).rotation.z=Math.PI/2;
+        add(g,0xa6abad,side*.575,.22,z,.23,.02,.23,pole).rotation.z=Math.PI/2;
+      }
+      add(g,0xffe3a0,side*.36,.52,1.47,.22,.12,.04,box,true);
+      add(g,0xc63623,side*.4,.49,-1.47,.13,.21,.04);
+    }
+    g.userData={crew:sub(g,0,0,0),lift:sub(g,0,0,0),lamps:[]};
+    return g;
+  }
   if (kind === "freight") return freightTruck();
   if (kind === "hearse") {
     const g = new THREE.Group(),

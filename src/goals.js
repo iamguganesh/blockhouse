@@ -175,7 +175,7 @@ export function progress(s, residents, connected) {
     values.jobs += o.localStaff || 0;
     values.school += o.graduates || 0;
   }
-  for (const p of residents) if (p.job) values.jobs++;
+  for (const p of residents) if (p.job || p.regionalJob) values.jobs++;
   for (const l of s.lines || []) values.rides += l.trips || 0;
   for (const month of s.statements || []) {
     if (month.net <= 0) break;

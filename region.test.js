@@ -83,3 +83,66 @@ test("private drivers avoid a directional queue and switch routes on changing st
   main.load=200;
   assert.ok(viaSide([]));
 });
+
+import { serviceStep } from "./src/dispatch.js";
+import { serviceVehicle } from "./src/models.js";
+import { staffing } from "./src/civic.js";
+import { routines } from "./src/life.js";
+import { payday } from "./src/banking.js";
+
+function commuterPair(){
+  const a=town(),b=switchTown(a);
+  const o=a.objects.find(o=>o.units);
+  const u=o.units[0];
+  delete u.locals;
+  u.occupied=true;
+  u.family=[{name:"Anu",id:3,age:31,health:100,relations:{},mood:0}];
+  const office=make("company",4,-30);
+  b.objects.push(office,make("road",0,-31,Math.PI/2,40),
+    make("water",4,-19),make("solar",-4,-19));
+  settle(b.neighbour);
+  settle(b);
+  b.clock=5;
+  regionalHour(b);
+  return {b,o,u,p:u.family[0],office};
+}
+test("a named commuter travels, keeps one job across saves and takes home net pay",()=>{
+  const {b,u,p,office}=commuterPair();
+  assert.equal(p.regionalJob?.id,office.id);
+  assert.equal(office.visitingStaff,1);
+  assert.equal(b.neighbour.census.employed,1);
+  assert.equal(b.neighbour.census.seeking,0);
+  assert.equal(b.trips[0].to,office.id);
+  assert.ok(serviceVehicle("commuter").children.length>10);
+  serviceStep(b,100);
+  assert.equal(b.trips.length,0);
+  b.clock=12;
+  regionalHour(b);
+  routines(b.neighbour);
+  assert.equal(p.activity,"Regional commute");
+  const back=normalize(JSON.parse(JSON.stringify(switchTown(b))));
+  back.clock=16;
+  regionalHour(back);
+  assert.equal(back.trips[0].riders[0].id,p.id);
+  assert.equal(back.trips[0].to,back.objects.find(o=>o.units).id);
+  payday(b.neighbour);
+  assert.equal(u.account.income,110);
+  assert.equal(p.shiftPay,undefined);
+});
+test("losing a regional job releases the worker and vacancy",()=>{
+  const {b,p,office}=commuterPair();
+  const a=b.neighbour;
+  const local=make("company",4,-24);
+  a.objects.push(local);
+  settle(a);
+  staffing(a,[p],true);
+  assert.equal(p.job,undefined);
+  office.cond=0;
+  b.clock=6;
+  regionalHour(b);
+  assert.equal(p.regionalJob,undefined);
+  assert.equal(office.visitingStaff,0);
+  assert.equal(a.census.seeking,1);
+  staffing(a,[p],true);
+  assert.equal(p.job,local.id);
+});

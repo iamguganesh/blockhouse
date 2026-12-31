@@ -261,7 +261,7 @@ import {
   tick,
 } from "./sim.js";
 const $ = (id) => document.getElementById(id);
-import { shareServices, townName, regionalHour, switchTown, foundingCost, regionalUnlock } from "./region.js";
+import { regionalWorkers, shareServices, townName, regionalHour, switchTown, foundingCost, regionalUnlock } from "./region.js";
 function newTown() {
   const s = createCity();
 
@@ -2008,7 +2008,14 @@ function showInterior() {
     motionTime-(figures.get(follow)?.userData.entry?.at??motionTime)<1.25))) return false;
   roomRenderer??=interiorView();
   const unit=roomWatch?.unit || (b.units && b.units.find(u=>u.family?.includes(follow)));
-  const list=(unit ? unit.family||[] : residents).filter(p=>p.dest===b.id);
+  const list=(unit ? unit.family||[] : residents).filter(p=>!p.away && p.dest===b.id);
+  if (!unit && state.neighbour && state.clock>=8 && state.clock<16 && b.visitingStaff)
+    for (const p of regionalWorkers(state.neighbour)) if (p.regionalJob.id===b.id &&
+      !state.trips?.some(t=>t.kind==="commuter" && t.to===b.id && t.morning &&
+        t.riders.some(r=>r.id===p.id))) {
+      list.push({...p,id:100000+Number(p.id),local:true,job:b.id,dest:b.id,
+        path:[],activity:"Working",away:false});
+    }
   const asleep=state.clock>=22 || state.clock<6;
   const localCount=unit ? (asleep?unit.locals:0) :
     state.clock>=8 && state.clock<(b.type==="store"?13:16)?b.localStaff:0;
@@ -2375,7 +2382,14 @@ function overview(tab = "Homes") {
     ...actions,
   ]);
 }
+function commuterRide(p) {
+  return state.trips?.find(t=>t.kind==="commuter" && t.riders.some(r=>r.id===p.id) &&
+    t.homeEast===!!state.east);
+}
 function doing(p) {
+  if (p.away && p.regionalJob) return commuterRide(p) || state.clock<8 || state.clock>=16
+    ? "Regional shuttle · "+(state.clock<16?"To "+p.regionalJob.town:"Heading home")
+    : "Working in "+p.regionalJob.town;
   if (p.ride) return p.activity;
   const b = state.objects.find((o) => o.id === p.dest);
   if (p.movingIn) return "Moving in";
@@ -2406,11 +2420,12 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : p.regionalJob ? p.regionalJob.role+" · "+p.regionalJob.town+" · "+cash(110+(p.degree?45:p.diploma?15:0))+"/shift after fare<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
-        "Follow",
+        p.away ? (commuterRide(p)?"Follow shuttle":"Region") : "Follow",
         () => {
+          if (p.away) return commuterRide(p)?watchTrip(commuterRide(p)):regionDesk();
           close();
           follow = p;
           cam.zoom = 3.5;
@@ -3865,9 +3880,12 @@ function regionDesk() {
   const card=s=>`<section class="tradeToday"><b>${townName(s)} · ${cash(s.money)}</b>
     <small>${s.census?.population||0} residents · ${s.commuters||0} commute out · ${s.shipped||0} goods sent at last close</small>
     ${s.sharing?`<small>Received ${Math.round(s.importsUsed?.water?.used||0)} L water · ${Math.round(s.importsUsed?.solar?.used||0)} kWh/day</small>`:""}</section>`;
+  const outbound=regionalWorkers(state);
+  const incoming=other?regionalWorkers(other):[];
   const locked=!other && !(state.peak>=regionalUnlock && state.money>=foundingCost);
   panel("<b>Region · "+townName(state)+"</b>"+card(state)+(other?card(other):
     "<small>Reach "+regionalUnlock+" residents and spend "+cash(foundingCost)+" to found Eastbank with its own treasury.</small>")+
+    (other?"<small>Regional shifts · 05:00 pickup · 08:00–16:00 work · ₹8 round trip. Up to six named workers per town. Offices and factories need a highway route.</small>":"")+
     (other?"<small>Share surplus water and power at ₹1/kL and ₹0.04/kWh. Local demand comes first.</small>":"")+
     "<small>Both towns share one save. Their economies and households keep running. Only the open town moves vehicles. Connected businesses hire idle workers from across the highway. Surplus goods fill neighbouring orders at 18:00 for ₹1 extra per item.</small>",
     [[other?"Visit "+townName(other):"Found Eastbank · "+cash(foundingCost),()=>{
@@ -3880,6 +3898,12 @@ function regionDesk() {
       state=next;
       location.reload();
     },locked],
+    ...(state.trips||[]).filter(t=>t.kind==="commuter").map(t=>["Follow · "+t.riders[0].name,()=>watchTrip(t)]),
+    ...outbound.map(p=>[p.name+" · "+p.regionalJob.role,()=>profile(p)]),
+    ...incoming.map(p=>[p.name+" · Workplace",()=>{
+      const b=state.objects.find(o=>o.id===p.regionalJob.id);
+      if (b) lookInside(b);
+    }]),
     ...(other?[[state.sharing?"Stop utility trade":"Share water and power",()=>{
       shareServices(state,!state.sharing);
       changed();
@@ -3893,7 +3917,7 @@ function cityDesk() {
     last = state.lastIncident;
   const o = state.objects.find((b) => b.id === e?.target);
   const firms = state.objects.filter(slots);
-  const jobs = residents.filter((p) => p.job).length;
+  const jobs = residents.filter((p) => p.job || p.regionalJob).length;
   const summary = isQuake(e) ? "<blockquote>Earthquake · " + quakeStatus(e) + "</blockquote>" :
     e && o
       ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? e.response : assigned(state) ? units[e.service] + " dispatched" : units[e.service] && !responseOption(state) ? "No road route to this address" : "Respond before midnight or lose " + cash(e.warned || e.guarded ? Math.round(e.loss / 2) : e.loss)}</blockquote>`
@@ -3937,7 +3961,7 @@ function cityDesk() {
 }
 function jobPanel(o) {
   const workers = residents.filter((p) => p.job === o.id);
-  const pool = residents.filter((p) => !p.job && !p.movingIn && p.age >= 18);
+  const pool = residents.filter((p) => !p.job && !p.regionalJob && !p.movingIn && p.age >= 18);
   const update = () => {
     staffing(state, residents);
     censusTotals(state);
@@ -6832,7 +6856,7 @@ renderer.setAnimationLoop((now) => {
     const indoors=indoorAction(p,b,state.clock);
     const entry=entranceProgress(m.userData,p,indoors,motionTime);
     m.visible =
-      !(p.shopCar && !p.shopCar.queued) &&
+      !p.away && !(p.shopCar && !p.shopCar.queued) &&
       !p.ride?.on &&
       (indoors ? entry<1 : !["Home", "Sheltering"].includes(p.activity)) &&
       (p === follow ||

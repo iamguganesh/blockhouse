@@ -859,6 +859,11 @@ export function routines(s) {
   for (const p of residents) crowd.set(p.dest, (crowd.get(p.dest) || 0) + 1);
   for (const { o, u } of homes(s))
     for (const p of u.family || []) {
+      if (p.away) {
+        Object.assign(p,facility(o).entrance,{activity:"Regional commute",plan:"Regional commute",
+          why:"Shift in "+p.regionalJob.town,path:[],dest:null});
+        continue;
+      }
       if (p.ride) continue;
       if (!active.has(p)) {
         if (p.dest !== o.id || p.activity !== "Home") {
@@ -1077,7 +1082,7 @@ export function resolveVisits(s) {
         p.activity = "Waiting for a date";
       continue;
     }
-    if (p.ride || p.shopCar || p.path?.length || !p.path) continue;
+    if (p.away || p.ride || p.shopCar || p.path?.length || !p.path) continue;
     const b =
       open.find((b) => b.id === p.dest) ||
       meetingPlaces.find((v) => v.id === p.dest);

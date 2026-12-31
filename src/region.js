@@ -1,9 +1,11 @@
 import { createCity, accrue, tick } from "./sim.js";
 import { forecast } from "./climate.js";
 import { totals } from "./census.js";
-import { book, levy } from "./commerce.js";
+import { serviceMap } from "./roads.js";
+import { shuttleRun } from "./dispatch.js";
+import { remember } from "./stories.js";
+import { book, levy, receipt, settleCash } from "./commerce.js";
 import { distribute } from "./utilities.js";
-import { receipt, settleCash } from "./commerce.js";
 import { assess } from "./wellbeing.js";
 
 export const regionalUnlock = 100;
@@ -25,19 +27,90 @@ export function switchTown(s) {
   return next;
 }
 
-// Only the aggregate workforce crosses town boundaries. Named residents
-// keep their physical workplace and on-screen journey in their own town.
-function hireAcross(home,work) {
-  let left = home.census.idleLocals;
-  home.commuters=0;
-  for (const firm of work.objects) {
-    if (!firm.jobs && !firm.visitingStaff) continue;
-    const places = firm.connected && firm.cond && !firm.abandoned && !firm.manual ?
-      Math.max(0,(firm.jobs||0)-(firm.staff||0)-(firm.localStaff||0)) : 0;
-    firm.visitingStaff=Math.min(left,places);
-    left-=firm.visitingStaff;
-    home.commuters+=firm.visitingStaff;
+// Contracts are resident-owned. A foreign building ID must never be
+// resolved against the resident's own town, even after switching towns.
+export function regionalWorkers(s) {
+  const list=[];
+  for(const o of s.objects) for(const u of o.units||[])
+    for(const p of u.family||[]) if(p.regionalJob) list.push(p);
+  return list;
+}
+function hireAcross(home,work,active,h) {
+  const firms=work.objects.filter(o=>o.jobs || o.visitingStaff);
+  const free=new Map();
+  for(const firm of firms) {
+    firm.visitingStaff=0;
+    if(firm.connected && firm.cond && !firm.abandoned && !firm.manual)
+      free.set(firm,Math.max(0,firm.jobs-(firm.staff||0)-(firm.localStaff||0)));
   }
+  const candidates=[];
+  for(const o of home.objects) for(const u of o.units||[])
+    for(const p of u.family||[]) if(p.regionalJob || (h===5 && u.occupied &&
+      !p.job && !p.movingIn && !p.campus && p.age>=18 && p.age<65 && p.health>=65 &&
+      !p.ride && !p.shopCar)) candidates.push({p,o});
+  // Recheck the actual ramps in both directions at the start of each day.
+  const reach=city=>{
+    const gate=city.objects.find(o=>o.highway && o.cond);
+    const cache=new Map();
+    let route;
+    return o=>{
+      if(!gate) return false;
+      route??=serviceMap(city.objects);
+      if(!cache.has(o)) cache.set(o,!!(route(o,gate)?.length && route(gate,o)?.length));
+      return cache.get(o);
+    };
+  };
+  const pickup=reach(home),drop=reach(work);
+  const runs=new Map();
+  let named=0;
+  candidates.sort((a,b)=>Number(!!b.p.regionalJob)-Number(!!a.p.regionalJob));
+  for(const {p,o} of candidates) {
+    const old=p.regionalJob;
+    let firm=old && firms.find(f=>f.id===old.id);
+    if(!free.get(firm)) firm=null;
+    if(h===5 && named<6 && pickup(o)) {
+      if(!firm || !drop(firm)) firm=firms.find(f=>free.get(f)>0 &&
+        ["company","factory"].includes(f.type) && drop(f));
+    } else if(h===5) firm=null;
+    if(!firm || !o.connected || o.abandoned || p.job || p.campus || p.age>=65 || p.health<65) {
+      if(old) remember(p,home.day,"Left the job in "+townName(work));
+      delete p.regionalJob;
+      delete p.away;
+      continue;
+    }
+    if(old?.id!==firm.id) {
+      p.regionalJob={id:firm.id,town:townName(work),role:firm.type==="factory"?"Factory":"Office"};
+      remember(p,home.day,"Joined a "+p.regionalJob.role.toLowerCase()+" in "+townName(work));
+    }
+    delete p.application;
+    firm.visitingStaff++;
+    named++;
+    p.away=h>=5 && h<20;
+    if(h===12) p.shiftPay=118+(p.degree?45:p.diploma?15:0)-8;
+    if(h===5 || h===16) {
+      const stop=active===home?o:firm;
+      if(!runs.has(stop)) runs.set(stop,[]);
+      runs.get(stop).push({id:p.id,name:p.name});
+    }
+  }
+  // Remove stale riders even when a workplace closes mid-trip. IDs
+  // are local to a town, so match the leg before checking passenger IDs.
+  if(active.trips?.length) {
+    const ids=new Set(candidates.filter(({p})=>p.regionalJob).map(({p})=>p.id));
+    for(const t of active.trips) if(t.kind==="commuter" && t.homeEast===!!home.east)
+      t.riders=t.riders.filter(r=>ids.has(r.id));
+    active.trips=active.trips.filter(t=>t.kind!=="commuter" || t.riders.length);
+  }
+  for(const [stop,riders] of runs)
+    shuttleRun(active,stop,(h===5)===(active===home),riders,townName(h===5?work:home),!!home.east);
+  let left=home.census.idleLocals;
+  for(const [firm,places] of free) {
+    const n=Math.min(left,places-firm.visitingStaff);
+    firm.visitingStaff+=n;
+    left-=n;
+  }
+  home.namedCommuters=named;
+  home.commuters=home.census.idleLocals-left+named;
   totals(home);
 }
 
@@ -96,8 +169,13 @@ export function regionalHour(s) {
     totals(city);
   }
   if (s.sharing) shareServices(s,true);
-  hireAcross(s,other);
-  hireAcross(other,s);
+  // The map left behind does not run vehicle ticks. Retire its visual
+  // trips and expire any old shift before scheduling the next one.
+  for(const city of [s,other]) if(city.trips)
+    city.trips=city.trips.filter(t=>t.kind!=="commuter" ||
+      (city===s && t.shift===city.day && h<(t.morning?12:22)));
+  hireAcross(s,other,s,h);
+  hireAcross(other,s,s,h);
   if (h===18) {
     s.neighbourOrders=orders(other);
     other.neighbourOrders=orders(s);

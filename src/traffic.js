@@ -129,6 +129,11 @@ export function drive(state, seconds, signals) {
   if (seconds <= 0) return;
   const cars = Object.values(state.vehicles);
   const commute = state.clock >= 7 && state.clock < 14 && !wet(state.weather);
+  const shuttleRiders=new Set();
+  if (commute && state.namedCommuters)
+    for (const home of state.objects)
+      for (const u of home.units||[])
+        for (const p of u.family||[]) if (p.regionalJob) shuttleRiders.add(p.id);
   const active = (c) => c.status === "Leaving" || c.status === "Arriving";
   const visible = cars.filter((c) => active(c) || c.status === "Parked");
   const moving = visible.filter(active);
@@ -140,7 +145,7 @@ export function drive(state, seconds, signals) {
     visible.push({ ...o, external: true });
   const bridges = state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
-    if (!c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
+    if (shuttleRiders.has(c.id) || !c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
       continue;
     if (moving.some((o) => o.status !== (commute ? "Leaving" : "Arriving")))
       continue;

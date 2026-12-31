@@ -27,11 +27,12 @@ export function payday(s) {
           sum +
           (p.age < 18
             ? 0
-            : p.job
+            : p.shiftPay ?? (p.job
               ? 118 + (p.degree ? 45 : p.diploma ? 15 : 0)
-              : 76),
+              : 76)),
         0,
       );
+      for(const p of u.family) delete p.shiftPay;
       const net = wages - 16 * u.family.length - Math.round(u.rent / 30);
       const opening = a.savings;
       a.cash += net;

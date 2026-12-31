@@ -1,6 +1,6 @@
 // Indoor actions only start after the last walk or ride finishes.
 export function seeking(p) {
-  return p.age>=18 && !p.job && !p.campus && !p.movingIn;
+  return p.age>=18 && !p.job && !p.regionalJob && !p.campus && !p.movingIn;
 }
 export function indoorAction(p,b,hour) {
   if (!b || p.path?.length || p.ride || p.shopCar || p.movingIn ||

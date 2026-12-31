@@ -50,7 +50,8 @@ export function totals(s) {
     left -= o.localStaff;
     jobs += (o.staff || 0) + o.localStaff;
   }
-  const away = Math.min(left,s.commuters||0);
+  const namedAway=Math.min(workers,s.namedCommuters||0);
+  const away = namedAway + Math.min(left,Math.max(0,(s.commuters||0)-namedAway));
   jobs += away;
   const seeking = workers + left - away;
   return (s.census = {

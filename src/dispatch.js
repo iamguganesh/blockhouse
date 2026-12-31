@@ -23,6 +23,7 @@ export const units = {
   tanker: "Sewage tanker",
   hearse: "Hearse",
   freight: "Freight truck",
+  commuter: "Regional shuttle",
 };
 export const activeIncident = (s) =>
   s.incident && s.clock >= (s.incident.opens || 0) ? s.incident : null;
@@ -97,6 +98,18 @@ function launch(s, kind, base, to, path) {
   (s.trips ??= []).push(t);
   return t;
 }
+// One minibus per stop, shared by workers from the same household
+// or workplace. The remote half of the journey follows the timetable.
+export function shuttleRun(s,stop,outbound,riders,destination,homeEast) {
+  const gate=s.objects.find(o=>o.highway && o.cond);
+  if (!gate || !stop?.cond) return;
+  const [from,to]=outbound?[stop,gate]:[gate,stop];
+  const path=routes(s)(from,to);
+  if (!path?.length) return;
+  const t=launch(s,"commuter",from,to,path);
+  Object.assign(t,{riders,destination,homeEast,shift:s.day,morning:s.clock<16});
+  return t;
+}
 export function assigned(s) {
   return s.trips?.find(
     (t) =>
@@ -147,6 +160,8 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if (t.kind==="commuter") return "Regional shuttle · "+t.riders.map(r=>r.name).join(", ")+
+    (t.queued?" · Waiting for traffic":" · To "+t.destination);
   if (t.kind === "tanker") return "Sewage tanker · " + (t.queued ? "Waiting for traffic" :
     t.returning ? "Returning with "+Math.round(t.liters)+" L" :
     t.wait ? "Cleaning drain" : t.emergency ? "To sewage backup" : "Drain maintenance");
@@ -408,7 +423,7 @@ function arrive(s, t) {
     t.done = true;
     return;
   }
-  if (t.kind === "freight") {
+  if (t.kind === "freight" || t.kind==="commuter") {
     t.done = true;
     return;
   }
@@ -611,7 +626,7 @@ export function serviceStep(s, seconds, signals) {
       );
       const last = t.index === t.path.length - 1;
       const max = Math.min(
-        t.kind === "freight"
+        t.kind === "commuter" ? 7*speedFactor(signals,t) : t.kind === "freight"
           ? (Math.abs(t.z - (signals?.h?.z ?? Infinity)) < 2.8 ? 7 : 4.8) *
               speedFactor(signals, t)
           : t.kind === "patrol" || t.kind === "icecream"

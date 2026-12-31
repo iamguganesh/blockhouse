@@ -48,7 +48,7 @@ export function zoneDemand(s) {
       population += u.locals || 0;
       for (const p of u.family || []) {
         population++;
-        if (p.age >= 18 && !p.job) workers++;
+        if (p.age >= 18 && !p.job && !p.regionalJob) workers++;
       }
     }
     if (population > before && !retail.some(shop => shop.marketId === o.marketId &&

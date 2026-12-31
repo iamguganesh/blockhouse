@@ -85,7 +85,7 @@ export function hire(o, p, residents) {
   if (
     !p ||
     p.age < 18 ||
-    p.job ||
+    p.job || p.regionalJob ||
     !slots(o) ||
     o.cond === 0 ||
     residents.filter((q) => q.job === o.id).length >= slots(o)
@@ -128,7 +128,7 @@ export function staffing(s, residents, recruit = false) {
       continue;
     }
     delete p.job;
-    if (!p.movingIn && !(p.age < 18)) available.push(p);
+    if (!p.regionalJob && !p.movingIn && !(p.age < 18)) available.push(p);
   }
   const rank = (o, p) => distance(o, p) - (p.degree ? 40 : p.diploma ? 12 : 0)
     - (p.application?.office===o.id && s.day-p.application.day<=2 ? 15 : 0);
