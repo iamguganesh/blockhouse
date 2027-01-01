@@ -1,3 +1,4 @@
+import { renovate } from "./ownership.js";
 import { requirement } from "./progression.js";
 import { sewage } from "./sewage.js";
 import { tradingHour, receipt, settleCash, serviceRates } from "./commerce.js";
@@ -255,6 +256,10 @@ export function develop(s, expandHome) {
   const score = assess(s);
   let changed = false;
   for (const o of s.objects.filter(privateLot)) {
+    if (o.deed) {
+      if (renovate(o,s.day)) changed=true;
+      continue;
+    }
     const short =
       !o.connected ||
       o.satisfaction < unhappy ||
@@ -298,6 +303,7 @@ export function develop(s, expandHome) {
       o.growth = 0;
       changed = true;
     }
+    if (s.homeOffer?.home === o.id && s.homeOffer.until > s.day*24+s.clock) continue;
     if (o.growth >= 7 && (o.level || 1) < 3) {
       o.level = (o.level || 1) + 1;
       o.growth = 0;

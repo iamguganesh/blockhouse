@@ -1,3 +1,4 @@
+import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
 import {monthOf, pollsOpen, voterCount, startElection, resultCard, historyCard} from "./election.js";
 import {streetScene} from "./streetScene.js";
 import {curbBins,streetEvent,streetHour,eventNames} from "./streetLife.js";
@@ -1836,6 +1837,7 @@ function undoOptions() {
 
 let previousThanks, displayedShows;
 function hud() {
+  displayOffer();
   displayedShows = state.showIncome;
   checkGoals();
   for (const o of state.objects)
@@ -2477,7 +2479,7 @@ function overview(tab = "Homes") {
             (i + 1) +
             " · " +
             (o.units
-              ? occupancy(o).filled +
+              ? o.deed ? "Resident-owned" : occupancy(o).filled +
                 "/" +
                 o.units.length +
                 " leased" +
@@ -2861,7 +2863,78 @@ function homeServices(o) {
   const { air, noise } = o.environment;
   return `<details><summary>Utilities${o.odor ? " · Sewage smell −"+o.odor : ""}${air ? " · Pollution −" + air : ""}${noise ? " · Noise −" + noise : ""}</summary>${serviceRows(o)}${!o.population ? "<small>Estimate for one resident</small>" : ""}</details>`;
 }
+function respondToOffer(q,accept) {
+  const ok=answerOffer(state,q,accept);
+  close();
+  hud();
+  if(!ok) return note("This offer is no longer available");
+  if(!save(state)) return note("Could not save this decision");
+  note(accept ? "Home sold · +"+cash(q.price) : "Offer declined · Rental continues");
+}
+function displayOffer() {
+  const banner=$("homeOffer"),q=state.homeOffer;
+  const offer=!visiting && q && currentOffer(state);
+  banner.hidden=!offer || !!q?.later;
+  if(banner.hidden) return;
+  banner.querySelector("b").textContent=offer.buyer.name+" wants to buy their home";
+  banner.querySelector("small").textContent=cash(q.price)+" now · Rent ends · "+(q.until-state.day*24-Math.floor(state.clock))+"h left";
+  $("showOffer").onclick=()=>showOffer(q);
+  $("acceptOffer").onclick=()=>respondToOffer(q,true);
+  $("denyOffer").onclick=()=>respondToOffer(q,false);
+}
+function showOffer(q) {
+  const offer=currentOffer(state);
+  if(!offer || q!==state.homeOffer) {displayOffer();return note("Offer expired");}
+  close();
+  const {home,buyer,price}=offer;
+  frameTower(home,true);
+  const {w,d}=box2(home);
+  highlight(home,Math.hypot(w,d)/2);
+  const unit=home.units[0],a=unit.account;
+  screen=()=>{
+    const debt=Math.max(0,price-a.cash-a.savings);
+    if (q!==state.homeOffer || !currentOffer(state)) {
+      close();
+      return note("This offer has closed");
+    }
+    panel(`<b>Home purchase</b><strong>${cash(price)}</strong>
+      <small id="buyerName"></small>
+      <small>Receive the full price now. Rent of ${cash(unit.rent)}/mo ends. The family will pay for upgrades. Buying back starts at ${cash(price*2)}.</small>
+      ${debt ? "<small>Private mortgage · "+cash(debt)+" paid from household income</small>" : ""}`,[
+      ["Accept",()=>respondToOffer(q,true)],["Deny",()=>respondToOffer(q,false)],["Later",()=>{q.later=true;displayOffer();save(state);close();note("Find this offer in Menu → Home offer");}]
+    ]);
+    $("buyerName").textContent=buyer.name+" wants to buy this home.";
+  };
+  screen();
+}
+function buybackPanel(o) {
+  const deed=o.deed, cost=buybackCost(o);
+  panel(`<b data-submenu>Buy back this home?</b><strong>${cash(cost)}</strong>
+    <small>The family stays and resumes paying ${cash(deed.rent)}/mo. You can demolish separately after buying back.</small>`,[
+    ["Pay "+cash(cost),()=>{
+      if(!buyBack(state,o,deed,cost)) return note("Check the current price and city funds");
+      close();
+      hud();
+      focus(o);
+      note(save(state)?"Home bought back · Rental resumed":"Could not save this purchase");
+    },state.money<cost],["Cancel",()=>focus(o)]
+  ]);
+}
+function ownedPanel(o) {
+  const u=o.units[0], d=o.deed, next=renovationCosts[d.stage];
+  const owner=u.family.find(p=>p.id===d.buyer)||u.family[0];
+  panel(`<b>Resident-owned home</b><strong>${o.satisfaction}% happy</strong>
+    <small id="ownerName"></small>
+    <small>No rent · ${d.debt?"Mortgage left "+cash(d.debt):"Paid off"} · Household funds ${cash(u.account.cash+u.account.savings)}</small>
+    <small>Renovations ${d.stage}/3 · ${next?"Next upgrade "+cash(next)+" when connected, with mortgage balance and ₹500 in reserve. At least 7 days between upgrades.":"Fully renovated"}</small>
+    ${propertyAlerts(o)}${homeServices(o)}`,[
+    ["Look inside",()=>lookInside(o,u)],[owner.name,()=>profile(owner)],
+    ["Buy back "+cash(buybackCost(o)),()=>buybackPanel(o)],["Close",close]
+  ]);
+  $("ownerName").textContent=owner.name+" · Purchased for "+cash(d.price)+" on day "+d.day;
+}
 function homePanel(o) {
+  if(o.deed) return ownedPanel(o);
   floor = Math.min(floor, o.units.length - 1);
   const u = o.units[floor],
     d = demand(state, o, u),
@@ -2948,6 +3021,7 @@ function homePanel(o) {
       !o.rentNotice &&
         o.units.every((unit) => unit.unlisted || unit.rent >= 5000),
     ],
+    ...(state.homeOffer?.home===o.id && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
     ["Look inside",()=>lookInside(o,u)],
     ["Development", () => improve(o)],
     ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
@@ -3022,6 +3096,7 @@ function towerMenu(o) {
   ]);
 }
 function propertyMenu(o) {
+  if (o.deed) return ownedPanel(o);
   if (
     o.type === "road" &&
     state.zones?.some((q) => q.grid && q.plots.some((p) => p[5] === o.id))
@@ -5684,7 +5759,7 @@ function demolitionPanel(o) {
   const plan = demolitionPlan(state, o);
   showMark(o, plan.reason ? 0xffb449 : 0xff493b);
   if (plan.reason) {
-    panel("<b>" + label(o) + "</b><small>" + plan.reason + "</small>", [done]);
+    panel("<b>" + label(o) + "</b><small>" + plan.reason + "</small>", o.deed ? [["Buy back "+cash(buybackCost(o)),()=>buybackPanel(o)],done] : [done]);
     return;
   }
   const warnings = ["No refund for demolition."];
@@ -5980,6 +6055,7 @@ function electionDesk() {
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.<small id=connection></small>", [
+    ...(!visiting && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
     ...(!visiting ? [["Election", electionDesk]] : []),
     ["Street news",()=>{
       const e=streetEvent(state);
@@ -6791,6 +6867,7 @@ function hour() {
   routines(state);
   active = activePeople(state);
   connectRiders(state, lines, active);
+  if (!visiting && offerHour(state)) save(state);
   hud();
   if (
     sel &&

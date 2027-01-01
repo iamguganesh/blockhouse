@@ -1835,3 +1835,26 @@ body.visiting #view button:last-child { display:none !important; }
   background: linear-gradient(to right, var(--bar) var(--share), #dae3de var(--share));
 }
 .voteMonth summary i.review { --bar: #bd6030; }
+
+#homeOffer {
+  position: fixed;
+  z-index: 3;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(350px, 94vw);
+  border: 1px solid #d0e4da;
+  border-radius: 16px;
+  padding: 13px;
+  background: #f6faf6f7;
+  box-shadow: 0 6px 22px #112d3647;
+}
+#homeOffer b { color: #195346; font-weight: 800; }
+#homeOffer small { display: block; color: #46665d; margin: 5px 0 10px; font-size: 12px; }
+#homeOffer div { display: flex; gap: 7px; }
+#homeOffer button { flex: 1; padding: 9px 5px; background: #2c4d64; }
+#homeOffer #acceptOffer { background: #13725c; }
+#homeOffer #denyOffer { color: #8d392b; background: #f5dfd7; }
+#panel:not([hidden]) + #homeOffer,
+body:has(#incident:not([hidden])) #homeOffer,
+body:has(#celebrate:not([hidden])) #homeOffer { display: none; }

@@ -8,6 +8,7 @@ export function demolitionPlan(s, o) {
   if (!s.objects.includes(o)) return { reason: "This selection is no longer here." };
   if (o.type==="bin" && o.street) return {reason:"Shared bins move with their street."};
   if (o.fixed || o.highway) return { reason: "The starting highway is protected." };
+  if (o.deed) return {reason:"Resident-owned home. Buy it back before demolition."};
   if (o.investor) return { reason: "This property belongs to an investor." };
   if (inUse(s, o)) return { reason: "This site is in use. Empty it or wait for service to finish." };
   if (s.incident?.evacuation?.trips?.some(t => t.site === o.id || t.home === o.id))
@@ -34,6 +35,7 @@ export function demolish(s, o, confirmed) {
       if (building.roadId === o.id) delete building.roadId;
   }
   s.objects.splice(s.objects.indexOf(o), 1);
+  if (s.homeOffer?.home === o.id) delete s.homeOffer;
   if (s.lastBuild?.id === o.id) delete s.lastBuild;
   if (s.shuttle?.id === o.id) delete s.shuttle;
   return true;

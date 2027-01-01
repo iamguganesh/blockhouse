@@ -1,8 +1,10 @@
+import { inheritHome } from "./ownership.js";
 import { dist } from "./roads.js";
 export function accounts(s) {
   const banks = s.objects.filter((o) => o.type === "bank" && o.cond > 0);
   for (const o of s.objects)
     for (const u of o.units || []) {
+      if(o.deed) inheritHome(o);
       if (!u.occupied || !u.family?.length) {
         delete u.account;
         continue;
@@ -33,7 +35,12 @@ export function payday(s) {
         0,
       );
       for(const p of u.family) delete p.shiftPay;
-      const net = wages - 16 * u.family.length - Math.round(u.rent / 30);
+      let net = wages - 16 * u.family.length - Math.round(u.rent / 30);
+      if (home.deed?.debt) {
+        const payment = Math.min(home.deed.debt, Math.max(0, Math.floor(net * .3)));
+        home.deed.debt -= payment;
+        net -= payment;
+      }
       const opening = a.savings;
       a.cash += net;
       if (a.bank) {

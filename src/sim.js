@@ -138,7 +138,7 @@ export function apartments(o, rent = 900) {
   return o;
 }
 export function addFloor(o, rent = 900) {
-  if (o.floors >= 12) return false;
+  if (o.deed || o.floors >= 12) return false;
   o.floors++;
   for (let i = 0; i < (o.roomsPerFloor || 1); i++)
     o.units.push({ ...unit(), rent });
@@ -154,6 +154,7 @@ export function occupancy(o) {
 }
 
 export function setRent(u, rent) {
+  if (u.ownerOccupied) return false;
   u.rent = Math.max(100, Math.min(5000, Math.round(rent / 50) * 50));
   delete u.unlisted;
   if (!u.occupied) delete u.expected;
@@ -162,7 +163,7 @@ export const nextMonthDay = (s) => Math.ceil(s.day / 30) * 30 + 1;
 export const raisedRent = (u, amount) => Math.min(5000, u.rent + amount);
 export function announceRent(s, o, amount) {
   if (
-    !Number.isInteger(amount) ||
+    o.deed || !Number.isInteger(amount) ||
     amount < 50 ||
     amount % 50 ||
     amount > 5000 - Math.min(...o.units.map((u) => u.rent))
@@ -463,6 +464,7 @@ export function tick(s, random = Math.random) {
   if (s.economy) assess(s);
   const decisions = [];
   for (const f of flats) {
+    if (f.deed) continue;
     for (const u of f.units) u.cond = Math.max(0, u.cond - 0.2);
     if (f.rentNotice?.day === s.day) {
       decisions.push(...renew(s, f, random, live));
