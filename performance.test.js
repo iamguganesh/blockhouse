@@ -17,6 +17,8 @@ test("terrain redraws both detail levels after a camera pan", () => {
     new T.Vector3(-100, -100, -100),
     new T.Vector3(100, 100, 100),
   );
+  show(full, true, true);
+  assert.equal(g.drawRange.count, 16 * 32 * 6);
   show(full, true);
   assert.equal(g.drawRange.count, 32 * 32 * 6);
   for (const side of [-1, 1]) {
@@ -123,5 +125,15 @@ test("walking costs at diagonal lanes and crossings agree across bucket boundari
         const p = { x: o.x + x, z: o.z + z };
         assert.equal(cost(p), local(p));
       }
+  }
+});
+
+import { network } from "./src/roads.js";
+test("network bounds preserve snapping at both ends of a rotated road",()=>{
+  const vertical={type:"road",x:0,z:0,a:Math.PI/2,len:10};
+  for(const sign of [-1,1]) for(const gap of [1.64,1.66]){
+    const cross={type:"road",x:0,z:sign*(5+gap),a:0,len:8};
+    const graph=network([vertical,cross],null,true);
+    assert.equal(graph.get(vertical).some(n=>n.edges.some(e=>graph.get(cross).includes(e))),gap<1.65);
   }
 });

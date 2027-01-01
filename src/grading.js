@@ -116,7 +116,10 @@ export function gradeLots(scene, grass, terrain) {
   scene.add(mesh);
   let previous = [],
     revision;
-  return (roots) => {
+  let spans=[], source;
+  // The lots share seam vertices. Cull only their index ranges, so a pan
+  // never rebuilds the lawn geometry or changes the height of a shared edge.
+  function grade(roots) {
     const lots = roots.filter((root) =>
       ["flat", "company", "factory", "store", "farm", "sewer"].includes(
         root.userData.owner.type,
@@ -138,7 +141,9 @@ export function gradeLots(scene, grass, terrain) {
       indices = [];
     const color = new T.Color(),
       lawn = new T.Color(0x87af76);
+    spans=[];
     for (const root of lots) {
+      spans.push({root,start:indices.length});
       const o = root.userData.owner,
         { w, d } = box2(o);
       const c = Math.cos(o.a),
@@ -191,5 +196,26 @@ export function gradeLots(scene, grass, terrain) {
     g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     g.setIndex(indices);
     g.computeVertexNormals();
+    g.index.setUsage(T.DynamicDrawUsage);
+    source=g.index.array.slice();
+    for(let i=0;i<spans.length;i++) spans[i].end=spans[i+1]?.start ?? source.length;
+  }
+  grade.select=()=>{
+    if(!source) return;
+    const g=mesh.geometry;
+    let count=0;
+    for(const {root,start,end} of spans) {
+      if(!root.visible && !root.userData.overview) continue;
+      g.index.array.set(source.subarray(start,end),count);
+      count+=end-start;
+    }
+    mesh.visible=count>0;
+    g.setDrawRange(0,count);
+    if(count){
+      g.index.clearUpdateRanges();
+      g.index.addUpdateRange(0,count);
+      g.index.needsUpdate=true;
+    }
   };
+  return grade;
 }

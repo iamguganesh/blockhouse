@@ -93,3 +93,21 @@ test("a shallow house connects the steps to the sidewalk without a full garden p
     ) < 0.001,
   );
 });
+
+test("visible lots keep their own pads when panning or switching to overview",()=>{
+  const scene=new Scene(), grade=gradeLots(scene,null);
+  const roots=[0,20].map(x=>{
+    const o=make("flat",x,8), root=model(o);
+    root.userData.owner=o;
+    return root;
+  });
+  grade(roots);
+  const g=scene.children[0].geometry, all=g.index.array.slice();
+  roots[0].visible=false;
+  grade.select();
+  assert.equal(g.drawRange.count,all.length/2);
+  assert.deepEqual(g.index.array.slice(0,all.length/2),all.slice(all.length/2));
+  roots[0].userData.overview=true;
+  grade.select();
+  assert.deepEqual(g.index.array,all);
+});

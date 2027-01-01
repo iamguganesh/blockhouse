@@ -2,7 +2,7 @@ import { landmark } from "./landmarks.js";
 import * as T from "three";
 
 // The river bends the grid, so derive bounds from actual vertices. Reuse one
-// index buffer for the whole visible patch, including both detail levels.
+// index buffer for the whole visible patch, at all detail levels.
 export function terrainWindow(geometry, width, depth) {
   const tiles = [],
     p = geometry.attributes.position,
@@ -19,16 +19,18 @@ export function terrainWindow(geometry, width, depth) {
           box.expandByPoint(point.fromBufferAttribute(p, i * stride + j));
       tiles.push({ box: box.expandByScalar(5), x, z, right, bottom });
     }
-  return (view, low) => {
+  return (view, low, aerial=false) => {
     const out = indices.array,
-      step = low ? 2 : 1;
+      step = aerial && width%4===0 && depth%4===0 ? 4 : low ? 2 : 1;
     let n = 0;
     for (const tile of tiles) {
       if (!view.intersectsBox(tile.box)) continue;
-      for (let i = tile.z; i < tile.bottom; i += step)
+      // Preserve every second row along the curved river banks.
+      const rowStep = Math.min(step, 2);
+      for (let i = tile.z; i < tile.bottom; i += rowStep)
         for (let j = tile.x; j < tile.right; j += step) {
           const a = i * stride + j,
-            b = a + stride * step;
+            b = a + stride * rowStep;
           out[n++] = a;
           out[n++] = b;
           out[n++] = a + step;
@@ -197,7 +199,7 @@ export function cityWindow(scene, dimensions) {
       for(let i=1;i<6;i++) part(o,x,y+h*i*.14,z,W+.04,h*.034,D+.04,0x344854);
     }
   }
-  return (roots,view,pixels,film=false)=>{
+  return (roots,view,pixels,film=false,margin=5)=>{
     // Hysteresis keeps a small pinch or a quality adjustment from flickering.
     overview=!film && pixels<(overview?11:9);
     count=0;
@@ -221,7 +223,7 @@ export function cityWindow(scene, dimensions) {
           if(this.visible) update.call(this,force);
         };
       }
-      const visible=film || view.intersectsBox(extent.copy(box).expandByScalar(5));
+      const visible=film || view.intersectsBox(extent.copy(box).expandByScalar(margin));
       const proxy=visible && overview && !!(o.units || ["company","factory","store"].includes(o.type));
       root.userData.overview=proxy;
       root.visible=visible && !proxy && !(overview && pixels<7 &&
@@ -231,8 +233,8 @@ export function cityWindow(scene, dimensions) {
     if(blocks){
       blocks.count=count;
       blocks.visible=count>0;
-      upload(blocks.instanceMatrix,count);
-      if(count) upload(blocks.instanceColor,count);
+      upload(blocks.instanceMatrix,count*16);
+      if(count) upload(blocks.instanceColor,count*3);
     }
     return count;
   };

@@ -293,7 +293,7 @@ for (const l of state.lines || []) l.capital ??= planLine(state, l.ids).cost;
 settle(state);
 const renderer = new THREE.WebGLRenderer({
   antialias: state.graphics !== "low",
-  powerPreference: "low-power",
+  powerPreference: "default",
 });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -395,7 +395,8 @@ const hemi = new THREE.HemisphereLight(0xe1f4ff, 0x726349, 1.6),
   sun = new THREE.DirectionalLight(0xffedd3, 2);
 sun.position.set(-12, 24, 14);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+const shadowSize=matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+sun.shadow.mapSize.set(shadowSize,shadowSize);
 sun.shadow.bias = -0.00018;
 sun.shadow.normalBias = 0.035;
 Object.assign(sun.shadow.camera, {
@@ -509,6 +510,7 @@ function groundCover() {
 function trimFoliage(now) {
   const viewpoint=film.active ? film.camera : cam;
   const pixels=innerHeight*cam.zoom/(2*cam.top);
+  const margin=cam.zoom>=.7 ? 1 : 3.5;
   const detail=film.active || (!!build && !linearTool()) || demolishing || updateAtlas.mode()!=="Districts";
   const low = state.graphics === "low" || (!film.active && pixels<12);
   if (
@@ -517,7 +519,7 @@ function trimFoliage(now) {
     lastView.yaw === yaw &&
     lastView.pitch === pitch &&
     lastView.zoom === cam.zoom &&
-    Math.hypot(lastView.x - target.x, lastView.z - target.z) < 3
+    Math.hypot(lastView.x - target.x, lastView.z - target.z) < margin*.8
   )
     return;
   lastView = { detail, low, yaw, pitch, film:film.active, now, zoom: cam.zoom, x: target.x, z: target.z };
@@ -526,11 +528,13 @@ function trimFoliage(now) {
     viewMatrix.multiplyMatrices(viewpoint.projectionMatrix, viewpoint.matrixWorldInverse),
   );
   const density=overviewMode()?Math.min(pixels,6):world.children.length>160?Math.min(pixels,cam.zoom*23):pixels;
-  selectCity(world.children,view,detail?Infinity:density,film.active);
+  selectCity(world.children,view,detail?Infinity:density,film.active,margin);
+  grade.select();
   updateVisibleLots();
-  showTerrain(view, low);
+  showTerrain(view, low, !film.active && pixels<5);
   for (const f of foliage) {
     f.select ??= indexPlants(f);
+    f.setDistant?.(!film.active && pixels<10);
     if(!film.active && pixels<9 && f.m.userData.groundCover) f.m.visible=false;
     else f.select(view, cleared, low && cam.zoom < 0.6, blockedPlant);
   }
@@ -1294,17 +1298,17 @@ let resolutionScale = 1,
   frameSamples = 0,
   frameSeconds = 0;
 function adaptResolution(seconds) {
-  if (seconds <= 0 || seconds > 1) return;
+  if (seconds <= 0 || seconds > 1 || film.active) return;
   frameSeconds += seconds;
   frameSamples++;
-  if (frameSamples < 90 && (frameSamples < 18 || frameSeconds < 1.2)) return;
+  if (frameSamples < 60 && (frameSamples < 10 || frameSeconds < .85)) return;
   const avg = frameSeconds / frameSamples;
   frameSamples = frameSeconds = 0;
   const targetFps =
     state.graphics === "low" ? 30 : state.graphics === "medium" ? 40 : 55;
   const next =
     avg > 1.38 / targetFps
-      ? Math.max(0.7, resolutionScale - 0.12)
+      ? Math.max(0.64, resolutionScale - 0.12)
       : avg < 1.08 / targetFps
         ? Math.min(1, resolutionScale + 0.04)
         : resolutionScale;
@@ -1325,7 +1329,7 @@ function resize() {
       Math.min(
         devicePixelRatio,
         Math.sqrt(
-          (state.graphics === "high" ? 2200000 : 1000000) /
+          (state.graphics === "high" ? (innerWidth<700 ? 1100000 : 2200000) : 1000000) /
             (innerWidth * innerHeight),
         ),
         state.graphics === "high"
@@ -6866,6 +6870,7 @@ function daily() {
   }
   outline();
   grade(world.children);
+  grade.select();
 
   if (sel?.units && (state.day - 1) % 30 === 0) refresh();
   if (msg) note(msg);
@@ -7387,7 +7392,7 @@ renderer.setAnimationLoop((now) => {
   sun.target.position.copy(focus);
   if (
     sun.castShadow &&
-    now - lastShadow > (state.graphics === "medium" ? 180 : 65)
+    now - lastShadow > (resolutionScale < .85 || overviewMode() ? 360 : state.graphics === "medium" ? 180 : 85)
   ) {
     renderer.shadowMap.needsUpdate = true;
     lastShadow = now;
@@ -7446,7 +7451,7 @@ renderer.setAnimationLoop((now) => {
         scene,
         cam,
         250,
-        state.graphics === "high" && !reduced,
+        state.graphics === "high" && !reduced && resolutionScale>=.85 && !overviewMode(),
       ));
     },
   );

@@ -64,10 +64,18 @@ export function network(objects, stops, includeEnds = false) {
     a.edges.push(b);
     b.edges.push(a);
   }
-  for (const [i, r] of roads.entries()) {
-    for (const s of roads.slice(i + 1)) {
-      const a = local(r, -r.len / 2, 0),
-        b = local(r, r.len / 2, 0);
+  // Reject disjoint road bounds before exact crossing and snap tests.
+  // Keep original iteration order for equal-distance routes and stops.
+  const spans = roads.map(r => {
+    const a = local(r, -r.len / 2, 0), b = local(r, r.len / 2, 0);
+    return { a, b, rx: Math.abs(a.x-b.x)/2, rz: Math.abs(a.z-b.z)/2 };
+  });
+  for (let i=0; i<roads.length; i++) {
+    const r = roads[i], {a,b,rx,rz} = spans[i];
+    for (let j=i+1; j<roads.length; j++) {
+      const s = roads[j], other = spans[j];
+      if (Math.abs(s.x-r.x) > rx+other.rx+1.65 ||
+          Math.abs(s.z-r.z) > rz+other.rz+1.65) continue;
       const side = (p) =>
         (p.x - s.x) * Math.sin(s.a) + (p.z - s.z) * Math.cos(s.a);
       const t = side(a) / (side(a) - side(b));
@@ -107,8 +115,11 @@ export function network(objects, stops, includeEnds = false) {
           : facility(building).entrance;
       if (building.type === "bin" || building.type?.startsWith("bus"))
         limit = 4.5;
-      for (const r of roads) {
+      for (let i=0; i<roads.length; i++) {
+        const r = roads[i];
         if (r.highway || r.bridge || r.ring) continue;
+        if (Math.abs(door.x-r.x) > spans[i].rx+limit+1e-7 ||
+            Math.abs(door.z-r.z) > spans[i].rz+limit+1e-7) continue;
         if (
           building.type === "factory" &&
           building.roadId &&

@@ -177,6 +177,24 @@ export function tree(group,x,z,pine=false,scale=0.72,seed=x*37+z*53) {
 }
 
 // Preserve the original root arrays for clearance and view culling.
+// At skyline scale, one crown replaces the individual limbs and leaf
+// clusters. Keep the same root, tint, clearance ID and seasonal palette.
+const distantPaint = new T.MeshLambertMaterial({vertexColors:true});
+function distantCrown(pine) {
+  const key=pine?"far-fir":"far-oak";
+  if(library.has(key)) return library.get(key).geo;
+  const geo = pine
+    ? new T.ConeGeometry(1.04,3.35,7).translate(0,1.77,0)
+    : new T.IcosahedronGeometry(1,0).scale(1.53,1.68,1.53).translate(0,1.96,0);
+  const pos=geo.attributes.position;
+  const tones=Array.from({length:pos.count},(_,i)=>.12+.64*pos.getY(i)/3.65);
+  geo.setAttribute("color",new T.BufferAttribute(new Float32Array(pos.count*3),3));
+  const entry={geo,pine,tones};
+  library.set(key,entry);
+  recolor(entry);
+  return geo;
+}
+
 export function woodland(woods,height,reduced) {
   return [true,false].map(pine => {
     const spots=woods.filter((_,i)=>(i%3!==0)===pine);
@@ -193,7 +211,12 @@ export function woodland(woods,height,reduced) {
     });
     m.castShadow=m.receiveShadow=true;
     m.computeBoundingSphere();
-    return {m,spots,source:m.instanceMatrix.array.slice()};
+    const detail=m.geometry, paintNear=m.material, distant=distantCrown(pine);
+    return {m,spots,source:m.instanceMatrix.array.slice(),setDistant(far){
+      m.geometry=far ? distant : detail;
+      m.material=far ? distantPaint : paintNear;
+      m.castShadow=!far;
+    }};
   });
 }
 

@@ -66,6 +66,9 @@ test("a thousand buildings share one overview batch and restore detail on zoom",
   });
   const all=new T.Box3(new T.Vector3(-20,-20,-20),new T.Vector3(220,40,220));
   assert.equal(window(roots,all,6),1024*9);
+  const blocks=scene.children[0];
+  assert.equal(blocks.instanceMatrix.updateRanges[0].count,blocks.count*16);
+  assert.equal(blocks.instanceColor.updateRanges[0].count,blocks.count*3);
   assert.equal(scene.children.length,1);
   assert.ok(roots.every(r=>!r.visible && r.userData.overview));
   const street=new T.Box3(new T.Vector3(-5,-1,-5),new T.Vector3(10,20,10));

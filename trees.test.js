@@ -61,3 +61,16 @@ test("built-in trees stay within compact gardens and larger lots after batching"
     assert.equal(draws[0].count||1,trees.length);
   }
 });
+
+test("distant trees keep their placement and restore close geometry",()=>{
+  const woods=Array.from({length:12},(_,i)=>[i,0,1]);
+  for(const stand of woodland(woods,()=>0,true)){
+    const {m}=stand, detail=m.geometry;
+    stand.setDistant(true);
+    assert.ok((m.geometry.index ?? m.geometry.attributes.position).count<=60);
+    assert.deepEqual(m.instanceMatrix.array,stand.source);
+    stand.setDistant(false);
+    assert.equal(m.geometry,detail);
+    assert.equal(m.castShadow,true);
+  }
+});
