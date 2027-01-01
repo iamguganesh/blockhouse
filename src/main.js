@@ -1,3 +1,4 @@
+import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
 import {monthOf, pollsOpen, voterCount, startElection, resultCard, historyCard} from "./election.js";
@@ -757,6 +758,7 @@ function updateRoads() {
     streetAlert.textContent=eventNames[kind]+" · "+district+" · "+remaining+"h · Show";
     streetAlert.onclick=()=>locateStreet(road);
   }
+  net.slowSite=["drain","pothole"].includes(event?.kind)?event.road:null;
   net.closure=event?.kind==="works" ? event.road : null;
   net.busy = roadLoads(
     state.objects,
@@ -6133,21 +6135,44 @@ function electionDesk() {
     ["Back", ()=>$("menu").click()], ["Done", close]
   ]);
 }
+function streetNews(){
+  screen=streetNews;
+  const e=streetEvent(state),expected=state.streetEvent;
+  const details={
+    drain:"Rainwater is pooling at a blocked drain. Drivers slow down near the crew.",
+    pothole:"Heavy traffic has damaged the road. Drivers slow down while the crew patches it.",
+    cleanup:"Neighbours are collecting litter. Each volunteer helps remove another 3 kg.",
+    produce:"The farm is sharing fresh produce. "+(e?.visitors||0)+" of "+(e?.baskets||0)+" baskets collected.",
+    works:"Traffic waits or takes another route during repairs.",
+    outage:"Buildings on this street have lost power.",
+    fair:"Neighbours are meeting here.",
+    theft:e?.officer?"Police are investigating · ₹15 loss":"No security post available · ₹60 loss"
+  };
+  const title=e?eventNames[e.kind]+" · until "+String(e.end%24).padStart(2,"0")+":00":"Streets are quiet";
+  const history=state.streetHistory || (state.streetLog?[state.streetLog]:[]);
+  const rows=history.map(h=>"Day "+Number(h.day)+" · "+(tileAt(h.x,h.z)?.name||"Town")+" · "+String(h.result).replaceAll("<","&lt;"));
+  const urgent=e && urgentKinds.includes(e.kind) && !e.expedited && e.end>state.day*24+Math.floor(state.clock)+1;
+  panel("<b>"+title+"</b>"+(e?"<small>"+details[e.kind]+"</small>":"")+
+    (rows.length?"<small>"+rows.join("<br>")+"</small>":""),[
+    ...(e?[["Find street",()=>locateStreet(e.road)]]:[]),
+    ...(urgent && !visiting?[["Extra crew · ₹"+rushCost+" · Finish next hour",()=>{
+      if(rush(state,expected,spend)){
+        save(state);
+        updateRoads();
+        hud();
+        streetNews();
+      }
+    }]]:[]),
+    ...(!e && history[0]?.road?[["Show last location",()=>locateStreet({...history[0],type:"road",a:0,len:5})]]:[]),
+    ["Back",()=>$("menu").click()]
+  ]);
+}
 $("menu").onclick = () => {
   close();
   panel("Your neighborhood saves automatically.<small id=connection></small>", [
     ...(!visiting && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
     ...(!visiting ? [["Election", electionDesk]] : []),
-    ["Street news",()=>{
-      const e=streetEvent(state);
-      const details={works:"Traffic waits or takes another route during repairs.",outage:"Buildings on this street have lost power.",fair:"Neighbours are meeting here.",theft:e?.officer?"Police are investigating · ₹15 loss":"No security post available · ₹60 loss"};
-      const title=e?eventNames[e.kind]+" · until "+String(e.end%24).padStart(2,"0")+":00":"No active incident";
-      panel("<b>"+title+"</b><small>"+(e?details[e.kind]:state.streetLog?.result||"Streets are quiet.")+"</small>",[
-        ...(e?[["Find street",()=>locateStreet(e.road)]]:state.streetLog?.road ?
-          [["Show last location",()=>locateStreet(state.objects.find(o=>o.id===state.streetLog.road)||{...state.streetLog,type:"road",a:0,len:5})]]:[]),
-        ["Back",()=>$("menu").click()]
-      ]);
-    }],
+    ["Street news",streetNews],
     ["Friends",()=>friendsMenu(state,panel,close,note)],
     ...installOptions(panel, close, note),
     [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
@@ -6960,6 +6985,7 @@ function daily() {
   save(state);
 }
 function hour() {
+  state.weather=forecast(state.day,Math.floor(state.clock));
   const bulletin=streetHour(state);
   if(bulletin){
     settle(state);
@@ -6967,7 +6993,6 @@ function hour() {
   }
   const h = Math.floor(state.clock);
   evacuate(state);
-  state.weather = forecast(state.day, h);
   const fares = ferryTrip(state, state.census.population, pierLinked);
   if (fares) {
     note(ports[state.pier.city] + " ferry · +" + cash(fares));
@@ -6985,6 +7010,7 @@ function hour() {
   if (receipts) note("Venue fees · +" + cash(receipts));
   updateFestival();
   updateRoads();
+  if(screen===streetNews) streetNews();
   schedule(state);
   staffing(state, residents, true);
   censusTotals(state);

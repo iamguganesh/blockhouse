@@ -1,3 +1,4 @@
+import {site,localEvent,finishLocal} from "./neighborhoodEvents.js";
 import {local,contains,facility} from "./life.js";
 import {project,dist} from "./roads.js";
 import {nearby} from "./nearby.js";
@@ -67,24 +68,31 @@ export function curbBins(s){
   if(bins.length && s.pendingLitter){bins[0].waste+=s.pendingLitter;delete s.pendingLitter;}
   s.objects=[...lots,...bins];
 }
-export const eventNames={outage:"Power cut",works:"Road closed for repairs",fair:"Street gathering",theft:"Theft reported"};
+export const eventNames={drain:"Blocked drain",pothole:"Pothole repair",cleanup:"Street cleanup",produce:"Farm giveaway",outage:"Power cut",works:"Road closed for repairs",fair:"Street gathering",theft:"Theft reported"};
 export function streetEvent(s){
   const e=s.streetEvent;
   if(!e || s.day*24+s.clock>=e.end) return;
   const road=s.objects.find(o=>o.id===e.road);
-  if(road) return {...e,road};
+  if(road) return {...e,road:site(road,e)};
 }
 export function streetHour(s){
   const now=s.day*24+Math.floor(s.clock);
   const e=s.streetEvent;
+  if(e && (!s.objects.some(o=>o.id===e.road) ||
+    (e.source && !s.objects.some(o=>o.id===e.source)))){
+    delete s.streetEvent;
+    return "Street event ended · Site removed";
+  }
   if(e && now>=e.end){
     const road=s.objects.find(o=>o.id===e.road);
     delete s.streetEvent;
     if(!road) return;
     if(e.kind==="works") road.cond=Math.min(100,(road.cond||0)+15);
-    const result={works:"Repairs complete · Street reopened",outage:"Power restored",
+    const result=finishLocal(s,e,road) ?? {works:"Repairs complete · Street reopened",outage:"Power restored",
       fair:"Street gathering finished",theft:e.officer?"Police investigation complete":"Theft unresolved · No security patrol"}[e.kind];
-    s.streetLog={result,day:s.day,road:road.id,x:road.x,z:road.z};
+    const {x,z}=site(road,e);
+    s.streetLog={result,day:s.day,road:road.id,x,z};
+    s.streetHistory=[s.streetLog,...(s.streetHistory||[])].slice(0,5);
     return result;
   }
   if(e || s.day<2 || s.streetDay===s.day) return;
@@ -95,8 +103,18 @@ export function streetHour(s){
   const index=s.day<=5 ? s.day-2 : (seed>>>12)%4;
   const [kind,start]=[["outage",18],["works",10],["fair",16],["theft",20]][index];
   const hour=start+(s.day<=5 ? 0 : (seed>>>18)%5-2);
-  if(Math.floor(s.clock)!==hour) return;
+  const h=Math.floor(s.clock);
+  if(h!==hour && (s.day<=5 || (s.weather!=="Rain" && ![7,9,16].includes(h)))) return;
   const roads=streets(s.objects).filter(r=>r.cond && r.len>=7);
+  if(s.day>5){
+    const event=localEvent(s,roads,seed,now);
+    if(event){
+      s.streetDay=s.day;
+      s.streetEvent=event;
+      return eventNames[event.kind];
+    }
+  }
+  if(h!==hour) return;
   const buildings=s.objects.filter(o=>o.units || o.type==="store" || o.type==="company");
   const candidates=roads.filter(r=> (kind!=="works" || !roads.some(q=>q!==r && contains(q,r,1))) &&
     buildings.some(o=>

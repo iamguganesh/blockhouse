@@ -79,6 +79,8 @@ export function roadLoads(objects, population, hour, day) {
 }
 export function speedFactor(net, p) {
   let factor = 1;
+  if(net?.slowSite && !p.lift && !p.onRamp && contains(net.slowSite,p))
+    factor=.55;
   if (!p.lift)
     for (const r of net?.busy || [])
       if (contains(r, p))

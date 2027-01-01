@@ -1,3 +1,4 @@
+import {activities,site,joinActivity} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import { appointment, sessionType, completeSession, sessionState } from "./sessions.js";
 import { seeking } from "./dailyLife.js";
@@ -441,6 +442,18 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
   const need = shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
+  const e=s.streetEvent;
+  if(e && activities[e.kind] && stamp<e.end && p.lastActivity!==e.start &&
+     (e.kind!=="produce" || e.visitors<e.baskets) && p.age>=12){
+    const b=open.find(o=>o.id===e.road);
+    if(b){
+      const spot=site(b,e),load=crowd.get(b.id)||0;
+      const point=local(spot,(load%2?1:-1)*(1.25+.4*Math.floor(load/2)),b.wide?2.45:1.43);
+      if(load<5 && distance(p,point)<24)
+        plans.push({b,point,action:activities[e.kind],score:54,
+          why:e.kind==="cleanup"?"Helping neighbours collect litter":"Picking up a basket from the local farm"});
+    }
+  }
   if (seeking(p) && hour===13+p.id%2 && p.searchDay!==s.day && p.meetup?.day!==s.day) {
     const openings=open.filter(b=>b.type==="company" && eligible(b,p) && b.connected!==false &&
       !b.abandoned && (b.staff||0)+(b.localStaff||0)<(b.jobs||24) &&
@@ -727,6 +740,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
 function recordVisit(s, p, b, stamp) {
   if (p.visitStart === p.start && p.visitId === b.id) return;
   if (["Home", "Sheltering", "Queuing"].includes(p.activity)) return;
+  joinActivity(s,p,b);
   if (p.plan === "In class") attend(s, p, b);
   if (p.plan==="Checking vacancies" || p.plan==="Applying for work") {
     p.searchDay=s.day;
@@ -1189,6 +1203,8 @@ export function resolveVisits(s) {
             b.patchedNight=s.day;
           }
           p.activity="Inspecting pavement";
+        } else if (b.len && p.plan && p.plan===activities[s.streetEvent?.kind] && s.streetEvent.road===b.id) {
+          p.activity=p.plan;
         } else if (b.len)
           p.activity =
             p.plan === "Jogging"
