@@ -1817,3 +1817,21 @@ body.visiting #view button:last-child { display:none !important; }
   background: #137563;
 }
 .voteResult span + span { float: right; color: #93431c; }
+#panel .voteMonth summary {
+  display: grid;
+  grid-template-columns: auto minmax(40px, 1fr) auto 12px;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 2px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.voteMonth summary::after { content: "+"; }
+.voteMonth[open] summary::after { content: "−"; }
+.voteMonth summary i {
+  --bar: #137563;
+  height: 9px;
+  border-radius: 6px;
+  background: linear-gradient(to right, var(--bar) var(--share), #dae3de var(--share));
+}
+.voteMonth summary i.review { --bar: #bd6030; }

@@ -1,4 +1,4 @@
-import {monthOf, pollsOpen, voterCount, startElection, resultCard} from "./election.js";
+import {monthOf, pollsOpen, voterCount, startElection, resultCard, historyCard} from "./election.js";
 import {streetScene} from "./streetScene.js";
 import {curbBins,streetEvent,streetHour,eventNames} from "./streetLife.js";
 import {connection} from "./offline.js";
@@ -5951,6 +5951,12 @@ function maintenanceDesk() {
       ["Done",close],
     ]);
 }
+function electionHistory() {
+  // A saved ballot is immutable. Leave expanded rows open across hourly updates.
+  screen = null;
+  panel(historyCard(state), [["Back",electionDesk], ["Done",close]]);
+  $("panel").scrollTop = 0;
+}
 function electionDesk() {
   screen = electionDesk;
   const {eligible,estimated} = voterCount(state);
@@ -5961,13 +5967,13 @@ function electionDesk() {
   const rules = eligible ? eligible+" eligible · Age 18+" +
     (estimated ? " · "+estimated+" estimated from household counts" : "") : "No eligible adults yet";
   panel(`<b>Election</b><strong>${status}</strong>
-    <small>${rules}</small>
-    <small>One vote per month on day 30. More than half must be satisfied for approval.</small>
-    ${resultCard(state.election)}`, [
+    ${voted ? "" : "<small>"+rules+"</small><small>Vote on day 30. More than half must be satisfied for approval.</small>"}
+    ${resultCard(state.election,state.pastElections?.[0])}`, [
     ...(voted ? [] : [["Start election", () => {
       if (!visiting && startElection(state) && !save(state)) note("Result counted but could not be saved");
       electionDesk();
     }, !open || !eligible || visiting]]),
+    ...(state.election ? [["History",electionHistory]] : []),
     ["Back", ()=>$("menu").click()], ["Done", close]
   ]);
 }

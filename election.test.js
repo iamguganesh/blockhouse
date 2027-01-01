@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {pollsOpen, voterCount, startElection, resultCard} from "./src/election.js";
+import {pollsOpen, voterCount, startElection, resultCard, electionResults, historyCard, trend} from "./src/election.js";
 
 function city(day=30) {
   return {day,objects:[{type:"flat",x:0,z:0,connected:true,cond:100,units:[
@@ -51,4 +51,32 @@ test("empty cities keep the poll open, locals are estimated citywide",()=>{
   assert.equal(r.eligible,62);
   assert.equal(r.estimated,62);
   assert.equal(r.approve,38);
+});
+
+test("old saves carry forward the last election and skip months without a vote",()=>{
+  const s=city(90);
+  s.election={month:1,eligible:4,estimated:0,approve:1,priorities:["clinic"]};
+  startElection(s);
+  assert.deepEqual(electionResults(s).map(r=>r.month),[3,1]);
+  assert.match(historyCard(s),/Up 25 points since month 1/);
+  assert.match(historyCard(s),/Improve healthcare access \(2 elections\)/);
+  assert.equal(startElection(s),undefined);
+  assert.equal(electionResults(s).length,2);
+});
+
+test("the latest twelve elections survive reload and an empty poll",()=>{
+  const s=city();
+  for(let m=1;m<=14;m++){
+    s.day=m*30;
+    startElection(s);
+  }
+  s.day+=30;
+  s.objects=[];
+  assert.equal(startElection(s),undefined);
+  const results=electionResults(JSON.parse(JSON.stringify(s)));
+  assert.equal(results.length,12);
+  assert.equal(results[11].month,3);
+  assert.equal(results[0].month,14);
+  assert.match(trend(results[0],results[1]),/Unchanged/);
+  assert.match(trend({...results[0],approve:0},results[1]),/Down 50 points/);
 });
