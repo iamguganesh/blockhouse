@@ -1858,3 +1858,5 @@ body.visiting #view button:last-child { display:none !important; }
 #panel:not([hidden]) + #homeOffer,
 body:has(#incident:not([hidden])) #homeOffer,
 body:has(#celebrate:not([hidden])) #homeOffer { display: none; }
+#panel .wealthRow { font-size: 12px; justify-content: space-between; }
+#panel .wealthRow meter { flex: 1; min-width: 60px; }

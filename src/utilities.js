@@ -1,3 +1,4 @@
+import { passAccount } from "./family.js";
 import { ITEMS } from "./config.js";
 import { logDeath, hazard } from "./deaths.js";
 import { plotCount, plotLimit, serveBurials } from "./capacity.js";
@@ -204,6 +205,7 @@ export function neighbourhoodDay(s, random) {
       logDeath(s, o, u, elder, cause);
       if (s.economy) record(s, "deaths");
       u.family = u.family.filter((p) => p !== elder);
+      passAccount(u,s.day);
       for (const p of u.family) {
         p.mood -= cemeteries.some((g) => plotCount(g) < plotLimit(g)) ? 2 : 8;
       }

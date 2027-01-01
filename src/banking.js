@@ -1,3 +1,4 @@
+import { workDay, dailyIncome, recordWealth } from "./family.js";
 import { inheritHome } from "./ownership.js";
 import { dist } from "./roads.js";
 export function accounts(s) {
@@ -24,21 +25,18 @@ export function payday(s) {
     for (const u of home.units || []) {
       const a = u.account;
       if (!a) continue;
-      const wages = u.family.reduce(
-        (sum, p) =>
-          sum +
-          (p.age < 18
-            ? 0
-            : p.shiftPay ?? (p.job
-              ? 118 + (p.degree ? 45 : p.diploma ? 15 : 0)
-              : 76)),
-        0,
-      );
-      for(const p of u.family) delete p.shiftPay;
+      let wages=0;
+      for(const p of u.family) {
+        if (p.job || p.shiftPay>0) workDay(p,s.day-1);
+        wages+=dailyIncome(p);
+        delete p.shiftPay;
+      }
       let net = wages - 16 * u.family.length - Math.round(u.rent / 30);
+      a.payment=0;
       if (home.deed?.debt) {
         const payment = Math.min(home.deed.debt, Math.max(0, Math.floor(net * .3)));
         home.deed.debt -= payment;
+        a.payment=payment;
         net -= payment;
       }
       const opening = a.savings;
@@ -53,12 +51,20 @@ export function payday(s) {
           a.cash += withdrawal;
           a.savings -= withdrawal;
         }
-        if ((s.day - 1) % 30 === 0) a.savings += Math.floor(opening * 0.005);
+        if (s.day>1 && (s.day-1)%30===0 && a.interestDay!==s.day) {
+          // The first ₹3,000 earns the normal rate. Only surplus savings
+          // earn the extra percentage point, which compounds next month.
+          const balance=Math.min(opening,a.savings);
+          a.interest=Math.floor((balance+2*Math.max(0,balance-3000))/200);
+          a.interestDay=s.day;
+          a.savings+=a.interest;
+        }
       }
       a.cash = Math.max(0, a.cash);
       a.income = wages;
       a.costs = wages - net;
       a.change = a.savings - opening;
+      recordWealth(s,home,u);
     }
 }
 export function ledger(s, bank) {

@@ -172,6 +172,7 @@ import {
   vehicleName,
   units,
 } from "./dispatch.js";
+import { familyWealth, experience } from "./family.js";
 import { ledger } from "./banking.js";
 import { serviceVehicle } from "./models.js";
 import {
@@ -2532,6 +2533,44 @@ function doing(p) {
     return "Heading to " + ITEMS[b.type].name.toLowerCase() + " · " + p.plan;
   return p.activity;
 }
+function familyDesk(home,u) {
+  close();
+  screen=()=>{
+    if (!state.objects.includes(home) || !home.units.includes(u) || !u.account || !u.family?.length)
+      return close();
+    const a=u.account, wealth=familyWealth(home,u);
+    const history=a.history||[], last=history.at(-1);
+    const delta=wealth.total-(last?.total??wealth.total);
+    const max=Math.max(1,wealth.total,...history.map(m=>m.total));
+    const children=u.family.filter(p=>p.age<18).length;
+    const adults=u.family.length-children;
+    const shifts=n=>n+" workday"+(n===1?"":"s");
+    const expanded=$("panel").querySelector(".familyHistory")?.open;
+    const people=u.family.map(p=>{
+      const xp=experience(p);
+      const career=shifts(xp.days)+" · +"+cash(xp.raise)+"/day"+
+        (xp.next?" · Next raise in "+shifts(xp.next-xp.days):" · Top rate");
+      return "<small>"+p.name+" · "+p.age+" yr · "+(p.age<18?study(p):career)+"</small>";
+    }).join("");
+    panel(`<b>Family progress</b><strong>${wealth.status}</strong>
+      <small>${adults} adult${adults===1?"":"s"} · ${children} ${children===1?"child":"children"} · ${home.deed?"Homeowners":"Renting"}</small>
+      <section class="voteResult">
+        <small>Family net worth</small><b>${cash(wealth.total)}</b>
+        ${last?" · "+(delta>0?"+":"")+cash(delta)+" since day "+last.day:""}
+        <small>Cash ${cash(a.cash)} · Bank ${cash(a.savings)} · Home equity ${cash(wealth.equity)}</small>
+      </section>
+      <small>Last payday · Income ${cash(a.income||0)} · Costs ${cash(a.costs||0)}${a.payment?" including "+cash(a.payment)+" mortgage":""}</small>
+      <small>${a.bank?"Monthly interest · 0.5% on the first ₹3,000 and 1.5% above it"+(a.interestDay?" · Last payout "+cash(a.interest):""):"Open a bank so this family can earn interest."}</small>
+      ${history.length?`<details class="familyHistory" ${expanded?"open":""}><summary>Wealth history · First payday each month</summary>
+        ${history.slice().reverse().map(m=>`<div class="wealthRow">M${Number(m.month)} <meter min="0" max="${max}" value="${Number(m.total)}"></meter> ${cash(m.total)}</div>`).join("")}
+      </details>`:""}
+      ${people}`,[
+      ...u.family.map(p=>[p.name,()=>profile(p)]),
+      ["Home",()=>{focus(home);floor=home.units.indexOf(u);refresh();}],["Done",close]
+    ]);
+  };
+  screen();
+}
 function profile(p) {
   close();
   screen = () => (people(state).includes(p) ? profile(p) : close());
@@ -2549,7 +2588,7 @@ function profile(p) {
         ?.slice(0, 3)
         .map((h) => h.action)
         .join(" → ") || "Settling in"
-    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : p.regionalJob ? p.regionalJob.role+" · "+p.regionalJob.town+" · "+cash(110+(p.degree?45:p.diploma?15:0))+"/shift after fare<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}${p.lonely?" · Lonely · Seeking company":""}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
+    }</p><p>Savings ${cash(family.u.account?.savings || 0)} · Cash ${cash(family.u.account?.cash || 0)}<br>${p.job ? "Job · " + label(properties.get(p.job).o) + "<br>" : p.regionalJob ? p.regionalJob.role+" · "+p.regionalJob.town+" · "+cash(110+(p.degree?45:p.diploma?15:0)+experience(p).raise)+"/shift after fare<br>" : seeking(p) ? "Unemployed · Seeking work<br>" : ""}Household · ${family.u.family.map((q) => q.name).join(", ")}<br>Satisfaction ${demand(state, family.o, family.u).score}% · Social mood ${p.mood}${p.lonely?" · Lonely · Seeking company":""}<br>Relationships · ${friends.join(", ") || "No contacts yet"}</p>${rentReaction(family.o, family.u)}`,
     [
       [
         p.away ? (commuterRide(p)?"Follow shuttle":"Region") : "Follow",
@@ -2566,6 +2605,7 @@ function profile(p) {
         "Meet " + friend.name + (plan.day === state.day ? " today" : " tomorrow") + " · 16:00 · " + label(meeting),
         () => focus(meeting),
       ]] : []),
+      ["Family progress",()=>familyDesk(family.o,family.u)],
       ["Home", () => focus(family.o)],
       ["Close", close],
     ],
@@ -2929,6 +2969,7 @@ function ownedPanel(o) {
     <small>No rent · ${d.debt?"Mortgage left "+cash(d.debt):"Paid off"} · Household funds ${cash(u.account.cash+u.account.savings)}</small>
     <small>Renovations ${d.stage}/3 · ${next?"Next upgrade "+cash(next)+" when connected, with mortgage balance and ₹500 in reserve. At least 7 days between upgrades.":"Fully renovated"}</small>
     ${propertyAlerts(o)}${homeServices(o)}`,[
+    ["Family progress",()=>familyDesk(o,u)],
     ["Look inside",()=>lookInside(o,u)],[owner.name,()=>profile(owner)],
     ["Buy back "+cash(buybackCost(o)),()=>buybackPanel(o)],["Close",close]
   ]);
@@ -3025,7 +3066,7 @@ function homePanel(o) {
     ...(state.homeOffer?.home===o.id && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
     ["Look inside",()=>lookInside(o,u)],
     ["Development", () => improve(o)],
-    ...(u.family ? [[u.family[0].name, () => profile(u.family[0])]] : []),
+    ...(u.family ? [["Family progress",()=>familyDesk(o,u)],[u.family[0].name, () => profile(u.family[0])]] : []),
     ["More", () => propertyMenu(o)],
     ["Close", close],
   ]);

@@ -1,3 +1,4 @@
+import { passAccount } from "./family.js";
 import { countUnit, record } from "./census.js";
 import { logDeath } from "./deaths.js";
 import { network, dist } from "./roads.js";
@@ -106,6 +107,7 @@ export function aftershock(s, random = Math.random) {
       if (u.occupied) {
         u.family = (u.family || []).filter(p => !lost.includes(p));
         u.occupied = !!u.family.length;
+        passAccount(u,s.day);
         for (const p of u.family) p.mood = Math.max(-50, (p.mood || 0) - 8);
         if (u.occupied) u.family[0].budgetFactor ??= lost[0]?.budgetFactor ?? 1;
       } else u.locals -= lost.length;
