@@ -36,12 +36,14 @@ export function zoneDemand(s) {
     vacant = 0,
     stores = 0,
     workers = 0,
+    offices = 0,
     industry = 0,
     farms = 0;
   for (const o of s.objects) {
-    if (o.type === "store" && o.cond) stores++;
-    if (o.type === "factory" && o.cond) industry++;
-    if (o.type === "farm" && o.cond && !o.abandoned) farms++;
+    if (o.type === "store" && o.cond && !o.abandoned) stores++;
+    if (o.type === "company" && o.cond && !o.abandoned) offices+=o.jobs||24;
+    if (o.type === "factory" && o.cond && !o.abandoned) industry+=o.jobs||16;
+    if (o.type === "farm" && o.cond && !o.abandoned) farms+=o.jobs||5;
     const before = population;
     for (const u of o.units || []) {
       if (!leased(u)) vacant++;
@@ -56,11 +58,13 @@ export function zoneDemand(s) {
   }
   // Four retail hours, four checkouts per worker per hour, 40% shop daily.
   const capacity = retail.reduce((n,o) => n + 40*(o.jobs || 2),0);
-  if (s.census) workers = s.census.seeking;
+  workers = s.census?.seeking ?? workers;
   const clamp = (v) =>
     Math.max(0, Math.min(100, Math.round(Math.min(100, v) * growthFactor(s))));
+  // Families are less likely to move in when children cannot get a seat.
+  const shortage=Math.min(1,(s.schoolShort||0)/Math.max(1,population*.16));
   const house = clamp(
-    85 -
+    85 - (s.peak>=150 ? 42*shortage : 0) -
       (18 * vacant) / Math.max(1, population / 30) +
       Math.min(30, population * 2) +
       (s.jobAccess ? 20 : 0) +
@@ -70,21 +74,13 @@ export function zoneDemand(s) {
     house,
     apartment: house,
     store: clamp(Math.max(uncovered, population-capacity) * 18),
-    company: clamp(
-      workers * 25 +
-        population * 4 -
-        s.objects.filter((o) => o.type === "company").length * 45,
-    ),
-    farm:
-      s.peak >= farmStart
-        ? clamp(
-            Math.min(
-              workers * 20,
-              population * 0.08 + stores * 12 - farms * 25,
-            ),
-          )
-        : 0,
-    factory: clamp(workers * 22 + stores * 10 - industry * 35),
+    // Local consumption can sustain a first producer even at full employment.
+    // Vacancies encourage growth, but cannot create unlimited empty districts.
+    company: clamp(Math.min(population*.55+workers*2,100+workers)-offices*2),
+    farm: s.peak>=farmStart
+      ? clamp(population*.32+stores*10+Math.min(workers*2,20)-farms*7)
+      : 0,
+    factory: clamp(population*.22+stores*14+Math.min(workers*22,36)-industry*5),
   };
 }
 export const zoneNames = {
@@ -129,11 +125,9 @@ export function inspectPlots(s, pressure = zoneDemand(s)) {
       if (z.kind === "farm")
         return s.peak < farmStart
           ? `Unlock agriculture at ${farmStart} residents`
-          : s.census?.seeking
-            ? "Low crop demand · grow housing or shops"
-            : "Attract more workers";
-      if (z.kind === "factory" || z.kind === "company")
-        return "More workers needed · attract residents";
+          : "Crop demand covered · grow housing or shops";
+      if (z.kind === "factory") return "Industry demand covered · grow housing or shops";
+      if (z.kind === "company") return "Existing offices have enough jobs";
       return "Housing demand is low · fill vacant homes first";
     }
     return "";

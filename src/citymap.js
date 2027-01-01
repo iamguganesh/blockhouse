@@ -9,6 +9,7 @@ const colors = {
   store: "#59baff",
   factory: "#ffc667",
   company: "#c7a2ff",
+  farm: "#b3d65c",
 };
 export function planningColor(mode, o) {
   if (o.type === "road") return "#83989d";
@@ -130,9 +131,9 @@ export function citymap(jump, showReports, trips, population) {
       " / wk";
     output.style.color = net < 0 ? "#ffad92" : "#7ef4c2";
     demand.querySelectorAll("i").forEach((el, i) => {
-      const val = pressure[["house", "store", "factory", "company"][i]];
+      const val = pressure[["house", "store", "factory", "company", "farm"][i]];
       el.style.setProperty("--pressure", val + "%");
-      el.parentNode.title = ["Homes", "Shops", "Factories", "Offices"][i] + " · " + val + "% demand";
+      el.parentNode.title = ["Homes", "Shops", "Factories", "Offices", "Farms"][i] + " · " + val + "% demand";
     });
     if (!expanded && canvas.offsetWidth === 0) return;
     const owned = tiles.filter((t) => s.tiles.includes(t.id));

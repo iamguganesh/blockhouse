@@ -77,7 +77,7 @@ test("sand, gravel and asphalt trade build cost for upkeep", () => {
     ...make("road", 0, 0, 0, 10),
     surface,
   }));
-  assert.deepEqual(roads.map(price), [225, 400, 600]);
+  assert.deepEqual(roads.map(price), [225, 310, 400]);
   assert.deepEqual(roads.map(upkeep), [25, 20, 15]);
   roads.forEach((o) => assert.ok(model(o).children.length));
 });

@@ -5,8 +5,8 @@ import {Group} from "three";
 export function streetScene(scene){
   const group=new Group();
   scene.add(group);
-  let key;
-  return e=>{
+  let key, worker;
+  function display(e){
     const road=e?.road;
     const next=e && [e.kind,e.officer,road.wide].join("-");
     group.visible=!!road;
@@ -16,6 +16,7 @@ export function streetScene(scene){
     if(key===next) return;
     key=next;
     group.clear();
+    worker=null;
     const curb=road.wide?2.55:1.52;
     group.add(miniature("incident-"+key,part=>{
       const box=(...args)=>part("block",...args);
@@ -40,11 +41,25 @@ export function streetScene(scene){
         for(const z of [-.23,.23]) box(0xffca36,0,.78,curb+z,.43,.44,.03);
       }
     }));
+    if(e.kind==="outage" || e.kind==="works"){
+      worker=resident(83,36,{},"factory");
+      worker.position.set(.64,0,curb-.14);
+      worker.rotation.y=-Math.PI/2;
+      group.add(worker);
+    }
     if(e.officer || e.kind==="fair"){
       const person=resident(82,32,{},e.officer?"security":"store");
       person.position.set(e.officer ? .55 : 0,0,curb+.47);
       person.rotation.y=Math.PI;
       group.add(person);
     }
+  }
+  display.animate=time=>{
+    if(!worker || !group.visible) return;
+    const {top,elbows}=worker.userData;
+    top.rotation.x=.23+.12*Math.sin(2*time);
+    elbows[0].rotation.x=-1.15+.45*Math.sin(4*time);
+    elbows[1].rotation.x=-.85;
   };
+  return display;
 }

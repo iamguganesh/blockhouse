@@ -105,7 +105,16 @@ pavementMaterial.onBeforeCompile = shader => {
         outgoingLight*=1.05-.1*wear+nearView*(grain-.5)*.21;
       }
       // Use world coordinates to keep courses continuous across junctions.
-      if(pavingId>.5){
+      if(pavingId>3.5){
+        // Soft irregular tyre ruts, mottled dust and scattered grains.
+        vec2 p=road.xy;
+        float dust=sin(1.8*p.x+sin(2.7*p.y))*sin(2.5*p.y+.8*p.x);
+        float grit=fract(sin(dot(floor(p*14.),vec2(32.8,74.9)))*3127.);
+        float track=abs(abs(gutter.y)-.54+.038*dust);
+        float rut=1.-smoothstep(.02,.14,abs(track-.28));
+        float detail=1.-smoothstep(.035,.15,length(fwidth(p)));
+        outgoingLight*=1.+.085*dust+detail*(grit-.5)*.38-rut*(.095+.04*dust);
+      }else if(pavingId>.5){
         vec2 scale=pavingId<1.5 ? vec2(.52,.34) :
           (pavingId<2.5 ? vec2(.38,.19) : vec2(2.1,1.55));
         vec2 grid=road.xy/scale;
@@ -287,9 +296,9 @@ export function pavement(o, profile, preview) {
       if (o.level >= 2) strip(0.055, 0xf5c043, side * 1.065, 0.15);
       if (o.level >= 3) strip(0.057, 0xfff1bc, side * 0.083, 0.145);
       if (dirt) {
-        strip(0.52, sand ? 0xebc784 : 0xbcb5a8, side * 1.36, 0.12);
-        for (const tire of [0.24, 0.79])
-          strip(0.13, sand ? 0xb7844b : 0x756f68, side * tire, 0.13);
+        strip(0.52, sand ? 0xcaba98 : 0xbcb5a8, side * 1.36, 0.12,rows,sand);
+        if(!sand) for (const tire of [0.24, 0.79])
+          strip(0.13, 0x756f68, side * tire, 0.13);
       } else {
         strip(0.56, 0xd2cec5, side * 1.38, 0.16);
         paving(side * 1.38, 0.5, 0.17);

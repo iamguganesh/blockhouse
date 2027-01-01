@@ -379,7 +379,18 @@ export function schedule(s) {
   )
     dispatch(s, true);
   eveningTrips(s, () => routes(s), launch);
-  if (s.clock < 6 || s.clock >= 21 || !collectionEnabled(s)) return;
+  if (s.clock < 6 || s.clock >= 21) return;
+  if (!collectionEnabled(s)) {
+    // Village street sweeping until municipal collection unlocks.
+    if(s.sweptDay!==s.day){
+      s.sweptDay=s.day;
+      for(const b of s.objects) if(b.type==="bin" && b.street && b.waste){
+        b.waste=0;
+        b.collected=s.day;
+      }
+    }
+    return;
+  }
   let updated = s.collectionDay !== s.day;
   if (updated) {
     s.collectionDay = s.day;

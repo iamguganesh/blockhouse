@@ -1,3 +1,4 @@
+import {eligible} from "./qualifications.js";
 import { appointment, sessionType, completeSession, sessionState } from "./sessions.js";
 import { seeking } from "./dailyLife.js";
 import { tileAt } from "./land.js";
@@ -416,6 +417,15 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
     return [...plans,rest];
   }
   const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
+  // Let shoppers make a short stop on the walk home. Keep long return
+  // trips on their original route, including the ride back from a shop.
+  if(p.plan==="Shopping" && p.shopped===s.day && p.lastBinDay!==s.day &&
+      !wet(s.weather) && distance(home,p)<18){
+    const bin=open.filter(b=>b.type==="bin" && (b.waste||0)<binLimit(b) &&
+      distance(b,p)<9 && !crowd.get(b.id))
+      .sort((a,b)=>distance(a,p)-distance(b,p))[0];
+    if(bin) return [{b:bin,action:"Using street bin",why:"Throwing away the shopping wrapper"},rest];
+  }
   if (
     wet(s.weather) ||
     hour < wake ||
@@ -423,7 +433,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
     (hour === 13 && (p.shopped === s.day || p.plan === "Shopping"))
   )
     return [rest];
-  if (p.shopped === s.day && p.plan === "Shopping") return [rest];
+  if (p.shopped === s.day && ["Shopping","Using street bin"].includes(p.plan)) return [rest];
   // Rotate afternoon visitors across the active households. A new park in
   // another district is worth a trip even after the city passes 60 objects.
   if (p.outing && p.dest===p.outing) return [rest];
@@ -432,7 +442,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
   if (seeking(p) && hour===13+p.id%2 && p.searchDay!==s.day && p.meetup?.day!==s.day) {
-    const openings=open.filter(b=>b.type==="company" && b.connected!==false &&
+    const openings=open.filter(b=>b.type==="company" && eligible(b,p) && b.connected!==false &&
       !b.abandoned && (b.staff||0)+(b.localStaff||0)<(b.jobs||24) &&
       distance(home,b)<40).sort((a,b)=>distance(home,a)-distance(home,b));
     if (openings.length) plans.push({b:openings[0],action:"Applying for work",
@@ -623,7 +633,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
       if (hour < 12 + (p.id % 4) && p.shopped !== s.day) continue;
       action = "Using street bin";
       why = "Throwing away a wrapper";
-      score += 28;
+      score += (p.shopped===s.day ? 66 : 32) - distance(p,b)*.65;
     } else if (t === "lamp") {
       if (hour < 18 && hour > 6) continue;
       action = near("bench") ? "Waiting for a friend" : "Reading under a lamp";
@@ -979,7 +989,7 @@ export function routines(s) {
       for (const plan of choices(s, p, o, u, open, crowd, booking, nightRoster.get(p))) {
         const { b, action, point, finish, why } = plan;
         const targets = [point || facility(b).entrance];
-        if (["tree", "lamp", "fence", "parking"].includes(b.type)) {
+        if (["bin", "tree", "lamp", "fence", "parking"].includes(b.type)) {
           const first = targets[0];
           const depth =
             (first.x - b.x) * Math.sin(b.a) + (first.z - b.z) * Math.cos(b.a);
@@ -987,9 +997,11 @@ export function routines(s) {
             x: first.x - 2 * depth * Math.sin(b.a),
             z: first.z - 2 * depth * Math.cos(b.a),
           });
-          if (b.type === "tree" || b.type === "lamp") {
+          if (b.type === "tree" || b.type === "lamp" || b.type === "bin") {
             const r = box2(b).w / 2 + 0.4;
-            targets.push(local(b, r, 0), local(b, -r, 0));
+            // Stand alongside a curb bin, away from moving traffic.
+            if(b.type==="bin" && b.street) targets.unshift(local(b,r,0),local(b,-r,0));
+            else targets.push(local(b, r, 0), local(b, -r, 0));
           }
         }
 

@@ -1,3 +1,4 @@
+import {graduate,eligible} from "./qualifications.js";
 import { aftershock, isQuake } from "./bunkers.js";
 import { bankDistance } from "./river.js";
 import { units, dispatch } from "./dispatch.js";
@@ -87,6 +88,8 @@ export function hire(o, p, residents) {
     p.age < 18 ||
     p.job || p.regionalJob ||
     !slots(o) ||
+    !eligible(o,p,residents.filter(q=>q.job===o.id && !graduate(q)).length+
+      (o.localTrainees||0)+(o.visitingTrainees||0)) ||
     o.cond === 0 ||
     residents.filter((q) => q.job === o.id).length >= slots(o)
   )
@@ -119,12 +122,19 @@ export function respond(s) {
 }
 export function staffing(s, residents, recruit = false) {
   const places = new Map(s.objects.filter(slots).map((o) => [o.id, o]));
-  for (const o of places.values()) o.staff = 0;
+  for (const o of places.values()) {
+    o.staff = 0;
+    o.trainees = 0;
+  }
+  function count(o,p){
+    o.staff++;
+    if(o.type==="company" && !graduate(p)) o.trainees++;
+  }
   const available = [];
   for (const p of residents) {
     const o = places.get(p.job);
-    if (o && o.staff < slots(o)) {
-      o.staff++;
+    if (o && o.staff < slots(o) && eligible(o,p,o.trainees)) {
+      count(o,p);
       continue;
     }
     delete p.job;
@@ -136,13 +146,15 @@ export function staffing(s, residents, recruit = false) {
     for (const o of places.values()) {
       if (o.manual || !o.cond || o.staff >= slots(o) || !available.length)
         continue;
-      let best = 0;
-      for (let i = 1; i < available.length; i++)
-        if (rank(o, available[i]) < rank(o, available[best])) best = i;
+      let best = -1;
+      for (let i = 0; i < available.length; i++)
+        if (eligible(o,available[i]) &&
+            (best<0 || rank(o, available[i]) < rank(o, available[best]))) best = i;
+      if(best<0) continue;
       const worker=available.splice(best,1)[0];
       worker.job=o.id;
       delete worker.application;
-      o.staff++;
+      count(o,worker);
     }
 }
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

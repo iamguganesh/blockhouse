@@ -1,3 +1,4 @@
+import {graduate,eligible,entrySeats} from "./qualifications.js";
 import { createCity, accrue, tick } from "./sim.js";
 import { forecast } from "./climate.js";
 import { totals } from "./census.js";
@@ -40,6 +41,7 @@ function hireAcross(home,work,active,h) {
   const free=new Map();
   for(const firm of firms) {
     firm.visitingStaff=0;
+    firm.visitingTrainees=0;
     if(firm.connected && firm.cond && !firm.abandoned && !firm.manual)
       free.set(firm,Math.max(0,firm.jobs-(firm.staff||0)-(firm.localStaff||0)));
   }
@@ -67,9 +69,9 @@ function hireAcross(home,work,active,h) {
   for(const {p,o} of candidates) {
     const old=p.regionalJob;
     let firm=old && firms.find(f=>f.id===old.id);
-    if(!free.get(firm)) firm=null;
+    if(!free.get(firm) || firm.visitingStaff>=free.get(firm) || !eligible(firm,p)) firm=null;
     if(h===5 && named<6 && pickup(o)) {
-      if(!firm || !drop(firm)) firm=firms.find(f=>free.get(f)>0 &&
+      if(!firm || !drop(firm)) firm=firms.find(f=>free.get(f)>f.visitingStaff && eligible(f,p) &&
         ["company","factory"].includes(f.type) && drop(f));
     } else if(h===5) firm=null;
     if(!firm || !o.connected || o.abandoned || p.job || p.campus || p.age>=65 || p.health<65) {
@@ -84,6 +86,7 @@ function hireAcross(home,work,active,h) {
     }
     delete p.application;
     firm.visitingStaff++;
+    if(firm.type==="company" && !graduate(p)) firm.visitingTrainees++;
     named++;
     p.away=h>=5 && h<20;
     if(h===12) p.shiftPay=118+(p.degree?45:p.diploma?15:0)-8;
@@ -103,9 +106,12 @@ function hireAcross(home,work,active,h) {
   }
   for(const [stop,riders] of runs)
     shuttleRun(active,stop,(h===5)===(active===home),riders,townName(h===5?work:home),!!home.east);
-  let left=home.census.idleLocals;
+  let left=home.census.idleLocals, trained=home.census.idleGraduates||0;
   for(const [firm,places] of free) {
-    const n=Math.min(left,places-firm.visitingStaff);
+    const entry=Math.max(0,entrySeats(firm)-(firm.trainees||0)-(firm.localTrainees||0)-firm.visitingTrainees);
+    const n=Math.min(left,places-firm.visitingStaff,trained+entry);
+    if(firm.type==="company") firm.visitingTrainees+=Math.max(0,n-trained);
+    trained=Math.max(0,trained-n);
     firm.visitingStaff+=n;
     left-=n;
   }

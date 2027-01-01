@@ -1860,3 +1860,20 @@ body:has(#incident:not([hidden])) #homeOffer,
 body:has(#celebrate:not([hidden])) #homeOffer { display: none; }
 #panel .wealthRow { font-size: 12px; justify-content: space-between; }
 #panel .wealthRow meter { flex: 1; min-width: 60px; }
+
+#streetAlert {
+  position: fixed;
+  z-index: 2;
+  top: calc(151px + env(safe-area-inset-top,0px));
+  left: 10px;
+  max-width: calc(100vw - 85px);
+  padding: 8px 11px;
+  font-size: 12px;
+  text-align: left;
+  background: #283e48f5;
+  color: #fff5dc;
+  border-left: 4px solid #f6b552;
+  border-radius: 9px;
+}
+@media (min-width:960px) { #streetAlert {top:90px} }
+body.filming #streetAlert { display:none }

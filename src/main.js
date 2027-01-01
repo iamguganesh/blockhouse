@@ -1,3 +1,4 @@
+import {eligible} from "./qualifications.js";
 import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
 import {monthOf, pollsOpen, voterCount, startElection, resultCard, historyCard} from "./election.js";
 import {streetScene} from "./streetScene.js";
@@ -729,10 +730,33 @@ let active = [],
   residents = [],
   byId,
   properties;
+const streetAlert=document.createElement("button");
+streetAlert.id="streetAlert";
+streetAlert.hidden=true;
+document.body.append(streetAlert);
+function locateStreet(road){
+  close();
+  target.set(road.x,0,road.z);
+  zoom(1.5/cam.zoom);
+  showMark(road,0xffac42);
+  clearTimeout(locateStreet.timer);
+  locateStreet.timer=setTimeout(()=>{
+    if(!sel && !build && !demolishing && mark.material.color.getHex()===0xffac42)
+      mark.visible=false;
+  },3500);
+}
 function updateRoads() {
   const net = through.net();
   const event=streetEvent(state);
   incident(event);
+  streetAlert.hidden=!event || visiting;
+  if(event){
+    const {road,end,kind}=event;
+    const remaining=Math.ceil(end-state.day*24-state.clock);
+    const district=tileAt(road.x,road.z)?.name || "Town";
+    streetAlert.textContent=eventNames[kind]+" · "+district+" · "+remaining+"h · Show";
+    streetAlert.onclick=()=>locateStreet(road);
+  }
   net.closure=event?.kind==="works" ? event.road : null;
   net.busy = roadLoads(
     state.objects,
@@ -766,6 +790,7 @@ function sync() {
   const reward = advance(state, state.census.population);
   updateFestival();
   staffing(state, residents);
+  censusTotals(state);
   assess(state);
   updateHarvest(state);
   pressure = zoneDemand(state);
@@ -1224,7 +1249,7 @@ function smoke(time) {
   let n = 0;
   for (const o of factories) {
     if(n>=240) break;
-    if(!o.cond || !properties.get(o.id)?.root.visible) continue;
+    if(!utilization(o) || state.clock<8 || state.clock>=18 || !properties.get(o.id)?.root.visible) continue;
     const plan = o.lotW >= 5 && o.lotD >= 5 ? estatePlan(o) : null;
     const outlet = o.lotW < 2 ? workshopStack(o) : null;
     const y = properties.get(o.id).base + (outlet?.y ?? (plan ? 0.06 + 6.2*plan.scaleY : 6));
@@ -3477,7 +3502,7 @@ function zonePanel() {
       (kind === "factory"
         ? pressure.factory
           ? "Private industry · Keep away from homes"
-          : "Waiting for workers · Pollutes nearby homes"
+          : "Grow housing or shops to increase demand"
         : !pressure[kind]
           ? "Lots will wait until demand rises"
           : "Requires a linked road with water and power") +
@@ -3589,7 +3614,7 @@ function roadTiles() {
       return '<path d="'+path+'" stroke="#352e26" opacity=".55"/>';
     }).join("") : "";
     b.innerHTML = `<svg viewBox="0 0 120 56" aria-hidden="true"><rect width="120" height="56" fill="#788751"/><g transform="rotate(-22 60 28)">
-  <rect x="-10" y="3" width="140" height="50" fill="${surface==="sand"?"#ebc784":"#dbd8c8"}"/>
+  <rect x="-10" y="3" width="140" height="50" fill="${surface==="sand"?"#caba98":"#dbd8c8"}"/>
   <rect x="-10" y="8" width="140" height="40" fill="${fill}"/>
   ${paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : joints || stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
   </g></svg>${spec.name}<br>₹${spec.cost}/2 m`;
@@ -4195,7 +4220,8 @@ function cityDesk() {
     last = state.lastIncident;
   const o = state.objects.find((b) => b.id === e?.target);
   const firms = state.objects.filter(slots);
-  const jobs = residents.filter((p) => p.job || p.regionalJob).length;
+  const filled = o => (o.staff||0)+(o.localStaff||0)+(o.visitingStaff||0);
+  const jobs = firms.reduce((n,o)=>n+filled(o),0);
   const summary = isQuake(e) ? "<blockquote>Earthquake · " + quakeStatus(e) + "</blockquote>" :
     e && o
       ? `<blockquote>${e.risk} · ${label(o)}<br>${e.safe ? e.response : assigned(state) ? units[e.service] + " dispatched" : units[e.service] && !responseOption(state) ? "No road route to this address" : "Respond before midnight or lose " + cash(e.warned || e.guarded ? Math.round(e.loss / 2) : e.loss)}</blockquote>`
@@ -4228,7 +4254,7 @@ function cityDesk() {
         : []),
       ["Close", close],
       ...firms.map((b, i) => [
-        label(b) + " " + (i + 1) + " · " + b.staff + "/" + slots(b),
+        label(b) + " " + (i + 1) + " · " + filled(b) + "/" + slots(b),
         () => {
           focus(b);
           jobPanel(b);
@@ -4239,7 +4265,7 @@ function cityDesk() {
 }
 function jobPanel(o) {
   const workers = residents.filter((p) => p.job === o.id);
-  const pool = residents.filter((p) => !p.job && !p.regionalJob && !p.movingIn && p.age >= 18);
+  const pool = residents.filter((p) => eligible(o,p) && !p.job && !p.regionalJob && !p.movingIn && p.age >= 18);
   const update = () => {
     staffing(state, residents);
     censusTotals(state);
@@ -4250,6 +4276,7 @@ function jobPanel(o) {
   };
   panel(
     `<b data-submenu>${label(o)}</b><strong>${workers.length + (o.localStaff || 0) + (o.visitingStaff||0)}/${slots(o)} jobs · ${o.localStaff || 0} local hires${o.visitingStaff?" · "+o.visitingStaff+" commuters":""}</strong>
+ ${o.type==="company" ? "<small>Two entry-level jobs per office. Other roles require a diploma or degree. School places short · "+(state.schoolShort||0)+"</small>" : ""}
  <small>08–${o.type === "store" ? "13" : "16"} · ${cash((o.type === "store" ? 5 : 12) * workers.length)}/day · ${o.manual ? "Manual hiring" : "One hire per hour"}</small>
  ${workers.length < slots(o) && pool.length ? '<select id="candidate" aria-label="Hire resident">' + pool.map((p) => '<option value="' + p.id + '">' + p.name + " #" + p.id + "</option>").join("") + "</select>" : ""}`,
     [
@@ -4847,8 +4874,8 @@ function educationDesk() {
     "<b>Education</b> · " +
       schools.reduce((n, o) => n + o.students, 0) +
       " students · " +
-      residents.filter((p) => p.degree || p.diploma).length +
-      " graduates<small>8 school days · 12 university days</small>",
+      (residents.filter((p) => p.degree || p.diploma).length+(state.localGraduates||0)) +
+      " graduates<small>"+(state.schoolShort||0)+" waiting for school · 8 school days · 12 university days</small><small>Offices need graduates after two entry-level hires. Farms, shops and factories can hire without a diploma.</small>",
     [
       ...["school", "university"].map((type) => [
         ITEMS[type].name + " · " + cash(quote(state, { type })),
@@ -5195,7 +5222,7 @@ function refresh() {
             : "Tap where it starts."
           : build.type === "bin"
             ? "Tap a street to snap a bin to its curb"
-            : `Tap land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + quote(state, build)}`,
+            : `Tap or drag on land to ${move ? "move" : "place"} ${label(build)} ${move ? "" : "₹" + quote(state, build)}`,
         [...undoOptions(), ["Done", close]],
       );
     const cover = protections.find((p) => p.type === build.type);
@@ -5391,6 +5418,17 @@ function refresh() {
       " graduated";
     actions.push(["Education", educationDesk]);
   }
+    if (o.type === "bin") {
+      html +=
+        capacityBar(o.waste || 0, binLimit(o), "Street waste · kg") +
+        "<small>" +
+        (o.uses || 0) +
+        " uses · " +
+        (o.collected ? "Last pickup on day " + o.collected : "No pickups yet") +
+        "</small>";
+      if(collectionEnabled(state)) actions.push(["Garbage collection", garbageDesk]);
+      else html+="<small>Village sweep at 06:00 · City trucks unlock at 500 residents</small>";
+    }
   if (!o.fixed) {
     if (o.type === "road") {
       html +=
@@ -5555,6 +5593,11 @@ function refresh() {
     }
     if (o.type === "factory") {
       highlight(o, 24);
+      const status=!o.connected ? "Check road and utilities" : !utilization(o) ?
+        (o.manual ? "Hiring paused" : "Waiting for workers") :
+        state.clock<8 || state.clock>=18 ? "Shift starts at 08:00" :
+        o.raw ? "Producing goods" : "Waiting for raw materials";
+      html+="<small>"+status+" · "+(o.stock||0)+" in stock</small>";
       html += "<small>Noise 15 m · Pollution 24 m · " + impact(o) + "</small>";
       if (!o.filters) html += " · Filters at level 3";
       else html += " · Filtered";
@@ -5640,16 +5683,6 @@ function refresh() {
           " kg recycled to date</small>";
         actions.push(["Landfills", garbageDesk]);
       }
-    }
-    if (o.type === "bin") {
-      html +=
-        capacityBar(o.waste || 0, binLimit(o), "Street waste · kg") +
-        "<small>" +
-        (o.uses || 0) +
-        " uses · " +
-        (o.collected ? "Last pickup on day " + o.collected : "No pickups yet") +
-        "</small>";
-      actions.push(["Garbage collection", garbageDesk]);
     }
     if (o.type === "graveyard") {
       html +=
@@ -6110,7 +6143,8 @@ $("menu").onclick = () => {
       const details={works:"Traffic waits or takes another route during repairs.",outage:"Buildings on this street have lost power.",fair:"Neighbours are meeting here.",theft:e?.officer?"Police are investigating · ₹15 loss":"No security post available · ₹60 loss"};
       const title=e?eventNames[e.kind]+" · until "+String(e.end%24).padStart(2,"0")+":00":"No active incident";
       panel("<b>"+title+"</b><small>"+(e?details[e.kind]:state.streetLog?.result||"Streets are quiet.")+"</small>",[
-        ...(e?[["Find street",()=>{close();target.set(e.road.x,0,e.road.z);zoom(2/cam.zoom);}]]:[]),
+        ...(e?[["Find street",()=>locateStreet(e.road)]]:state.streetLog?.road ?
+          [["Show last location",()=>locateStreet(state.objects.find(o=>o.id===state.streetLog.road)||{...state.streetLog,type:"road",a:0,len:5})]]:[]),
         ["Back",()=>$("menu").click()]
       ]);
     }],
@@ -6275,28 +6309,11 @@ function tap(x, y) {
     build.at = roadside(state.objects, p);
     return refresh();
   }
-  if (build.type.startsWith("bus") || (build.type === "store" && !build.deal)) {
-    const near = roadside(state.objects, p, build.type === "store" ? 7 : 3);
-    if (!near) {
-      delete build.x;
-      mark.visible = false;
-      refresh();
-      return note("Tap beside a local road");
-    }
-    const r = near.road,
-      side =
-        (near.lamp.x - near.x) * Math.sin(r.a) +
-          (near.lamp.z - near.z) * Math.cos(r.a) >
-        0
-          ? 1
-          : -1;
-    const offset = side * (box2(r).d / 2 + ITEMS[build.type].d / 2 + 0.08);
-    Object.assign(build, {
-      x: near.x + offset * Math.sin(r.a),
-      z: near.z + offset * Math.cos(r.a),
-      a: r.a + (side === 1 ? Math.PI : 0),
-    });
-    return refresh();
+  if (build.type.startsWith("bus") || (build.type==="store" && !build.deal)) {
+    const ready=buildingPoint(p);
+    refresh();
+    if(!ready) note("Place beside a local road");
+    return;
   }
   if (build.type === "lamp" || build.type === "bin") {
     const near = roadside(state.objects, p, build.type === "bin" ? 4.5 : 3);
@@ -6355,10 +6372,7 @@ function tap(x, y) {
     return refresh();
   }
   if (build.original || !ITEMS[build.type].line) {
-    const point = outdoorPoint(build, p);
-    build.x = point.x;
-    build.z = point.z;
-    if (point !== p) build.a = point.a;
+    buildingPoint(p);
     return refresh();
   }
   let pt = [p.x, p.z];
@@ -6398,7 +6412,46 @@ const zoom = (f) => {
 const pts = new Map();
 let moved = 0,
   multi = false;
-let zoneDrag;
+let zoneDrag, buildingDrag;
+function buildingPoint(p) {
+  if (build.type.startsWith("bus") || (build.type === "store" && !build.deal)) {
+    const near = roadside(state.objects, p, build.type === "store" ? 7 : 3);
+    if (!near) {
+      delete build.x;
+      mark.visible = false;
+      return false;
+    }
+    const r = near.road,
+      side =
+        (near.lamp.x - near.x) * Math.sin(r.a) +
+          (near.lamp.z - near.z) * Math.cos(r.a) >
+        0
+          ? 1
+          : -1;
+    const offset = side * (box2(r).d / 2 + ITEMS[build.type].d / 2 + 0.08);
+    Object.assign(build, {
+      x: near.x + offset * Math.sin(r.a),
+      z: near.z + offset * Math.cos(r.a),
+      a: r.a + (side === 1 ? Math.PI : 0),
+    });
+    return true;
+  }
+  const q=outdoorPoint(build,p);
+  Object.assign(build,{x:q.x,z:q.z,a:q.a??build.a});
+  return true;
+}
+function dragBuilding(e){
+  const p=landAt(e.clientX,e.clientY);
+  if(!p || !buildingPoint(p)) return;
+  showMark(build,fits(build)?0x3ddc84:0xe5484d);
+}
+function cancelBuildingDrag(){
+  if(buildingDrag?.tool===build && buildingDrag?.started){
+    Object.assign(build,buildingDrag.origin);
+    refresh();
+  }
+  buildingDrag=null;
+}
 function landAt(x, y) {
   ray.setFromCamera(
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
@@ -6414,6 +6467,13 @@ el.onpointerdown = (e) => {
   if (roomOpen) return;
   el.setPointerCapture(e.pointerId);
   if (!pts.size) {
+    if(!visiting && e.button===0 && !e.shiftKey && build && ITEMS[build.type] &&
+        !ITEMS[build.type].line && !build.cells && !build.deal && !build.lineTool &&
+        !build.signalTool && !build.tollTool && !build.riverTool && !build.paving &&
+        !["gate","lamp","bin","bridge","circle"].includes(build.type)){
+      const {x,z,a}=build;
+      buildingDrag={tool:build,origin:{x,z,a}};
+    }
     if(build?.paving && build.erase && e.button===0 && !e.shiftKey)
       stroke={x:e.clientX,y:e.clientY,tiles:new Set(build.batch)};
     if(demolishing && e.button===0 && !e.shiftKey) {
@@ -6442,6 +6502,7 @@ el.onpointerdown = (e) => {
   pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (pts.size > 1) {
     multi = true;
+    cancelBuildingDrag();
     if(stroke) clearStroke();
     zoneDrag = null;
     if (build) delete build.dragStart;
@@ -6500,6 +6561,13 @@ el.onpointermove = (e) => {
     return zoom(now[0] / before[0]);
   }
   if (multi) return;
+  if (buildingDrag && buildingDrag.tool===build){
+    if(moved>=10){
+      buildingDrag.started=true;
+      dragBuilding(e);
+    }
+    return;
+  }
   if(stroke) return sweep(e.clientX,e.clientY);
   if (build?.dragStart && moved > 10 && !build.points.length) {
     build.points = [build.dragStart];
@@ -6547,6 +6615,15 @@ function updateZoneDrag(e) {
   zoneDrag.started = true;
 }
 el.onpointerup = (e) => {
+  const drag=buildingDrag;
+  buildingDrag=null;
+  if(drag?.started && drag.tool===build && !multi){
+    pts.delete(e.pointerId);
+    dragBuilding(e);
+    refresh();
+    if(build.x===undefined) note("Place beside a local road");
+    return;
+  }
   if(stroke && !multi) {
     sweep(e.clientX,e.clientY);
     const drawn=stroke.started;
@@ -6583,6 +6660,7 @@ el.onpointerleave = () => {
   if (!pts.size && linearTool() && !build.original) refresh();
 };
 el.onpointercancel = (e) => {
+  cancelBuildingDrag();
   if(stroke) clearStroke();
   zoneDrag = null;
   pts.delete(e.pointerId);
@@ -6909,6 +6987,7 @@ function hour() {
   updateRoads();
   schedule(state);
   staffing(state, residents, true);
+  censusTotals(state);
   assess(state);
   updateHarvest(state);
   pressure = zoneDemand(state);
@@ -7007,6 +7086,7 @@ renderer.setAnimationLoop((now) => {
   if (!reduced) showPipes.flow(motionTime);
   weatherPass(speed ? dt : 0, state.weather, state.graphics === "low");
   smoke(motionTime);
+  if(!reduced && cam.zoom>.5) incident.animate(motionTime);
   emergencyMarker(motionTime);
   // Batch simulation work independently of display refresh. A blocked queue
   // rechecks twice a second, and a construction site advances at 10 Hz.

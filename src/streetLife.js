@@ -46,7 +46,7 @@ export function curbBins(s){
         const p=local(r,r.len*fraction,side*(r.wide?2.44:1.36));
         if(near(p).some(o=>o!==r && (contains(o,p,.42) ||
           (o.units && dist(facility(o).entrance,p)<.9)))) continue;
-        if(bins.some(b=>dist(b,p)<1)) continue;
+        if(bins.some(b=>dist(b,p)<14)) continue;
         spot={...p,a:r.a+(side===1?Math.PI:0)};
         break;
       }
@@ -84,11 +84,17 @@ export function streetHour(s){
     if(e.kind==="works") road.cond=Math.min(100,(road.cond||0)+15);
     const result={works:"Repairs complete · Street reopened",outage:"Power restored",
       fair:"Street gathering finished",theft:e.officer?"Police investigation complete":"Theft unresolved · No security patrol"}[e.kind];
-    s.streetLog={result,day:s.day};
+    s.streetLog={result,day:s.day,road:road.id,x:road.x,z:road.z};
     return result;
   }
   if(e || s.day<2 || s.streetDay===s.day) return;
-  const [kind,hour]=[["outage",18],["works",10],["fair",16],["theft",20]][(s.day-2)%4];
+  // After the first four events, vary the schedule and leave quiet days.
+  // Derive it from the date so loading a save cannot reroll the event.
+  const seed=Math.imul(s.day,0x9e3779b1)>>>0;
+  if(s.day>5 && seed%5===0) return;
+  const index=s.day<=5 ? s.day-2 : (seed>>>12)%4;
+  const [kind,start]=[["outage",18],["works",10],["fair",16],["theft",20]][index];
+  const hour=start+(s.day<=5 ? 0 : (seed>>>18)%5-2);
   if(Math.floor(s.clock)!==hour) return;
   const roads=streets(s.objects).filter(r=>r.cond && r.len>=7);
   const buildings=s.objects.filter(o=>o.units || o.type==="store" || o.type==="company");
@@ -99,7 +105,9 @@ export function streetHour(s){
   const road=candidates[(s.day*7+Math.floor(s.day/4))%candidates.length];
   const police=kind==="theft" && s.objects.find(o=>o.type==="security" && o.cond>0);
   s.streetDay=s.day;
-  s.streetEvent={kind,road:road.id,end:now+(kind==="works"?1:2),officer:police?.id};
+  const duration=kind==="works" ? 3+Math.min(3,Math.floor(road.len/22)) :
+    kind==="outage" ? 4+Math.min(2,Math.floor(road.len/30)) : 2;
+  s.streetEvent={kind,road:road.id,start:now,end:now+duration,officer:police?.id};
   if(kind==="theft") s.money-=police?15:60;
   return eventNames[kind]+(police?" · Police investigating":"");
 }

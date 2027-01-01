@@ -213,9 +213,9 @@ const names = { house: "Homes", store: "Shops", company: "Offices", factory: "Fa
 const tips = {
   house: ["Paint residential lots along a serviced road.", "Let vacant homes fill before adding more."],
   store: ["Place a shop closer to homes to shorten shopping trips.", "Shops need more customers. Fill homes first."],
-  company: ["Build offices near homes to create jobs.", "Wait for more residents and job seekers."],
-  factory: ["Create jobs away from homes to reduce pollution.", "Factories need workers and shops."],
-  farm: ["Connect farms to shops by road.", "Farms need workers and customers for produce."],
+  company: ["Offices offer two entry jobs each. Build schools for skilled roles.", "Wait for more residents and job seekers."],
+  factory: ["Create jobs away from homes to reduce pollution.", "Existing factories cover demand. Add shops or homes."],
+  farm: ["Connect farms to shops by road.", "Grow housing or add shops to increase crop demand."],
 };
 const colors = { house: "#129668", store: "#2687c3", factory: "#de9115", farm: "#859e24", company: "#8962c9" };
 export const demandLevel = n => n >= 65 ? "High" : n >= 30 ? "Medium" : n > 0 ? "Low" : "None";

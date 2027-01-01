@@ -19,6 +19,8 @@ export function enroll(s) {
   const campuses = s.objects.filter(
     (o) => o.type === "school" || o.type === "university",
   );
+  s.schoolShort = 0;
+  s.localStudents = 0;
   for (const o of campuses) o.students = 0;
   for (const home of s.objects)
     for (const u of home.units || [])
@@ -50,19 +52,23 @@ export function enroll(s) {
               type === "school" ? "Started school" : "Enrolled at university",
             );
           p.campus = site.id;
-        } else delete p.campus;
+        } else {
+          delete p.campus;
+          if(type==="school") s.schoolShort++;
+        }
       }
-  s.schoolShort = 0;
+  let localChildren = 0;
   for (const home of s.objects)
     if (home.units) {
-      let waiting = Math.round(
-        home.units.reduce((n, u) => n + (u.locals || 0), 0) * 0.16,
-      );
+      const before=Math.round(localChildren);
+      localChildren+=home.units.reduce((n,u)=>n+(u.locals||0),0)*.16;
+      let waiting=Math.round(localChildren)-before;
       if (!waiting) continue;
       for (const school of campuses)
         if (school.type === "school") {
           const n = Math.min(waiting, seats(school) - school.students);
           school.students += n;
+          s.localStudents += n;
           waiting -= n;
           if (!waiting) break;
         }

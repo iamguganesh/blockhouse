@@ -43,7 +43,7 @@ export const ITEMS = {
   bridge: I("Flyover", 24, 3.5, 15000, 145),
   gate: I("Entrance gate", 3.8, 0.65, 950, 12),
   flat: I("House", 5, 5, 8000, 200),
-  road: I("Road", 0, 3.32, 120, 3, true),
+  road: I("Road", 0, 3.32, 80, 3, true),
   path: I("Walking pavement", 0, 1, 60, 1, true),
   parking: I("Parking", 5, 3.4, 1200, 30),
   park: I("Park", 7, 7, 3000, 80),
@@ -56,9 +56,9 @@ export const ITEMS = {
   fence: I("Fence", 3, 0.4, 120, 1),
 };
 export const surfaces = {
-  asphalt: { name: "Asphalt", capacity:42, cost: 120, upkeep: 3, color: 0x4d535b },
-  sand: { name: "Sand", capacity:18, cost: 45, upkeep: 5, color: 0xd5a358 },
-  gravel: { name: "Gravel", capacity:28, cost: 80, upkeep: 4, color: 0x90867b },
+  asphalt: { name: "Asphalt", capacity:42, cost: 80, upkeep: 3, color: 0x4d535b },
+  sand: { name: "Sand", capacity:18, cost: 45, upkeep: 5, color: 0xbfa882, pattern: 4 },
+  gravel: { name: "Gravel", capacity:28, cost: 62, upkeep: 4, color: 0x90867b },
   stone: { name: "Stone", cost: 105, upkeep: 3, capacity: 30, color: 0x89887f, pattern: 1 },
   brick: { name: "Brick", cost: 95, upkeep: 4, capacity: 26, color: 0xa46148, pattern: 2 },
   concrete: { name: "Concrete", cost: 150, upkeep: 2, capacity: 42, color: 0xaaa99f, pattern: 3 },

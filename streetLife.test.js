@@ -34,7 +34,9 @@ test("street incidents expire and leave highway access intact",()=>{
   settle(s);
   assert.ok(home.roadConnected);
   assert.deepEqual(home.missing,["Power"]);
-  s.clock=20;
+  s.clock=23;
+  assert.equal(streetEvent(s).kind,"outage");
+  Object.assign(s,{day:3,clock:0});
   streetHour(s);
   settle(s);
   assert.ok(home.connected);
@@ -42,7 +44,9 @@ test("street incidents expire and leave highway access intact",()=>{
   streetHour(s);
   assert.equal(closureGap(streetEvent(s).road,{x:0,z:-17},0,1),0);
   assert.equal(closureGap(road,{x:0,z:-17},0,-1),Infinity);
-  s.clock++;
+  s.clock=12;
+  assert.equal(streetEvent(s).kind,"works");
+  s.clock=16;
   streetHour(s);
   assert.equal(streetEvent(s),undefined);
   Object.assign(s,{day:4,clock:16});

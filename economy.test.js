@@ -39,20 +39,21 @@ function town(k = 0) {
   settle(s);
   return s;
 }
-test("35 asphalt cells, starter utilities and three emergency buildings leave 20%, break even around 13 of 20 lots", () => {
+test("35 asphalt cells, starter utilities and three emergency buildings leave ₹6,425, break even around 13 of 20 lots", () => {
   const s = town(13);
-  assert.equal(s.money, START * 0.2);
-  assert.equal(weekly(s).cost, 402);
-  assert.ok(Math.abs(weekly(s).net) < 0.05);
+  assert.equal(s.money, 6425);
+  assert.equal(weekly(s).cost, 374);
+  assert.ok(Math.abs(weekly(s).net - 27.96) < 0.05);
   assert.ok(weekly(town(12)).net < 0);
   assert.ok(weekly(town(14)).net > 0);
   assert.ok(weekly(town(0)).sprawl > 0);
 });
-test("all four private sectors cost zero and wait for utilities on their own streets", () => {
+test("all five private sectors cost zero and wait for utilities on their own streets", () => {
   for (const [kind, type] of Object.entries({
     house: "flat",
     store: "store",
     factory: "factory",
+    farm: "farm",
     company: "company",
   })) {
     const s = startEconomy(fresh(), true),
@@ -136,9 +137,9 @@ test("hourly settlement is idempotent, keeps fractional cash and never adds priv
 });
 test("terrain and tier prices", () => {
   const r = make("road", 0, 45, 0, 4);
-  assert.equal(capitalCost(r), 480);
-  assert.equal(capitalCost({ ...r, tunnel: true }), 720);
-  assert.equal(capitalCost({ ...r, z: 0, wide: true }), 540);
+  assert.equal(capitalCost(r), 320);
+  assert.equal(capitalCost({ ...r, tunnel: true }), 480);
+  assert.equal(capitalCost({ ...r, z: 0, wide: true }), 360);
   assert.equal(capitalCost({ type: "clinic", level: 3 }), 17200);
 });
 test("settle old saves exactly once", () => {
