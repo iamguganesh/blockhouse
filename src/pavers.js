@@ -90,7 +90,7 @@ function clip(poly,a,b,sign=1) {
   }
   return out;
 }
-function subtract(poly,mask) {
+function subtract(poly,mask,kept) {
   const outside=[];
   let inside=poly;
   for(let i=0;i<mask.length;i++) {
@@ -101,6 +101,7 @@ function subtract(poly,mask) {
     inside=clip(inside,a,b);
     if(area(inside)<1e-8) return [poly];
   }
+  kept?.push(inside);
   return outside;
 }
 function shell(o) {
@@ -114,7 +115,47 @@ function shell(o) {
 
   return rectangle(0,0,w,d);
 }
+export function privateLotAt(state,p) {
+  return state.objects.some(o=>{
+    if(!o.deed) return false;
+    const {w,d}=box2(o),[x,z]=relative(o,p);
+    return Math.abs(x)<w/2 && Math.abs(z)<d/2;
+  });
+}
+
+// A tile laid before a sale can straddle the property line. Keep the part
+// inside the deed, including any existing cuts, when removing the public part.
+function splitAtDeeds(tile,homes) {
+  const kept=[];
+  let editable=pieces(tile);
+  for(const home of homes){
+    const {w,d}=box2(home);
+    if(Math.hypot(home.x-tile.x,home.z-tile.z)>Math.hypot(w,d)/2+.71) continue;
+    const mask=rectangle(0,0,w,d).map(([x,z])=>relative(tile,point(home,x,z)));
+    editable=editable.flatMap(poly=>subtract(poly,mask,kept));
+    if(!editable.length) return {locked:tile};
+  }
+  if(!kept.length) return {open:tile};
+  return {locked:{...tile,cuts:kept},open:{...tile,cuts:editable}};
+}
+
+export function removePavers(state,selected) {
+  const homes=state.objects.filter(o=>o.deed);
+  const remaining=[];
+  for(const tile of state.pavers||[]){
+    if(!selected.has(tile)) remaining.push(tile);
+    else {
+      const {locked}=splitAtDeeds(tile,homes);
+      if(locked) remaining.push(locked);
+    }
+  }
+  return remaining;
+}
+
 export function fitPaver(state,p,ramps=[]) {
+  return clipPaver(state,p,ramps,false);
+}
+function clipPaver(state,p,ramps,existing) {
   for(const [x,z] of unit) {
     const q=point(p,x,z);
     if(!tileAt(q.x,q.z) || bankDistance(q.x,q.z)<0.6) return null;
@@ -129,7 +170,7 @@ export function fitPaver(state,p,ramps=[]) {
     if(["tree","lamp","bench","bin","fence"].includes(o.type)) continue;
     const {w,d}=box2(o);
     if(Math.hypot(o.x-p.x,o.z-p.z)>Math.hypot(w,d)/2+0.71) continue;
-    if(o.type==="flat") {
+    if(o.type==="flat" && (existing || !o.deed)) {
       for(const bounds of houseBase(o)) remove(o,rectangle(...bounds));
     } else remove(o,shell(o));
     if(!result.length) return null;
@@ -167,20 +208,34 @@ export function pavingLayer(scene) {
     }
     return list;
   }
-  render.tileAt=p=>originals.get(tileAtPoint(nearby(p),p));
+  let city;
+  render.tileAt=p=>{
+    const tile=originals.get(tileAtPoint(nearby(p),p));
+    return tile && !privateLotAt(city,p) ? tile : undefined;
+  };
   function render(state,preview=[],erase=false){
     // Recheck older saves and paving laid before a house was built.
     // Keep the original tiles intact in case the home is later moved.
+    city=state;
     const residential={objects:state.objects.filter(o=>o.type==="flat")};
     cells.clear(); originals.clear();
+    const protectedHomes=erase ? residential.objects.filter(o=>o.deed) : [];
     const marked=new Set(preview);
     const pending=new Set(), tiles=[];
     for(const original of state.pavers||[]) {
-      const visible=fitPaver(residential,original);
+      const visible=clipPaver(residential,original,[],true);
       if(!visible) continue;
-      tiles.push(visible);
-      originals.set(visible,original);
-      if(erase && marked.has(original)) pending.add(visible);
+      if(erase && marked.has(original)){
+        const {locked,open}=splitAtDeeds(visible,protectedHomes);
+        if(locked) tiles.push(locked);
+        if(!open) continue;
+        tiles.push(open);
+        originals.set(open,original);
+        pending.add(open);
+      } else {
+        tiles.push(visible);
+        originals.set(visible,original);
+      }
     }
     if(!erase) for(const q of preview) {
       tiles.push(q);

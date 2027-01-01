@@ -13,7 +13,7 @@ import { sessionState, sessionFee, sessionType, sessionHour, teaching, scheduleS
 import { interiorView } from "./interiors.js";
 import { indoorAction, entranceProgress, seeking } from "./dailyLife.js";
 import { local } from "./life.js";
-import { finishes, tilePrice, fitPaver, pavingCost, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
+import { privateLotAt, removePavers, finishes, tilePrice, fitPaver, pavingCost, tileAtPoint, snapPaver, paverArea, canPave, pavingLayer } from "./pavers.js";
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
 import { roofLabels } from "./roofStatus.js";
@@ -2925,6 +2925,7 @@ function ownedPanel(o) {
   const owner=u.family.find(p=>p.id===d.buyer)||u.family[0];
   panel(`<b>Resident-owned home</b><strong>${o.satisfaction}% happy</strong>
     <small id="ownerName"></small>
+    <small>Private lot · Buy back to edit paving or demolish.</small>
     <small>No rent · ${d.debt?"Mortgage left "+cash(d.debt):"Paid off"} · Household funds ${cash(u.account.cash+u.account.savings)}</small>
     <small>Renovations ${d.stage}/3 · ${next?"Next upgrade "+cash(next)+" when connected, with mortgage balance and ₹500 in reserve. At least 7 days between upgrades.":"Fully renovated"}</small>
     ${propertyAlerts(o)}${homeServices(o)}`,[
@@ -5002,13 +5003,13 @@ function tilePanel() {
   const hint=b.erase ? "Drag to select tiles. Tap to toggle. Two fingers move the map." :
     b.area ? (b.anchor ? "Tap the opposite corner to preview the area." : "Tap the first corner.") :
     "Tap gaps to fit tiles automatically. Tap a preview again to deselect.";
-  panel(b.erase ? "<b>Demolish tiles</b><small>"+hint+"</small>" : "<b>Tiles</b> · ₹"+tilePrice+"/m² · No land purchase needed<small>"+hint+"</small>",[
+  panel(b.erase ? "<b>Demolish tiles</b><small>"+hint+"</small>" : "<b>Tiles</b> · ₹"+tilePrice+"/m² · Private yards excluded<small>"+hint+"</small>",[
     [action,()=>{
       if(!n) return;
       if(b.erase) {
         const selected=new Set(b.batch);
         b.undo=state.pavers;
-        state.pavers=state.pavers.filter(q=>!selected.has(q));
+        state.pavers=removePavers(state,selected);
       }
       else {
         if(!b.batch.every(q=>canPave(state,q,through.net().ramps))) {
@@ -5073,6 +5074,8 @@ function tilePanel() {
 }
 function pickPaver(p) {
   const b=build;
+  if(!(b.area && b.anchor && !b.erase) && privateLotAt(state,p))
+    return note("Resident-owned lot · Buy back the home to edit tiles");
   if(b.erase) {
     const q=renderPavers.tileAt(p);
     if(!q) return note("Tap a paving tile");

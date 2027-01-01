@@ -143,3 +143,51 @@ test("demolition picks the original paving only on visible parts and clears stal
   render({objects:[home],pavers:[]});
   assert.equal(render.tileAt(next),undefined);
 });
+
+import {privateLotAt,removePavers} from "./src/pavers.js";
+import {buyBack} from "./src/ownership.js";
+
+test("private yards block new tiles, stale previews and area fills until buyback",()=>{
+  for(const a of [0,.55]){
+    const home={...make("flat",9,-22,a),lotW:8,lotD:10,style:0};
+    const at=x=>({x:9+x*Math.cos(a),z:-22-x*Math.sin(a),a,finish:"Stone"});
+    const s={objects:[home],money:6000};
+    const preview=fitPaver(s,at(3.4));
+    assert.ok(preview);
+    home.deed={price:3000,stage:0,rent:900,debt:0};
+    Object.assign(home.units[0],{occupied:true,account:{cash:0}});
+    assert.ok(privateLotAt(s,at(3.4)));
+    assert.equal(canPave(s,preview),false);
+    assert.equal(fitPaver(s,at(3.4)),null);
+    const fill=paverArea(at(2),at(5)).map(p=>fitPaver(s,p)).filter(Boolean);
+    assert.equal(pavingCost(fill),15);
+    assert.equal(tileAtPoint(fill,at(3.9)),undefined);
+    assert.ok(tileAtPoint(fill,at(4.1)));
+    assert.ok(buyBack(s,home,home.deed,6000));
+    assert.ok(canPave(s,preview));
+  }
+});
+
+test("existing paving stays visible and private fragments survive brush removal",()=>{
+  const home={...make("flat",9,-22),lotW:8,lotD:10,style:0,deed:{}};
+  const at=x=>({x:9+x,z:-22,a:0,finish:"Slate"});
+  const yard=at(3),edge=at(4),publicTile=at(5);
+  const s={objects:[home],pavers:[yard,edge,publicTile]};
+  const scene=new Scene(), render=pavingLayer(scene);
+  render(s);
+  assert.ok(scene.getObjectByName("Paving tiles").count>0);
+  assert.equal(render.tileAt(yard),undefined);
+  assert.equal(render.tileAt(at(3.9)),undefined);
+  assert.equal(render.tileAt(at(4.2)),edge);
+  render(s,[edge,publicTile],true);
+  assert.equal(render.tileAt(at(4.2)),edge);
+  const next=removePavers(s,new Set(s.pavers));
+  assert.equal(next[0],yard);
+  assert.equal(pavingCost(next),15);
+  assert.ok(tileAtPoint(next,at(3.9)));
+  assert.equal(tileAtPoint(next,at(4.1)),undefined);
+  assert.equal(s.pavers.length,3);
+  delete home.deed;
+  assert.equal(render.tileAt(yard),yard);
+  assert.deepEqual(removePavers(s,new Set(s.pavers)),[]);
+});
