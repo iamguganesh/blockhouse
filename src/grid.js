@@ -1,4 +1,4 @@
-import { sewage, freshYield } from "./sewage.js";
+import { sewage } from "./sewage.js";
 import { seasonIndex } from "./climate.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
@@ -134,7 +134,7 @@ export function routeUtilities(s) {
               (o.regional ? 5 : o.generator ? 2 : 1) *
               o.level *
               o.funding *
-              boost * (o.type === "water" ? freshYield(s) : 1),
+              boost,
           )
         : 0;
       if (o.capacity && grid) grid[o.type].push(o);

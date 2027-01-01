@@ -8,7 +8,6 @@ import { capitalCost, operating } from "./src/economy.js";
 import { serviceIssue } from "./src/grid.js";
 import { model } from "./src/models.js";
 for (const [type, threshold] of [
-  ["water", 150],
   ["solar", 400],
 ])
   test(
@@ -51,3 +50,16 @@ for (const [type, threshold] of [
       assert.equal(plant.capacity, 0);
     },
   );
+
+test("retired plants stay functional in existing cities only",()=>{
+  assert.ok(!unlocks.some(o=>o.type==="water" && o.regional));
+  const s=createCity();
+  s.objects.push(make("road",12,-37,Math.PI/2,28),
+    {...make("water",6,-39),regional:true,special:"Water treatment plant"},
+    make("water",7,-29));
+  const copy=normalize(JSON.parse(JSON.stringify(s)));
+  const plant=copy.objects.find(o=>o.regional);
+  assert.equal(plant.special,"Regional water supply");
+  assert.equal(plant.capacity,5*copy.objects.find(o=>o.type==="water" && !o.regional).capacity);
+  assert.ok(plant.capacity>0);
+});

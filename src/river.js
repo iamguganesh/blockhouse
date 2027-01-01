@@ -69,25 +69,3 @@ export function ferryTrip(s, population, connected) {
   s.ferryIncome = (s.ferryIncome || 0) + money;
   return money;
 }
-
-// A straight asphalt street with room on both banks for the next junction.
-// Match nearby unfinished streets so their centre lines actually meet.
-export function crossingPoints(objects,x) {
-  let anchor=Math.max(-196,Math.min(196,Math.round(x*2)/2));
-  const ends=[];
-  for(const o of objects) {
-    if(o.type!=="road" || o.highway || o.tunnel || o.cond===0) continue;
-    for(const sign of [-1,1]) {
-      const u=o.x+sign*o.len/2*Math.cos(o.a), z=o.z-sign*o.len/2*Math.sin(o.a);
-      const dry=bankDistance(u,z);
-      if(dry>=1.8 && dry<=6 && Math.abs(u-anchor)<1.4)
-        ends.push({x:u,z,side:Math.sign(z-riverZ(u))});
-    }
-  }
-  ends.sort((a,b)=>Math.abs(a.x-anchor)-Math.abs(b.x-anchor));
-  if(ends.length) anchor=ends[0].x;
-  return [-1,1].map(side=>{
-    const end=ends.find(p=>p.side===side && Math.abs(p.x-anchor)<1.4);
-    return end ? {x:end.x,z:end.z} : {x:anchor,z:riverZ(anchor)+side*(halfWidth+3)};
-  });
-}

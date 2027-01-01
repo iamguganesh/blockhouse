@@ -62,16 +62,15 @@ export function riverView(scene) {
     pos.setZ(i, pos.getZ(i) + riverZ(pos.getX(i)));
   const clock = { value: 0 },
     sun = { value: 1 },
-    pollution = { value: 0 },
     cloud = { value: 0 },
     daylight = { value: new THREE.Vector3() };
   const surface = new THREE.Mesh(
     geometry,
     new THREE.ShaderMaterial({
-      uniforms: { pollution, clock, sun, cloud, daylight },
+      uniforms: { clock, sun, cloud, daylight },
       vertexShader: `varying vec2 pos;varying float edge;
  void main(){pos=position.xz;edge=uv.y*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `uniform float clock,sun,cloud,pollution;
+      fragmentShader: `uniform float clock,sun,cloud;
  uniform vec3 daylight;
  varying vec2 pos;
  varying float edge;
@@ -111,7 +110,7 @@ export function riverView(scene) {
    float rim=smoothstep(.69,.81,d+.045*(fine-.5));
    col=mix(col,vec3(.29,.32,.205),rim*.55);
    col+=.24*rim*smoothstep(.56,.91,chop*.55+fine*.45);
-   col=mix(col,vec3(.16,.125,.043)*(.65+.5*fine),pollution*.86);
+
    gl_FragColor=vec4(col*(.12+.88*sun),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -250,7 +249,6 @@ export function riverView(scene) {
     clock.value = time * 2.5;
     sun.value = light;
     cloud.value=cover;
-    pollution.value=(s.riverPollution||0)/100;
     daylight.value.set(-Math.cos(angle),Math.max(.1,Math.sin(angle)),warm);
     pilot.visible = viewing;
     dock.visible = !!s.pier;

@@ -127,32 +127,31 @@ test("pump odour affects nearby lots and roof warnings follow current service",(
   assert.deepEqual(roofStatus({...h,satisfaction:85,missing:[]}),["happy"]);
 });
 
-test("river split reserves half for a real tanker, saves pollution and restores clean water",()=>{
+test("legacy outlets drain off-map without river penalties and tankers finish stored pickups",()=>{
   const {s,h,pump}=city();
-  const tower=s.objects.find(o=>o.type==="water");
-  const full=tower.capacity;
-  pump.outfall=true;
-  s.objects.push(pump);
-  settle(s);
-  assert.equal(s.sewage.discharge,192);
-  assert.equal(s.sewage.exported,0);
-  for(let i=0;i<12;i++){s.clock=i;accrue(s);accrue(s);}
-  assert.equal(h.pickupTank,96);
-  assert.ok(s.riverPollution>0 && tower.capacity<full);
-  const saved=normalize(JSON.parse(JSON.stringify(s)));
-  assert.equal(saved.riverPollution,s.riverPollution);
-  assert.equal(saved.sewage.stored,96);
-  schedule(s);
-  serviceStep(s,60);
-  assert.equal(pump.hauled,96);
-  assert.equal(h.pickupTank,0);
-  pump.outfall=false;
+  const full=s.objects.find(o=>o.type==="water").capacity;
+  s.riverPollution=80;
   s.riverTreatment=true;
-  s.clock++;
-  accrue(s);
-  assert.equal(s.riverPollution,0);
-  assert.equal(tower.capacity,full);
-  assert.equal(s.sewage.exported,384);
+  pump.outfall=true;
+  h.pickupTank=96;
+  h.waterRisk=true;
+  s.objects.push(pump);
+  const saved=normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(saved.riverPollution,undefined);
+  assert.equal(saved.riverTreatment,undefined);
+  const station=saved.objects.find(o=>o.type==="sewer");
+  const home=saved.objects.find(o=>o.id===h.id);
+  assert.equal(station.outfall,undefined);
+  assert.equal(home.waterRisk,undefined);
+  for(let i=0;i<12;i++){saved.clock=i;accrue(saved);}
+  assert.equal(saved.sewage.discharge,0);
+  assert.equal(saved.sewage.exported,384);
+  assert.equal(saved.objects.find(o=>o.type==="water").capacity,full);
+  assert.equal(saved.sewage.stored,96);
+  schedule(saved);
+  serviceStep(saved,60);
+  assert.equal(station.hauled,96);
+  assert.equal(home.pickupTank,0);
 });
 
 import { demand } from "./src/sim.js";

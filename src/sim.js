@@ -17,6 +17,18 @@ import { ITEMS, box2 } from "./config.js";
 import { facility, settle } from "./life.js";
 const KEY = "blockhouse-v4";
 export function normalize(s) {
+  // Old regional supplies keep their footprint and capacity. Tankers can
+  // finish collecting any wastewater already stored before this update.
+  for (const town of [s,s.neighbour]) {
+    if (!town) continue;
+    delete town.riverPollution;
+    delete town.riverTreatment;
+    for (const o of town.objects || []) {
+      if (o.type==="sewer") delete o.outfall;
+      if (o.units) delete o.waterRisk;
+      if (o.type==="water" && o.regional) o.special="Regional water supply";
+    }
+  }
   Object.assign(s, {
     v: 4,
     serial: s.serial || 0,

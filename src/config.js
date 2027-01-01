@@ -148,14 +148,6 @@ export const unlocks = [
     unlock: 50,
   },
   {
-    type: "water",
-    regional: true,
-    level: 1,
-    group: "Utilities",
-    special: "Water treatment plant",
-    unlock: 150,
-  },
-  {
     type: "solar",
     regional: true,
     level: 1,

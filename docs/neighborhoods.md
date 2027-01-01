@@ -73,7 +73,7 @@ Straight road sections with matching widths share one grid, even when drawn in o
 
 ## Drain a neighborhood
 
-Open **Services → Utilities** to view sewer tunnels beneath streets. Teal pipes connect to a working pump. Orange pipes need a pump or a road connection to the highway. Build a **Sewage pump** within 7 m of a connected road. Each level handles 36,000 L/day at normal funding and transfers wastewater to regional treatment outside the city.
+Open **Services → Utilities** to view sewer tunnels beneath streets. Teal pipes connect to a working pump. Orange pipes need a pump or a road connection to the highway. Build a **Sewage pump** within 7 m of a connected road. Each level handles 36,000 L/day at normal funding and pumps wastewater out of town through buried pipes.
 
 Check the incoming flow, pump capacity and backlog in Utilities. Rain adds runoff to the same pipes. If wastewater backs up, homes lose satisfaction from the smell. Reconnect or repair a station, add another pump on the affected network or expand an existing one. Leave spare capacity to clear the backlog.
 
