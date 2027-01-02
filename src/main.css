@@ -1894,7 +1894,7 @@ body.visiting > #launch:not([hidden]) {display:block!important}
 .brand span {display:inline-flex;align-items:center;gap:16px;margin-top:10px;font:800 min(4.5vw,3vh,28px) system-ui;letter-spacing:.36em;text-indent:.36em;text-transform:uppercase;color:#ffce82}
 .brand span::before,.brand span::after {content:"";width:42px;height:2px;background:currentColor}
 #launchActions,#loading {position:absolute;left:50%;transform:translateX(-50%);bottom:max(6%,env(safe-area-inset-bottom));width:min(90%,410px)}
-#launchActions>div {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:15px}
+#launchActions>div {display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:15px}
 #launch button {background:#13364b;border:1px solid #ffffff42;min-height:46px;padding:9px;cursor:pointer;color:#ecfaff}
 #launch #play {width:100%;font-size:20px;font-weight:800;background:#7af0c3;color:#103740;box-shadow:0 4px #249d87;min-height:54px}
 #launch button:hover {filter:brightness(1.1)}

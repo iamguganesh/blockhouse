@@ -29,7 +29,7 @@ export function friendCode(value){
 export function groupRequests(rows){
   return ["incoming","sent","friend"].map(state=>rows.filter(r=>r.state===state));
 }
-export async function roster(panel,back,note,account,tab="friends"){
+export async function roster(panel,back,note,account,tab="friends",pending){
   const refresh=()=>roster(panel,back,note,account,tab);
   const leave=["Back",back];
   panel('<b id="friendsList">Checking friend requests…</b>',[leave]);
@@ -150,7 +150,8 @@ export async function roster(panel,back,note,account,tab="friends"){
     const signed=await resume();
     if(!marker.isConnected) return;
     if(!signed) return panel("<b>My friends</b><small>Sign in to send and receive requests.</small>",[["City account",account],leave]);
-    const rows=await friendAction("list");
+    if(tab==="add") return draw([]);
+    const rows=(await pending) || await friendAction("list");
     if(marker.isConnected) draw(rows);
   }catch{
     if(marker.isConnected) panel("<b>Connect to check friend requests</b>",[["Retry",refresh],leave]);

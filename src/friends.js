@@ -27,6 +27,11 @@ function download(token){
 export function friendsMenu(state,panel,close,note,section){
   const back=section==="account"?close:()=>friendsMenu(state,panel,close,note);
   const done=["Done",close];
+  function city(){
+    const current=typeof state==="function"?state():state;
+    if(!current) note("Play and save your city first.");
+    return current;
+  }
   const run=fn=>async()=>{
     try{await fn();}
     catch(e){if(e.name!=="AbortError") note("Could not finish. Check the invitation or connection.");}
@@ -86,7 +91,7 @@ export function friendsMenu(state,panel,close,note,section){
       const button=document.createElement("button");
       button.textContent=link?"Link Google account":"Sign in with Google";
       button.onclick=async()=>{
-        if(!save(state)) return note("Save failed. Free up space before signing in.");
+        if(typeof state!=="function" && !save(state)) return note("Save failed. Free up space before signing in.");
         button.disabled=true;
         try{await cloud.beginGoogle(link);}
         catch(e){
@@ -146,7 +151,9 @@ export function friendsMenu(state,panel,close,note,section){
     panel("<b>"+(cloud.guest()?"Guest account":cloud.linkedGoogle()?"Google linked":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
       ...(cloud.linkedGoogle() && !cloud.guest() ? [["Set email password",passwordMenu]] : []),
       ["Publish city",run(async()=>{
-        const code=await cloud.publish(await encodeVisit(state));
+        const town=city();
+        if(!town) return;
+        const code=await cloud.publish(await encodeVisit(town));
         invite(base()+"#friend="+code);
         document.querySelector("#panel b").textContent="Friend ID · "+code;
       })],
@@ -157,7 +164,7 @@ export function friendsMenu(state,panel,close,note,section){
       })],
       ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);cloudMenu();note("Friend ID disabled");})],
       ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
-        ["Back up",run(async()=>{await cloud.backup(state);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
+        ["Back up",run(async()=>{const town=city();if(!town) return;await cloud.backup(town);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
       ["Restore",run(async()=>{
         const data=await cloud.restore();
         if(!data) return note("No cloud backup yet");
@@ -180,7 +187,8 @@ export function friendsMenu(state,panel,close,note,section){
     if(marker?.isConnected) cloudMenu();
   });
   if(section==="account") return openAccount();
-  const list=tab=>()=>roster(panel,back,note,openAccount,tab);
+  let pending;
+  const list=tab=>()=>roster(panel,back,note,openAccount,tab,pending);
   panel("<b>Friends</b><small>Use your BH ID for friend requests. Snapshots are for visits only.</small>",[
     ...(cloud.configured?[
       ["Add friend",list("add")],["Show friends",list("friends")],["Requests",list("requests")],
@@ -188,18 +196,22 @@ export function friendsMenu(state,panel,close,note,section){
     ]:[]),
     ["Visit a city",join],
     ["Share snapshot",run(async()=>{
-      const token=await encodeVisit(state);
+      const town=city();
+      if(!town) return;
+      const token=await encodeVisit(town);
       invite(base()+"#visit="+token,token);
     })],["Back",close]
   ]);
   if(cloud.configured && navigator.onLine){
     const button=[...document.querySelectorAll("#panel button")].find(b=>b.textContent==="Requests");
-    cloud.resume().then(async signed=>{
-      if(!signed || !button?.isConnected) return;
-      const rows=await cloud.friendAction("list");
+    const request=cloud.resume().then(signed=>signed?cloud.friendAction("list"):null);
+    pending=request;
+    request.then(rows=>{
+      if(!rows || !button?.isConnected) return;
       const count=rows.filter(r=>r.state==="incoming").length;
       if(count && button.isConnected) button.textContent="Requests · "+count+" new";
     }).catch(()=>{});
+    setTimeout(()=>{pending=null;},10000);
   }
 }
 export function saveOnExit(){if(current) save(current());}

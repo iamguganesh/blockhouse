@@ -1,4 +1,7 @@
 import "./install.js";
+import {friendsMenu} from "./friends.js";
+import {load} from "./sim.js";
+import {renderPanel} from "./panel.js";
 import "./offline.js";
 import {harbour} from "./harbour.js";
 import {decodeVisit} from "./visits.js";
@@ -19,7 +22,33 @@ picture.alt="";
 picture.src=URL.createObjectURL(new Blob([harbour()],{type:"image/svg+xml"}));
 document.getElementById("harbour").append(picture);
 let game;
+// Home navigation should never initialize WebGL or normalize a save just
+// to read a friend request. Load the save only for city-specific actions.
+function homeFriends(){
+  launch.hidden=true;
+  const message=document.getElementById("note");
+  let timer;
+  function notice(text){
+    clearTimeout(timer);
+    message.textContent=text;
+    timer=setTimeout(()=>{message.textContent="";},3500);
+  }
+  function back(){
+    clearTimeout(timer);
+    message.textContent="";
+    renderPanel();
+    launch.hidden=false;
+  }
+  function page(html,buttons){
+    if(!launch.hidden || game) return;
+    renderPanel(html,buttons);
+    document.body.classList.add("inPage");
+    document.getElementById("panel").scrollTop=0;
+  }
+  friendsMenu(load,page,back,notice);
+}
 async function start(destination){
+  if(!game && destination==="Friends") return homeFriends();
   if(game){
     launch.hidden=true;
     return game.openPage(destination);

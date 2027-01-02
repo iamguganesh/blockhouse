@@ -1,3 +1,4 @@
+import {renderPanel} from "./panel.js";
 import {planRamp,foundation,rampSnap,endIssue,reserved,rampDepends} from "./flyover.js";
 import {spanIssue,minSpan} from "./express.js";
 import {dispatchExport} from "./dispatch.js";
@@ -2145,21 +2146,7 @@ function showInterior() {
 }
 function panel(html, actions = []) {
   roomWatch=null;
-  document.body.classList.remove("inPage");
-  const p = $("panel");
-  if (!html) delete p.dataset.catalog;
-  p.hidden = !html;
-  p.innerHTML = html || "";
-  if (!html) return;
-  const row = document.createElement("div");
-  for (const [label, fn, off] of actions) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.disabled = !!off;
-    b.onclick = fn;
-    row.append(b);
-  }
-  p.append(row);
+  renderPanel(html,actions);
 }
 let demolishing = false, stroke=null;
 const selectedSites=new Map(), brushMarks=new THREE.Group();
@@ -6402,7 +6389,8 @@ function settingsPage(){
   connection();
 }
 function explorePage(){
-  page("<b>Explore</b><small>"+townName(state)+"</small>",[
+  close();
+  panel("<b class=tripList>Explore</b><small>"+townName(state)+"</small>",[
     ["Live trips",districtTrips],
     ["Street news",streetNews],
     ["Reports",()=>cityReports()],
@@ -6418,8 +6406,7 @@ function friendsPage(){
 }
 export function openPage(name){
   if(visiting) return;
-  if(name==="Friends") friendsPage();
-  if(name==="Explore") explorePage();
+  if(name==="Friends") friendsMenu(state,page,()=>{close();$("launch").hidden=false;},note);
   if(name==="Settings") settingsPage();
 }
 function menuPage(){
@@ -7906,6 +7893,7 @@ for (const [t, fn] of [
   ["⟲", () => (yaw -= Math.PI / 4)],
   ["⟳", () => (yaw += Math.PI / 4)],
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],
+  ...(!visiting?[["Explore",explorePage]]:[]),
   ["Hide",hideUI],
   ["Skyline", () => {
     close();
