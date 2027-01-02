@@ -1,3 +1,4 @@
+import {dripCost,dripWater,farmStatus} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
@@ -460,7 +461,7 @@ const land = new THREE.Mesh(
 land.receiveShadow = true;
 const world = new THREE.Group();
 const selectCity=cityWindow(scene,box2);
-const visibleShows=[];
+const visibleShows=[], visibleFarms=[];
 const carBounds=new THREE.Sphere(new THREE.Vector3(),5);
 const incident=streetScene(scene);
 const cloudVeil=document.createElement("div");
@@ -543,6 +544,7 @@ function trimFoliage(now) {
 }
 function updateVisibleLots() {
   visibleShows.length=0;
+  visibleFarms.length=0;
   const origin=film.active?film.camera.position:target;
 
   for (const g of world.children) {
@@ -564,6 +566,10 @@ function updateVisibleLots() {
             (!m.userData.small &&
               Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65);
       });
+    }
+    if(g.userData.field){
+      if((film.active || cam.zoom>=.65) && d2<1225) visibleFarms.push(g);
+      else g.userData.field(g.userData.owner,state.clock,false);
     }
     if(g.userData.animateShow) {
       if(d2<1225) visibleShows.push(g);
@@ -5509,11 +5515,17 @@ function refresh() {
       ]);
       if (o.investor) html += " · " + o.investor;
     }
-    if (o.type === "farm")
-      html +=
-        "<small>Harvest · " +
-        (o.harvest || 0) +
-        " kg/day · Best in autumn, lowest in winter · Supplies connected shops</small>";
+    if (o.type === "farm"){
+      html+="<small><b>"+farmStatus(o,state.clock)+"</b> · "+(o.harvest||0)+" kg/day"+
+        "<br>Combine 06–10 · Tractor 11–16 · +25% yield included"+
+        "<br>Shops collect at 10:00 · Peak harvest in autumn</small>";
+      if(o.drip) html+="<small>Drip irrigation · "+(o.irrigated?
+        "Active · +20% yield · "+dripWater+" L/day":"Waiting for spare water or service")+"</small>";
+      else {
+        html+="<small>Drip irrigation adds 20% yield using "+dripWater+" L/day of spare water.</small>";
+        actions.push(["Install drip · "+cash(dripCost),pay(dripCost,()=>{o.drip=true;})]);
+      }
+    }
     if (o.type === "store" && !needed("farm"))
       html +=
         "<small>Local produce · " +
@@ -7467,6 +7479,8 @@ renderer.setAnimationLoop((now) => {
   }
   badges.render(cam,now,!!(overviewMode() || film.active || state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage(now);
+  for(const farm of visibleFarms)
+    farm.userData.field(farm.userData.owner,clock,true);
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);
   skyMotion(reduced ? 0 : now * 0.001, light, clock);
   if(film.active) {

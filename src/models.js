@@ -1,3 +1,4 @@
+import {farmView} from "./farmView.js";
 import { houseSize } from "./houseBase.js";
 import { compactHome, compactWorkplace } from "./compact.js";
 import { tree } from "./trees.js";
@@ -1087,16 +1088,22 @@ export function model(o, exits = [], profile) {
     add(b, 0x926344, 0, -0.45, 0, w, 1, d);
     const field = sub(b, 0, 0.08, 0);
     field.scale.set(w / 6, Math.min(1, w / 4, d / 4), d / 5);
-    for (let i = 0; i < 8; i++) {
-      const x = -2.62 + i * 0.75;
-      const len = i < 4 ? 2.3 : 4.55;
+    farmView(field,g);
+    for(let i=0;i<6;i++) {
+      const x=.8+Math.floor(i/3)*1.36+(i%3-1)*.355;
+      add(field,0x75482d,x,0,.36,.294,.024,2.53);
+    }
+    // Leave the barn approach clear for machinery and pickup.
+    for (let i = 0; i < 2; i++) {
+      const x = -.68 + i * .41;
+      const len = 2.3;
       add(
         field,
         i % 2 ? 0x779232 : 0x98b342,
         x,
         0.12,
         2.29 - len / 2,
-        0.56,
+        0.34,
         0.25,
         len,
       );
@@ -1124,8 +1131,8 @@ export function model(o, exits = [], profile) {
         0.15,
         2.08,
       ).rotation.z = -sign * 0.52;
-    add(field, 0xd8ddcf, -0.35, 0.91, -1.53, 0.67, 1.82, 0.67, pole);
-    add(field, 0x586572, -0.35, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
+    add(field, 0xd8ddcf, -0.41, 0.91, -1.53, 0.67, 1.82, 0.67, pole);
+    add(field, 0x586572, -0.41, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
     return g;
   }
   // Keep the path level with the entrance at one end and curb at the other.
@@ -1870,7 +1877,7 @@ export function batch(root, highway = false) {
   const groups = new Map(),
     inv = root.matrixWorld.clone().invert();
   root.traverse((m) => {
-    if (!m.isMesh || m.userData.own || m.userData.load) return;
+    if (!m.isMesh || m.userData.own || m.userData.load || m.userData.fieldRow) return;
     const key = [
       // Cull long runs of highway furniture in sections.
       highway ? Math.floor(m.position.x / 72) : 0,

@@ -1,5 +1,5 @@
 import { sewage } from "./sewage.js";
-import { seasonIndex } from "./climate.js";
+import { farmYield, dripWater } from "./farming.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
 import { funding, department, privateLot } from "./economy.js";
@@ -218,6 +218,20 @@ export function routeUtilities(s) {
         (o.environment?.air || 0) / 100,
     );
   }
+  // Irrigation is interruptible. Domestic and business water is reserved first.
+  for (const [farm,grid] of markets) if(farm.type==="farm"){
+    farm.irrigated=false;
+    if(!farm.drip || !grid || !farm.connected || !farm.cond || farm.abandoned ||
+       remaining(grid,"water")<dripWater) continue;
+    let need=dripWater;
+    for(const tower of grid.water){
+      const take=Math.min(need,tower.capacity-tower.used);
+      tower.used+=take;
+      need-=take;
+      if(!need) break;
+    }
+    farm.irrigated=true;
+  }
   sewage(s);
   produceNetworks.set(s, markets);
   updateHarvest(s);
@@ -230,13 +244,7 @@ export function updateHarvest(s) {
   for (const [, grid] of markets) if (grid) grid.harvest = grid.orders = 0;
   for (const [o, grid] of markets) {
     if (o.type === "farm") {
-      const workers = Math.min(o.jobs, (o.staff || 0) + (o.localStaff || 0));
-      o.harvest =
-        o.connected && o.cond && !o.abandoned
-          ? Math.round(
-              workers * [12, 15, 18, 6][seasonIndex(s.day || 1)] * o.level,
-            )
-          : 0;
+      o.harvest=farmYield(o,s.day);
       if (grid) grid.harvest = (grid.harvest || 0) + o.harvest;
     }
     if (o.type === "store") {

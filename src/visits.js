@@ -20,7 +20,7 @@ function locationOf(o){
 function site(o){
   check(typeof o.type==="string" && Object.hasOwn(ITEMS,o.type) && o.type!=="parking");
   const q={type:o.type,...locationOf(o)};
-  for(const key of ["wide","bridge","tunnel","feeder","generator","regional","terrace","rich","infill"])
+  for(const key of ["drip","wide","bridge","tunnel","feeder","generator","regional","terrace","rich","infill"])
     if(o[key]===true) q[key]=true;
   if(["road","path"].includes(q.type)) q.len=number(o.len,.01,500);
   for(const k of ["lotW","lotD"]) if(o[k]) q[k]=number(o[k],.1,60);
