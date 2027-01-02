@@ -6284,7 +6284,7 @@ function electionDesk() {
       electionDesk();
     }, !open || !eligible || visiting]]),
     ...(state.election ? [["History",electionHistory]] : []),
-    ["Back", ()=>$("menu").click()], ["Done", close]
+    ["Back", explorePage], ["Done", close]
   ]);
 }
 function streetNews(){
@@ -6316,7 +6316,7 @@ function streetNews(){
       }
     }]]:[]),
     ...(!e && history[0]?.road?[["Show last location",()=>locateStreet({...history[0],type:"road",a:0,len:5})]]:[]),
-    ["Back",()=>$("menu").click()]
+    ["Back",explorePage]
   ]);
 }
 function page(html,actions){
@@ -6332,13 +6332,13 @@ $("unhide").onclick=()=>{
   document.body.classList.remove("cleanView");
   $("unhide").hidden=true;
 };
-function settingsPage(back=menuPage){
+function settingsPage(back=close,title="Settings"){
   settings(state,page,back,note,value=>{
     state.graphics=value;
     resolutionScale=1;
     resize();
     save(state);
-  });
+  },title);
 }
 function gameOptions(){
   page("<b>Game options</b>",[
@@ -6380,36 +6380,6 @@ function gameOptions(){
         ]),
     ],
     ...installOptions(page,gameOptions,note),
-    ["Back",menuPage]
-  ]);
-}
-function explorePage(){
-  close();
-  panel("<b class=tripList>Explore</b><small>"+townName(state)+"</small>",[
-    ["Live trips",districtTrips],
-    ["Street news",streetNews],
-    ["Reports",()=>cityReports()],
-    ["Region · "+townName(state),regionDesk],
-    ["Election",electionDesk],
-    ["Auto repairs",maintenanceDesk],
-    ["Skyline",()=>{close();film.open(state);lastView=null;}],
-    ["Back",menuPage],["Return to city",close]
-  ]);
-}
-function friendsPage(){
-  friendsMenu(state,page,menuPage,note);
-}
-export function openPage(name){
-  if(visiting) return;
-  if(name==="Friends") friendsMenu(state,page,()=>{close();$("launch").hidden=false;},note);
-  if(name==="Settings") settingsPage(()=>{close();$("launch").hidden=false;});
-}
-function menuPage(){
-  close();
-  page("<b>Menu</b><small>"+townName(state)+" · Autosave on</small>",[
-    ["Return to city",close],
-    ["Friends",friendsPage],["Explore",explorePage],["Settings",()=>settingsPage()],["Game options",gameOptions],
-    ["Hide UI",()=>{close();hideUI();}],
     ...(currentOffer(state)?[["Home offer",()=>showOffer(state.homeOffer)]]:[]),
     ...undoOptions(),
     ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
@@ -6429,10 +6399,37 @@ function menuPage(){
         } else note("No saved game");
       },
     ],
-    ["Home screen",()=>{close();$("launch").hidden=false;}]
+    ["Back",explorePage]
   ]);
 }
-$("menu").onclick=menuPage;
+function explorePage(){
+  close();
+  panel("<b class=tripList>Explore</b><small>"+townName(state)+"</small>",[
+    ["Live trips",districtTrips],
+    ["Street news",streetNews],
+    ["Reports",()=>cityReports()],
+    ["Region · "+townName(state),regionDesk],
+    ["Election",electionDesk],
+    ["Auto repairs",maintenanceDesk],
+    ["Game options",gameOptions],
+    ["Home screen",()=>{close();$("launch").hidden=false;}],
+    ["Return to city",close]
+  ]);
+}
+export function openPage(name){
+  if(visiting) return;
+  if(name==="Friends") friendsMenu(state,page,()=>{close();$("launch").hidden=false;},note);
+  if(name==="Settings") settingsPage(()=>{close();$("launch").hidden=false;});
+}
+$("menu").onclick=()=>{close();settingsPage(close,"Menu");};
+$("cityFriends").onclick=()=>{close();friendsMenu(state,page,close,note);};
+$("cityExplore").onclick=explorePage;
+$("cameraToggle").onclick=()=>{
+  const collapsed=$("view").classList.toggle("collapsed");
+  $("cameraToggle").setAttribute("aria-expanded",String(!collapsed));
+  $("cameraToggle").setAttribute("aria-label",collapsed?"Expand camera controls":"Collapse camera controls");
+  $("view").scrollTop=0;
+};
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function tap(x, y) {
@@ -7888,9 +7885,8 @@ for (const [t, fn] of [
   ["⟲", () => (yaw -= Math.PI / 4)],
   ["⟳", () => (yaw += Math.PI / 4)],
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],
-  ...(!visiting?[["Explore",explorePage]]:[]),
   ["Hide",hideUI],
-  ["Skyline", () => {
+  ["View", () => {
     close();
     film.open(state);
     lastView=null;

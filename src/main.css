@@ -1949,3 +1949,23 @@ body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
 #peopleList input[type=checkbox] {width:20px;height:20px;accent-color:#126958}
 #peopleList[aria-busy=true] {height:60px;background:#fff8;border-radius:14px}
 #panel button.googleSign {display:block;background:white;border:1px solid #b4cccb;border-radius:50%;width:54px;height:54px;margin:20px auto;padding:12px}
+
+#cityShortcuts {
+  position:fixed;z-index:1;left:8px;top:calc(128px + env(safe-area-inset-top));
+  display:flex;gap:5px;padding:4px;background:#142b3bf2;
+  border:1px solid #ffffff25;border-radius:15px;box-shadow:0 4px 18px #122d4152;
+}
+#cityShortcuts button {
+  display:grid;justify-items:center;gap:3px;padding:6px 9px;background:transparent;
+  color:#effaff;font-size:12px;box-shadow:none;
+}
+#cityShortcuts svg,#cameraToggle svg {
+  display:block;width:21px;height:21px;margin:auto;stroke:currentColor;stroke-linecap:round;
+  stroke-linejoin:round;stroke-width:2;fill:none;color:#91f3d2;
+}
+#cityShortcuts button:hover {background:#255574}
+#view #cameraToggle {position:sticky;top:0;min-width:40px;min-height:36px;background:#18364a;flex:none}
+#view.collapsed button:not(#cameraToggle),body.filming #cityShortcuts,body.zoning #cityShortcuts {display:none}
+#view.collapsed #cameraToggle svg {transform:rotate(180deg)}
+@media(min-width:960px){#cityShortcuts{top:95px;left:14px}}
+@media(max-height:550px){#cityShortcuts{top:calc(115px + env(safe-area-inset-top))}}

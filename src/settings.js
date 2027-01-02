@@ -8,8 +8,8 @@ export function preferredGraphics(){
     if(levels.includes(value)) return value;
   }catch{}
 }
-export function settings(state,page,back,note,apply){
-  const home=()=>page("<b>Settings</b>",[
+export function settings(state,page,back,note,apply,title="Settings"){
+  const home=()=>page("<b>"+title+"</b>",[
     ["Graphics",graphics],["Account",()=>friendsMenu(state,page,home,note,"account")],["Back",back]
   ]);
   function graphics(){
