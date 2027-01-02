@@ -27,7 +27,7 @@ function run(s, n) {
 }
 test("ice cream service is seasonal, ends at closing and needs a clear curb", () => {
   for (const [day, clock, weather] of [
-    [91, 19, "Clear"],
+    [301, 19, "Clear"],
     [119, 21, "Snow"],
     [31, 19, "Rain"],
     [40, 14, "Clear"],

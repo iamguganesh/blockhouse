@@ -75,9 +75,12 @@ export const pavementMaterial = new THREE.MeshLambertMaterial({
 });
 // The same shader covers pavement and markings. Sample lamps at build time
 // and vary shared uniforms as daylight and weather change.
+import {streetCrew} from "./winter.js";
+const snowLine={value:2};
 const rainfall = {value:0};
 const roadSky = {value:new THREE.Vector3()};
-export function roadWeather(weather,light,dt,time) {
+export function roadWeather(weather,light,dt,time,clock=24) {
+  snowLine.value=clock>=24?2:Math.max(0,Math.min(1,(clock-5)/2));
   const sky=roadSky.value;
   sky.x=THREE.MathUtils.smoothstep(1-light,0.14,0.92);
   sky.y=THREE.MathUtils.damp(sky.y,weather==="Rain"?1:0,weather==="Rain"?0.55:0.075,dt);
@@ -85,11 +88,12 @@ export function roadWeather(weather,light,dt,time) {
   rainfall.value=THREE.MathUtils.damp(rainfall.value,weather==="Rain"?1:0,0.85,dt);
 }
 pavementMaterial.onBeforeCompile = shader => {
+  shader.uniforms.snowLine=snowLine;
   shader.uniforms.roadSky=roadSky;
   shader.uniforms.rainfall=rainfall;
-  shader.vertexShader="attribute float pavingType; varying float pavingId; attribute vec4 street,drain; varying vec4 road,gutter;\n"+shader.vertexShader
-    .replace("#include <begin_vertex>","#include <begin_vertex>\nroad=street; gutter=drain; pavingId=pavingType;");
-  shader.fragmentShader="uniform vec3 roadSky; uniform float rainfall; varying float pavingId; varying vec4 road,gutter;\n"+shader.fragmentShader
+  shader.vertexShader="attribute vec2 cover; varying vec2 layer; attribute float pavingType; varying float pavingId; attribute vec4 street,drain; varying vec4 road,gutter;\n"+shader.vertexShader
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nlayer=cover; road=street; gutter=drain; pavingId=pavingType;");
+  shader.fragmentShader="uniform float snowLine; varying vec2 layer; uniform vec3 roadSky; uniform float rainfall; varying float pavingId; varying vec4 road,gutter;\n"+shader.fragmentShader
     .replace("#include <opaque_fragment>",`
       float lamp=road.z*roadSky.x;
       vec3 amber=vec3(1.,.755,.515);
@@ -167,6 +171,19 @@ pavementMaterial.onBeforeCompile = shader => {
             (vec3(.77,.91,1.)*(1.-.80*roadSky.x)+lamp*amber);
         }
       }
+      if(road.w>0. && layer.x>=0.){
+        float grain=.5+.5*sin(road.x*16.+sin(road.y*9.));
+        if(snowLine<=1.){
+          float snow=smoothstep(snowLine-.006,snowLine+.006,layer.x);
+          float edge=smoothstep(.93,1.05,road.w);
+          float coverAmount=max(snow,edge*.78);
+          outgoingLight=mix(outgoingLight,vec3(.73,.83,.91)*(.94+.06*grain-.76*roadSky.x)+lamp*amber*.37,coverAmount);
+        }else if(layer.y>.45){
+          float ripple=sin(dot(road.xy,vec2(3.,8.))+roadSky.z*3.+grain*.4);
+          vec3 pool=vec3(.135,.29,.36)*(.94+.17*ripple-.65*roadSky.x)+lamp*amber*.27;
+          outgoingLight=mix(outgoingLight,pool,.64+.21*layer.y);
+        }
+      }
       #include <opaque_fragment>`);
 };
 export function lampExposure(x,z,lights) {
@@ -183,12 +200,13 @@ export function lampExposure(x,z,lights) {
 export function pavement(o, profile, preview) {
   const rows = sections(o, profile),
     positions = [],
-    colors = [], street=[], drainage=[], patterns=[],
+    colors = [], cover=[], street=[], drainage=[], patterns=[],
     pattern = surfaces[o.surface]?.pattern || 0,
     indices = [];
   const c = Math.cos(o.a),
     s = Math.sin(o.a);
   function surface(x,z,wet,along=0,side=0) {
+    cover.push(o.tunnel?-1:along/(distances.at(-1)||1),0);
     patterns.push(wet ? pattern : 0);
     drainage.push(along,side,wet && !o.tunnel && spacing>=3 ? spacing : 0,0);
     street.push(o.x+c*x+s*z,o.z-s*x+c*z,lampExposure(x,z,profile?.lights),wet);
@@ -350,6 +368,8 @@ export function pavement(o, profile, preview) {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute("pavingType",new THREE.Float32BufferAttribute(patterns,1));
+  const layer=new THREE.Float32BufferAttribute(cover,2);
+  geo.setAttribute("cover",layer);
   geo.setAttribute("street",new THREE.Float32BufferAttribute(street,4));
   const drain = new THREE.Float32BufferAttribute(drainage,4);
   geo.setAttribute("drain",drain);
@@ -357,9 +377,16 @@ export function pavement(o, profile, preview) {
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, preview || pavementMaterial);
   // Only upload new flow values on a district capacity change.
-  let lastRate = 0;
+  mesh.userData.crew=streetCrew(o,rows,distances);
+  let lastRate = 0,lastDepth=0;
   mesh.onBeforeRender = () => {
     const rate = Math.round((o.drainRate || 0)*32)/32;
+    const depth=o.flooded ? Math.max(.5,(o.ponding||0)/4) : 0;
+    if(depth!==lastDepth){
+      for(let i=0;i<layer.count;i++) layer.setY(i,depth);
+      layer.needsUpdate=true;
+      lastDepth=depth;
+    }
     if (rate === lastRate) return;
     lastRate = rate;
     for(let i=0;i<drain.count;i++) drain.setW(i,rate);

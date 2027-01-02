@@ -5,7 +5,7 @@ import { seeking } from "./dailyLife.js";
 import { tileAt } from "./land.js";
 import { homeDrive } from "./driveways.js";
 import { errandPlanner } from "./errands.js";
-import { shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
+import { foodShop, shops, shoppingNeed, specialty, shopOpen } from "./shops.js";
 import { arrangeDate, serveDate } from "./evening.js";
 import { nearby } from "./nearby.js";
 import { purchase } from "./commerce.js";
@@ -30,7 +30,7 @@ function walkNetwork(objects, lanes) {
   walkCache.set(objects, { key, cost });
   return cost;
 }
-import { wet } from "./climate.js";
+import { wet,seasonIndex,calendar,preparing } from "./climate.js";
 import { bankDistance } from "./river.js";
 import { admit, venues, showing, chair, seatsAt } from "./shows.js";
 import { festivalPlan } from "./festivals.js";
@@ -372,7 +372,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
   }
   if (hour >= 15 && p.plan==="In class" && !p.memorial && distance(home,p)>24) return [rest];
   const workplace = p.job && open.find((o) => o.id === p.job);
-  if (workplace && hour >= 8 && hour < (workplace.type === "store" ? 13 : 16)) {
+  if (workplace && !(workplace.type==="farm" && seasonIndex(s.day)===3) && hour >= 8 && hour < (workplace.type === "store" ? 13 : 16)) {
     const offset = ((p.id % 5) - 2) * 0.55;
     return [
       {
@@ -418,8 +418,18 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
     return [...plans,rest];
   }
   const wake = 6 + Math.floor(variety(p.id, s.day, "wake") * 3);
-  // Let shoppers make a short stop on the walk home. Keep long return
-  // trips on their original route, including the ride back from a shop.
+  const season=seasonIndex(s.day);
+  if(season===3 && hour<7) return [rest];
+  if(season===3 && hour>=15 && hour<17 && (p.age<18 || (p.id+s.day)%3===0)){
+    const side=p.id%2?1:-1;
+    return [{b:home,action:p.age<18?"Throwing snowballs":"Playing in snow",
+      point:local(home,side*Math.min(1,box2(home).w*.32),box2(home).d/2+.23),
+      why:"Playing outside before sunset"},rest];
+  }
+  if(season===1 && hour>=13 && hour<16) return [{...rest,why:"Keeping cool during the afternoon heat"}];
+  if(season===5 && (hour<9 || hour>=18)) return [{...rest,why:"Staying warm through the frost"}];
+  const stock=hour>=9 && hour<13 && p.age>=16 && p.shopped!==s.day && preparing(s,home) &&
+    open.find(o=>foodShop(o) && shopOpen(s,o));
   if(p.plan==="Shopping" && p.shopped===s.day && p.lastBinDay!==s.day &&
       !wet(s.weather) && distance(home,p)<18){
     const bin=open.filter(b=>b.type==="bin" && (b.waste||0)<binLimit(b) &&
@@ -428,7 +438,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
     if(bin) return [{b:bin,action:"Using street bin",why:"Throwing away the shopping wrapper"},rest];
   }
   if (
-    wet(s.weather) ||
+    (wet(s.weather) && !stock) ||
     hour < wake ||
     hour >= 22 ||
     (hour === 13 && (p.shopped === s.day || p.plan === "Shopping"))
@@ -439,7 +449,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
   // another district is worth a trip even after the city passes 60 objects.
   if (p.outing && p.dest===p.outing) return [rest];
   const shopping = hour >= 9 && hour < 13 && p.shopped !== s.day;
-  const need = shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
+  const need = stock ? specialty(stock) : shopping && shoppingNeed(p,s.day,open.filter(o => shopOpen(s,o)));
   const festival = hour >= 15 && hour < 20 && event(s);
   const plans = [];
   const e=s.streetEvent;
@@ -519,7 +529,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
       )
         continue;
       action = "Shopping";
-      why = shops.find(shop => shop.special === b.special)?.errand || "Picking up groceries";
+      why = stock ? "Stocking up for "+calendar(calendar(s.day).end).name : shops.find(shop => shop.special === b.special)?.errand || "Picking up groceries";
     } else if (t === "flat") {
       if (own) {
         action =
@@ -528,6 +538,16 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
             : hour >= 18
               ? "Taking tea on the porch"
               : "Watering porch plants";
+        if(season===0 && hour>=14 && hour<17){
+          action="Watering porch plants";
+          why="Helping the spring garden bloom";
+          score+=5;
+        }
+        if(season===2 && hour>=15 && hour<18){
+          action="Sweeping the steps";
+          why="Clearing fallen autumn leaves";
+          score+=7;
+        }
         score += hour < 9 || hour >= 19 ? 4 : -2;
         point = local(b, -0.8 + (p.id % 2 ? 0.5 : -0.5), 2.85);
       } else {
@@ -978,6 +998,8 @@ export function routines(s) {
         hour >= 21 || hour === 0 ||
         (previous?.type === "store" && hour >= 13) ||
         hour === 9 ||
+        (seasonIndex(s.day)===3 && (hour===15 || hour===17)) ||
+        (seasonIndex(s.day)===1 && hour===13) ||
         (hour === 15 && event(s)) ||
         (hour === 13 && p.shopped === s.day);
       if (
@@ -1237,6 +1259,10 @@ export function resolveVisits(s) {
           if (!purchase(s, b)) {
             p.activity = "Waiting";
             return;
+          }
+          if(foodShop(b) && calendar(s.day).end-s.day<=7){
+            const home=s.objects.find(o=>o.id===p.home);
+            if(home && preparing(s,home)) home.pantryUntil=calendar(s.day).end+6;
           }
           p.checkout = 0;
           p.snack = s.day;

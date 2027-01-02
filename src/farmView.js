@@ -99,8 +99,8 @@ export function farmView(field,root){
   root.userData.field=(o,clock,detail)=>{
     const active=o.harvest>0,shift=farmShift(clock);
     kit.visible=detail && !!o.drip;
-    overview.visible=!detail;
-    for(const row of crops) row.visible=detail;
+    overview.visible=!detail && !o.winter;
+    for(const row of crops) row.visible=detail && !o.winter;
     if(!detail){
       if(rig) rig.visible=false;
       return;

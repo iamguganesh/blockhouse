@@ -49,6 +49,7 @@ export function assess(s, election) {
     const park = near("park", 15);
     const local =
       18 +
+      (o.pantryUntil>=s.day ? 5 : 0) +
       22 * supplied("water") +
       22 * supplied("solar") +
       (o.clinic ? 10 : 0) +

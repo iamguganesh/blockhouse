@@ -55,10 +55,10 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
   assert.equal(home.supplies.water.received,360);
   assert.equal(farm.irrigated,false);
   assert.equal(farm.harvest,30);
-  s.day = 91;
+  s.day = 301;
   updateHarvest(s);
-  assert.equal(farm.harvest, 15);
-  assert.equal(shop.localShare, 0.625);
+  assert.equal(farm.harvest, 0);
+  assert.equal(shop.localShare, 0);
   farm.cond = 0;
   routeUtilities(s);
   assert.equal(shop.localShare, 0);

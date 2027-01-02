@@ -43,7 +43,7 @@ const palettes = [
 const fir = [0x143b37, 0x286248, 0x689351];
 let season = 0;
 function recolor({geo, pine, tones}) {
-  const palette = pine && season !== 3 ? fir : palettes[season];
+  const palette = pine && season !== 3 ? fir : palettes[season===4?1:season===5?2:season];
   const [base, mid, tip] = palette.map(hex => new T.Color(hex));
   const color = new T.Color(), attr = geo.attributes.color;
   for (let i=0;i<tones.length;i++) {

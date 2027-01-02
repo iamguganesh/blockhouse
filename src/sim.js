@@ -33,7 +33,7 @@ export function normalize(s) {
     v: 4,
     serial: s.serial || 0,
     clock: s.clock ?? 8,
-    weather: s.weather || "Clear",
+    weather: forecast(s.day||1,Math.floor(s.clock??8)),
     graphics: s.graphics || "high",
     radius: s.radius ?? (s.v < 4 ? 70 : 22),
   });

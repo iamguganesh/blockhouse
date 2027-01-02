@@ -1,3 +1,4 @@
+import {seasonIndex} from "./climate.js";
 // Road circuits are also the underground catchments. Only circuits linked
 // to the highway can pump wastewater to the regional works outside town.
 const networks = new WeakMap();
@@ -15,6 +16,7 @@ export function pumpBuffer(objects,pump) {
 }
 export const pumpRate = 36000;
 export function sewage(s, advance=false) {
+  const monsoon=seasonIndex(s.day)===4;
   const groups=new Map();
   const total={discharge:0, stored:0, load:0, exported:0, capacity:0, backlog:0, runoff:0, affected:0};
   function district(id) {
@@ -29,7 +31,7 @@ export function sewage(s, advance=false) {
       area.capacity+=o.capacity;
       area.stations.push(o);
     } else if (o.type==="road" && o.drainId!=null && s.weather==="Rain") {
-      district(o.drainId).runoff+=o.len*(o.wide?80:44);
+      district(o.drainId).runoff+=o.len*(o.wide?80:44)*(monsoon?3:1);
     } else if (o.units || o.serviceDemand) {
       const area=district(o.marketId);
       const flow=o.units ? (o.population||0)*96 :
@@ -82,7 +84,8 @@ export function sewage(s, advance=false) {
     road.drainRate = area && road.cond !== 0 && area.capacity ?
       Math.min(1,area.capacity / Math.max(1,area.load+area.runoff)) : 0;
     if (advance && !road.highway && !road.bridge) {
-      const rain = s.weather==="Rain" ? 1-road.drainRate : -1;
+      const rain = s.weather!=="Rain" ? -1 : road.drainRate===1 ? -1 :
+        (monsoon?1.5:1)*(1-road.drainRate);
       road.ponding = Math.max(0,Math.min(4,(road.ponding||0)+rain));
       road.flooded = road.ponding>=2;
     }

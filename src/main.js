@@ -89,7 +89,7 @@ import {
   sky,
   forecast, outlook,
   seasonIndex,
-  seasonDays,
+  warning,advice,announce,
   daySeconds,
   symbols,
 } from "./climate.js";
@@ -461,6 +461,9 @@ const land = new THREE.Mesh(
 land.receiveShadow = true;
 const world = new THREE.Group();
 const selectCity=cityWindow(scene,box2);
+import {winterCover} from "./winter.js";
+let plowing=false;
+const visibleStreets=[];
 const visibleShows=[], visibleFarms=[];
 const carBounds=new THREE.Sphere(new THREE.Vector3(),5);
 const incident=streetScene(scene);
@@ -545,6 +548,7 @@ function trimFoliage(now) {
 function updateVisibleLots() {
   visibleShows.length=0;
   visibleFarms.length=0;
+  visibleStreets.length=0;
   const origin=film.active?film.camera.position:target;
 
   for (const g of world.children) {
@@ -566,6 +570,13 @@ function updateVisibleLots() {
             (!m.userData.small &&
               Math.max(m.scale.x, m.scale.y, m.scale.z) > 0.65);
       });
+    }
+    if(g.userData.clearSnow){
+      if((film.active || cam.zoom>=.52) && d2<3600){
+        visibleStreets.push(g);
+        if(!plowing) g.userData.clearSnow(0,false);
+      }
+      else g.userData.clearSnow(0,false);
     }
     if(g.userData.field){
       if((film.active || cam.zoom>=.65) && d2<1225) visibleFarms.push(g);
@@ -756,7 +767,12 @@ function updateRoads() {
   const net = through.net();
   const event=streetEvent(state);
   incident(event);
-  streetAlert.hidden=!event || visiting;
+  const flood=!event && state.objects.find(o=>o.type==="road" && o.flooded);
+  streetAlert.hidden=(!event && !flood) || visiting;
+  if(flood){
+    streetAlert.textContent="Flood · "+(tileAt(flood.x,flood.z)?.name || "Town")+" · Show";
+    streetAlert.onclick=()=>locateStreet(flood);
+  }
   if(event){
     const {road,end,kind}=event;
     const remaining=Math.ceil(end-state.day*24-state.clock);
@@ -1381,7 +1397,9 @@ function resize() {
 const updates = new WeakMap();
 function updateHistory() {
   close();
-  panel('<b>Town news</b><section id="townNews"></section>', [
+  const {next,left}=warning(state);
+  panel('<b>Town news</b><small>'+next.name+' begins in '+left+' days · Year '+next.year+' · Month '+next.month+' · Day 1</small><section id="townNews"></section>', [
+    ["Season forecast",weatherDesk],
     ["Reports", () => cityReports()],
     ["Close", close],
   ]);
@@ -1932,7 +1950,7 @@ function hud() {
       ? "☾"
       : symbols[state.weather]) +
     " " +
-    sky(state.day, state.clock).season +
+    sky(state.day, state.clock).season + (warning(state).ready && !warning(state).announced ? " 📣" : "") +
     " " +
     event(state);
   $("manage").classList.toggle(
@@ -5516,10 +5534,12 @@ function refresh() {
       if (o.investor) html += " · " + o.investor;
     }
     if (o.type === "farm"){
-      html+="<small><b>"+farmStatus(o,state.clock)+"</b> · "+(o.harvest||0)+" kg/day"+
-        "<br>Combine 06–10 · Tractor 11–16 · +25% yield included"+
+      html+="<small><b>"+farmStatus(o,state.clock)+"</b> · "+(o.harvest||0)+" kg/day</small>";
+      if(!o.winter) html+="<small>"+
+        "Combine 06–10 · Tractor 11–16 · +25% yield included"+
         "<br>Shops collect at 10:00 · Peak harvest in autumn</small>";
-      if(o.drip) html+="<small>Drip irrigation · "+(o.irrigated?
+      if(o.winter) html+="<small>Equipment parked until spring</small>";
+      else if(o.drip) html+="<small>Drip irrigation · "+(o.irrigated?
         "Active · +20% yield · "+dripWater+" L/day":"Waiting for spare water or service")+"</small>";
       else {
         html+="<small>Drip irrigation adds 20% yield using "+dripWater+" L/day of spare water.</small>";
@@ -6765,6 +6785,17 @@ function weatherDesk() {
     String(Math.floor(h)).padStart(2, "0") +
     ":" +
     String(Math.floor((h % 1) * 60)).padStart(2, "0");
+  const {period,next:upcoming,left,ready,announced}=warning(state);
+  const homes=state.objects.filter(o=>o.units && o.population);
+  const stocked=homes.filter(o=>o.pantryUntil>=state.day).length;
+  const flooded=state.objects.filter(o=>o.type==="road" && o.flooded);
+  const report="<small>Year "+period.year+" · "+period.count+" seasons · "+advice[period.id]+"</small>"+
+    "<b>Next · "+upcoming.name+" in "+left+(left===1?" day":" days")+"</b>"+
+    "<small>Year "+upcoming.year+" · Month "+upcoming.month+" · Day 1 · "+advice[upcoming.id]+"</small>"+
+    "<small>"+(announced?"Announced · Residents can stock up at food shops.":ready?
+      "Announce now to start food shopping early.":"Announcements open 7 days before the change.")+
+    " Food reserves · "+stocked+"/"+homes.length+" occupied buildings · +5 satisfaction while stocked</small>"+
+    (flooded.length?"<strong>Flooded streets · "+flooded.length+"</strong>":"");
   const changes = outlook(state.day, state.clock, state.weather);
   const next = changes.slice(0,4).map(({hour,tomorrow,weather}) =>
     "<span>" + (tomorrow ? "Tomorrow<br>" : "Today<br>") + fmt(hour) +
@@ -6780,9 +6811,9 @@ function weatherDesk() {
       "°C · " +
       state.weather +
       "</strong><small>Day " +
-      (((state.day - 1) % seasonDays) + 1) +
+      (state.day-period.start+1) +
       " of " +
-      seasonDays +
+      period.days +
       " · Sunrise " +
       fmt(sunrise) +
       " · Sunset " +
@@ -6792,13 +6823,22 @@ function weatherDesk() {
       "</div><small>" +
       {
         Fog: "Ferries wait for visibility to improve.",
-        Snow: "Residents shelter indoors. Outdoor festivals wait.",
+        Snow: "Children play in the snow from 15:00 to 17:00.",
         Rain: "Residents seek shelter. Riverfront properties face flood risk.",
         Cloudy: "Cloud cover softens the sunlight.",
         Clear: "Clear skies for walks and outdoor events.",
       }[state.weather] +
-      "</small>",
+      "</small>"+report,
     [
+      ...(!visiting && ready && !announced ? [["Announce "+upcoming.name,()=>{
+        if(announce(state)){
+          save(state);
+          hud();
+          weatherDesk();
+          note(upcoming.name+" announced · Residents are preparing");
+        }
+      }]]:[]),
+      ...(flooded.length?[["Show flood",()=>locateStreet(flooded[0])]]:[]),
       ["River ferry", () => riverDesk(true)],
       ["Town", () => overview()],
       ["Close", close],
@@ -6922,6 +6962,9 @@ function daily() {
   if (pollsOpen(state) && voterCount(state).eligible) note("Election day · Vote today in Menu → Election");
   if (state.nextDeath > priorDeaths)
     note(state.nextDeath - priorDeaths + " passed away · Reports → Deaths");
+  const {left,next,period}=warning(state);
+  if(left===7) note(next.name+" in 7 days · Month "+next.month+" · Tap weather to announce");
+  if(state.day===period.start) note(period.name+" begins · "+advice[period.id]);
   resetLines();
   save(state);
 }
@@ -7044,11 +7087,16 @@ renderer.setAnimationLoop((now) => {
     Object.values(state.economy.policies).some(Boolean)
   )
     if(!visiting) state.clock += (dt * speed * 24) / daySeconds;
-  if (h !== Math.floor(state.clock)) state.economy.lastDeposit = regionalHour(state);
+  if (h !== Math.floor(state.clock)) {
+    if(state.clock<24) state.weather=forecast(state.day,Math.floor(state.clock));
+    state.economy.lastDeposit = regionalHour(state);
+  }
   if (state.clock >= 24) daily();
   if (h !== Math.floor(state.clock)) hour();
   const clock = state.clock;
-  const snow = state.weather === "Snow";
+  const winter=seasonIndex(state.day)===3;
+  winterCover.value=winter?1:0;
+  const snow = winter;
   motionTime += dt * speed;
   if (!reduced) showPipes.flow(motionTime);
   weatherPass(speed ? dt : 0, state.weather, state.graphics === "low");
@@ -7314,6 +7362,7 @@ renderer.setAnimationLoop((now) => {
     p.simple =
       (state.graphics === "low" && cam.zoom < 1) ||
       Math.hypot(x - target.x, z - target.z) > 25;
+    if(p.activity==="Throwing snowballs" && b) m.rotation.y=b.a+(p.id%2?-1:1)*Math.PI/2;
     p.raining = state.weather === "Rain";
     if (!moving && toss(state, p, b, dt * speed)) {
       schedule(state);
@@ -7422,7 +7471,7 @@ renderer.setAnimationLoop((now) => {
     .setHex(0x9bbcff)
     .lerp(daySun, light)
     .lerp(gold, goldenHour * 0.96);
-  sun.intensity = 0.28 + light * (2.02 - 1.44 * cloudCover);
+  sun.intensity = 0.28 + light * (2.02 - 1.44 * cloudCover)*(winter?.56:1);
   for (const m of glowMats()) m.emissiveIntensity = (1 - light) * 1.18;
   cam.position.set(
     target.x + 250 * Math.sin(yaw) * Math.cos(pitch),
@@ -7449,7 +7498,7 @@ renderer.setAnimationLoop((now) => {
     : [];
   renderDispatch(dt * speed);
   traffic(dt * speed);
-  roadWeather(state.weather,light,dt*speed,reduced ? 0 : motionTime);
+  roadWeather(state.weather,light,dt*speed,reduced ? 0 : motionTime,winter?clock:24);
   pools.update(state, light, cam, through);
   sound.update(
     now,
@@ -7479,6 +7528,11 @@ renderer.setAnimationLoop((now) => {
   }
   badges.render(cam,now,!!(overviewMode() || film.active || state.hideBadges || build || demolishing || tracking || follow || screen));
   trimFoliage(now);
+  if(winter || plowing) {
+    const clearing=winter && clock>=5 && clock<7;
+    if(clearing || plowing) for(const g of visibleStreets) g.userData.clearSnow(clock,clearing);
+    plowing=clearing;
+  }
   for(const farm of visibleFarms)
     farm.userData.field(farm.userData.owner,clock,true);
   updateAtlas(now, state, pressure, target, yaw, cam, pitch);

@@ -1,4 +1,5 @@
-import { distributeCustomers, spendAt } from "./shops.js";
+import {preparing,calendar} from "./climate.js";
+import { distributeCustomers, spendAt, foodShop } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
 export const revenueNames = {
   tax: "Property & income tax",
@@ -221,11 +222,27 @@ export function tradingHour(s, h) {
   if (h === 17) levy(s, "bank", deposits * 0.001 * 0.1);
   for (const m of markets.values()) {
     if (m.homes.length && m.orders) {
+      // Residents without individual routes shop through the same local market.
+      if(h===11 && calendar(s.day).end-s.day<=7){
+        const sellers=m.shops.filter(foodShop);
+        let i=0;
+        for(const home of m.homes){
+          if(!sellers.length) break;
+          if(!preparing(s,home) || !home.units.some(u=>u.locals>0)) continue;
+          const shop=sellers[i%sellers.length];
+          if(purchase(s,shop)){
+            home.pantryUntil=calendar(s.day).end+6;
+            shop.unshownSales=(shop.checkoutStamp===s.day*24+h?(shop.unshownSales||0):0)+1;
+            shop.checkoutStamp=s.day*24+h;
+            if(++i>=sellers.length*4) break;
+          }
+        }
+      }
       const sales = distributeCustomers(m.homes, m.shops, workers, s.weather, h);
       for (const [shop,n] of sales) {
         if (n > 0 && purchase(s, shop, n)) {
+          shop.unshownSales = n+(shop.checkoutStamp===s.day*24+h ? (shop.unshownSales||0) : 0);
           shop.checkoutStamp = s.day * 24 + h;
-          shop.unshownSales = n;
         }
       }
     }

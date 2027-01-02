@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { forecast, outlook, sky, wet } from "./src/climate.js";
+import { seasonIndex,forecast, outlook, sky, wet } from "./src/climate.js";
 import {
   bankDistance,
   riverZ,
@@ -16,30 +16,31 @@ import { route } from "./src/life.js";
 
 test("seasons rotate and hourly forecasts survive reload", () => {
   assert.deepEqual(
-    [1, 31, 61, 91, 121].map((d) => sky(d, 12).season),
-    ["Spring", "Summer", "Autumn", "Winter", "Spring"],
+    [1, 61, 121, 181, 241, 301, 361].map((d) => sky(d, 12).season),
+    ["Spring", "Summer", "Monsoon", "Autumn","Frost","Winter", "Spring"],
   );
-  assert.ok(sky(31, 6).light > sky(91, 6).light);
+  assert.ok(sky(61, 6).light > sky(301, 6).light);
   assert.equal(sky(31, 23).phase, "Night");
-  assert.equal(forecast(91, 6), "Snow");
-  assert.ok(wet(forecast(91, 8)));
+  assert.equal(forecast(301, 6), "Snow");
+  assert.ok(wet(forecast(301, 8)));
   for (let d = 1; d <= 120; d++)
     for (let h = 0; h < 24; h++)
       assert.equal(forecast(d, h), forecast(d, h + 0.999));
 });
 test("rain has cloud cover, short showers and dry days between fronts", () => {
-  const totals = [0,0,0,0];
+  const totals = [0,0,0,0,0,0];
   let duration = 0, lastDay = -10, previous = "Clear";
   const firstYear = [];
   for (let d = 1; d <= 1200; d++) {
     for (let h = 0; h < 24; h++) {
       const weather = forecast(d,h);
       if (d <= 120) firstYear.push(weather);
+      if(seasonIndex(d)===4){ previous="Clear"; continue; }
       if (weather === "Rain") {
         if (!duration) {
           assert.equal(previous,"Cloudy");
           assert.ok(d - lastDay >= 2);
-          totals[Math.floor((d-1)/30)%4]++;
+          totals[seasonIndex(d)]++;
         }
         lastDay = d;
         assert.ok(++duration <= 6);

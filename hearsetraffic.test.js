@@ -15,7 +15,7 @@ function town() {
     r = make("road", 0, 0, 0, 32);
   s.objects.push(r, h, g);
   s.peak = 7500;
-  s.day = 91;
+  s.day = 301;
   s.weather = "Snow";
   h.units[0].occupied = true;
   settle(s);

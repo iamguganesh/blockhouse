@@ -788,7 +788,12 @@ function ribbon(g, o, width, color, off, lift) {
   m.userData.own = true;
   g.add(m);
 }
+import {snowRoofs} from "./winter.js";
 export function model(o, exits = [], profile) {
+  const g=buildModel(o,exits,profile);
+  return o.type==="flat" && !o.shell ? snowRoofs(g) : g;
+}
+function buildModel(o, exits, profile) {
   if (["factory", "company"].includes(o.type) && o.lotW >= 2 && !(o.lotW >= 5 && o.lotD >= 5)) {
     const g = model({ ...o, lotW: undefined, lotD: undefined });
     g.children[0].scale.set(
@@ -970,7 +975,12 @@ export function model(o, exits = [], profile) {
       }
       return g;
     }
-    g.add(pavement(o, profile));
+    const street=pavement(o,profile);
+    g.add(street);
+    g.userData.clearSnow=(clock,detail)=>{
+      const truck=street.userData.crew(clock,detail);
+      if(truck && !truck.parent) g.add(truck);
+    };
     return g;
   }
   if (t === "circle") {
@@ -2215,6 +2225,19 @@ export function gesture(m, p, partner, time, moving) {
       );
       tool.rotation.x = moving ? 0.14 * stride : 0;
     }
+  }
+  const throwing=!moving && p.activity==="Throwing snowballs";
+  if(throwing){
+    const t=(time*.56+p.id*.37)%1;
+    const ballMesh=m.userData.snowball??=add(m,0xf5fcff,0,0,0,.17,.17,.17,ball);
+    ballMesh.visible=t<.87;
+    ballMesh.position.set(.19,.92+3.6*t*(1-t)-.7*t,.16+2.1*t);
+    b.rotation.x=-2.6+Math.min(1,t*4)*2.3;
+    m.rotation.z=.12*beat;
+  }else if(m.userData.snowball) m.userData.snowball.visible=false;
+  if(!moving && p.activity==="Playing in snow"){
+    m.rotation.x=.3+.28*beat;
+    a.rotation.x=b.rotation.x=-.8;
   }
   if (!moving && p.activity === "Stretching by the fountain") {
     a.rotation.z = -2.1 - 0.65 * beat;

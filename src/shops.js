@@ -26,6 +26,7 @@ export function localSale(home, shop, stamp) {
 export function specialty(o) {
   return shops.find(s => s.special === o.special)?.special || "Grocer";
 }
+export const foodShop=o=>o.type==="store" && ["Grocer","Vegetable shop","Fruit shop","Bakery"].includes(specialty(o));
 export function shoppingNeed(p, day, stores) {
   if (p.errandDay !== day) {
     const available = new Set(stores.map(specialty));

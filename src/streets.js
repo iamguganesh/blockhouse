@@ -44,7 +44,9 @@ export function crossing(road) {
     ],
   };
 }
+import {seasonIndex} from "./climate.js";
 export function roadLoads(objects, population, hour, day) {
+  const snowy=seasonIndex(day)===3 && hour<7;
   const sources = objects.filter(
     (o) => o.units || ["store", "factory", "company", "farm"].includes(o.type),
   );
@@ -71,6 +73,7 @@ export function roadLoads(objects, population, hour, day) {
       (road.level || 1) *
       (road.wide ? 1.5 : 1) *
       Math.max(0.35, (road.cond ?? 100) / 100);
+    if (snowy && !road.tunnel) load+=capacity*2;
     if (road.flooded) load += capacity * 0.9;
     road.load = Math.round((100 * load * (peak ? 1.45 : 0.8)) / capacity);
     if (road.load > 100 || road.flooded) busy.push(road);

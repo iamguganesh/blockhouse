@@ -1,3 +1,4 @@
+import {seasonIndex} from "./climate.js";
 import { sewage } from "./sewage.js";
 import { farmYield, dripWater } from "./farming.js";
 import { planLine } from "./transit.js";
@@ -114,6 +115,7 @@ export function routeUtilities(s) {
               : s.peak >= 25
                 ? 6
                 : 1;
+  const season=seasonIndex(s.day);
   const parks = [],
     campuses = [],
     stops = [];
@@ -131,6 +133,8 @@ export function routeUtilities(s) {
       o.capacity = o.cond
         ? Math.round(
             utilities[o.type].capacity *
+              (season===1 && o.type==="water" ? .75 :
+               season===3 && o.type==="solar" && !o.generator ? .5 : 1) *
               (o.regional ? 5 : o.generator ? 2 : 1) *
               o.level *
               o.funding *
@@ -221,7 +225,7 @@ export function routeUtilities(s) {
   // Irrigation is interruptible. Domestic and business water is reserved first.
   for (const [farm,grid] of markets) if(farm.type==="farm"){
     farm.irrigated=false;
-    if(!farm.drip || !grid || !farm.connected || !farm.cond || farm.abandoned ||
+    if(season===3 || !farm.drip || !grid || !farm.connected || !farm.cond || farm.abandoned ||
        remaining(grid,"water")<dripWater) continue;
     let need=dripWater;
     for(const tower of grid.water){
@@ -244,6 +248,7 @@ export function updateHarvest(s) {
   for (const [, grid] of markets) if (grid) grid.harvest = grid.orders = 0;
   for (const [o, grid] of markets) {
     if (o.type === "farm") {
+      o.winter=seasonIndex(s.day)===3;
       o.harvest=farmYield(o,s.day);
       if (grid) grid.harvest = (grid.harvest || 0) + o.harvest;
     }

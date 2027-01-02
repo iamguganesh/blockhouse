@@ -12,11 +12,12 @@ export function farmYield(o,day){
   if(!o.connected || !o.cond || o.abandoned) return 0;
   const staff=(o.staff||0)+(o.localStaff||0)+(o.visitingStaff||0);
   const workers=Math.min(o.jobs||0,staff);
-  const base=workers*[12,15,18,6][seasonIndex(day||1)]*(o.level||1);
+  const base=workers*[12,15,18,0,14,8][seasonIndex(day||1)]*(o.level||1);
   // Standard tractor and combine add 25%. Drip adds 20% of that yield.
   return Math.round(base*(o.irrigated?1.5:1.25));
 }
 export function farmStatus(o,hour){
+  if(o.winter) return "Winter · Fields resting until spring";
   if(!o.cond || o.abandoned) return "Field closed";
   if(!o.connected) return "Check road, water and power";
   if(!o.harvest) return "Machines idle · Hire farm workers";
