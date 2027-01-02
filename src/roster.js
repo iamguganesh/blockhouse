@@ -1,4 +1,4 @@
-import {codePattern,friendAction,resume,guest,configured,matching,setMatching} from "./cloud.js";
+import {codePattern,friendAction,resume,guest,configured} from "./cloud.js";
 const key="blockhouse-friends-v1";
 export function savedFriends(){
   try{
@@ -56,8 +56,8 @@ export function roster(panel,back,note,account,initial=0){
       loaded=true;
       error=false;
       select();
-      if(tab && changed) draw();
-    }catch{error=true;if(tab && tabs.isConnected) draw();}
+      if(tab && tab!==3 && changed) draw();
+    }catch{error=true;if(tab && tab!==3 && tabs.isConnected) draw();}
   }
   async function change(op,row={}){
     if(busy) return;
@@ -68,10 +68,10 @@ export function roster(panel,back,note,account,initial=0){
       if(result!=="ok"){
         note(({self:"That’s your ID",existing:"Already friends or a request is pending",
           limit:"Cancel a pending request first",unavailable:"Check the Friend ID",empty:"No other players available right now",
-          cooldown:"Wait 30 seconds between random requests"})[result]||"Request has changed");
+          offline:"Player went offline",cooldown:"Wait 30 seconds between random requests"})[result]||"Request has changed");
         return await update();
       }
-      note(({send:"Request sent",random:"Request sent",accept:"Friend added",decline:"Request rejected",
+      note(({invite:"Request sent",send:"Request sent",random:"Request sent",accept:"Friend added",decline:"Request rejected",
         remove:"Friend removed",cancel:"Request cancelled"})[op]);
       tab=op==="accept" || op==="remove"?1:2;
       await update();
@@ -101,17 +101,7 @@ export function roster(panel,back,note,account,initial=0){
       change("send",{code:value});
     });
     field.onkeydown=e=>{if(e.key==="Enter") send.click();};
-    const pool=document.createElement("label"),toggle=document.createElement("input");
-    toggle.type="checkbox";
-    toggle.checked=matching();
-    toggle.onchange=async()=>{
-      toggle.disabled=true;
-      try{await setMatching(toggle.checked);}
-      catch{toggle.checked=matching();note("Could not update availability");}
-      finally{toggle.disabled=false;}
-    };
-    pool.append(toggle," Allow random requests while online");
-    list.append(idRow,field,send,button("Send request to a random player",()=>change("random")),pool);
+    list.append(idRow,field,send,button("Send request to a random player",()=>change("random")));
     if(!code) friendAction("identity").then(value=>{
       if(!codePattern.test(value)) throw Error();
       code=value;
@@ -128,21 +118,37 @@ export function roster(panel,back,note,account,initial=0){
     box.append(info,...actions);
     list.append(box);
   }
+  let generation=0;
+  async function players(){
+    const ticket=++generation;
+    list.setAttribute("aria-busy","true");
+    try{
+      const ids=await friendAction("players");
+      if(!tabs.isConnected || ticket!==generation || tab!==3) return;
+      list.removeAttribute("aria-busy");
+      list.replaceChildren();
+      if(!ids.length) list.append("No new players online right now.");
+      for(const id of ids){
+        const box=document.createElement("article");
+        const info=document.createElement("span");
+        info.textContent="Player "+id.slice(0,6).toUpperCase();
+        const status=document.createElement("small");
+        status.textContent="● Online";
+        status.style.color="#116657";
+        info.append(status);
+        box.append(info,button("Send request",()=>change("invite",{id})));
+        list.append(box);
+      }
+      list.append(button("Refresh",players));
+    }catch{
+      if(!tabs.isConnected || ticket!==generation || tab!==3) return;
+      list.removeAttribute("aria-busy");
+      list.replaceChildren(button("Reconnect",players));
+    }
+  }
   function draw(){
     select();
     list.replaceChildren();
-    if(tab===3){
-      list.removeAttribute("aria-busy");
-      list.innerHTML=`<section class="playerPreview">
-        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
-          <circle cx="32" cy="32" r="26"/><ellipse cx="32" cy="32" rx="12" ry="26"/>
-          <path d="M6 32h52M11 17q21 10 42 0M11 47q21-10 42 0"/>
-        </svg>
-        <b>Online players</b>
-        <small>Coming soon · Discover random players who are online and open to friend requests.</small>
-      </section>`;
-      return;
-    }
     if(signed===undefined){list.setAttribute("aria-busy","true");return;}
     list.removeAttribute("aria-busy");
     if(!signed){
@@ -150,6 +156,7 @@ export function roster(panel,back,note,account,initial=0){
       return;
     }
     if(!tab) return add();
+    if(tab===3) return players();
     if(error) return list.append(button("Reconnect",update));
     if(!loaded){list.setAttribute("aria-busy","true");return;}
     const [incoming,sent,friends]=groupRequests(rows);
@@ -159,7 +166,7 @@ export function roster(panel,back,note,account,initial=0){
     });
     if(tab===1){
       if(!friends.length) list.textContent="No friends yet.";
-      for(const r of friends) entry(r,!r.available?"City unpublished":r.online?"Online":"Offline",[
+      for(const r of friends) entry(r,(r.online?"Online":"Offline")+(r.available?"":" · City private"),[
         visit(r),button("Remove",()=>panel("<b>Remove "+r.code+"?</b>",[
           ["Remove friend",async()=>{try{await friendAction("remove",null,r.id);}catch{note("Could not remove friend");}roster(panel,back,note,account,1);}],
           ["Cancel",()=>roster(panel,back,note,account,1)]
@@ -182,9 +189,12 @@ export function roster(panel,back,note,account,initial=0){
     await update();
     setTimeout(async function poll(){
       if(!tabs.isConnected) return;
-      if(!document.hidden && navigator.onLine && !busy) await update();
+      if(!document.hidden && navigator.onLine && !busy){
+        if(tab===3) players();
+        await update();
+      }
       setTimeout(poll,30000);
     },30000);
   }
-  init().catch(()=>{if(tabs.isConnected && tab!==3) list.replaceChildren(button("Reconnect",init));});
+  init().catch(()=>{if(tabs.isConnected) list.replaceChildren(button("Reconnect",init));});
 }

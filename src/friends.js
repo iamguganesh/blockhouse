@@ -1,6 +1,7 @@
 import {roster} from "./roster.js";
 import {encodeVisit} from "./visits.js";
-import {save,normalize} from "./sim.js";
+import {syncLabel,syncReady,flush,canSave,pauseSaves} from "./sync.js";
+import {save} from "./sim.js";
 import * as cloud from "./cloud.js";
 
 const base=()=>location.href.split("#")[0];
@@ -68,7 +69,10 @@ export function friendsMenu(state,panel,close,note,section){
         if(!email.value.trim() || !password.value) return note("Enter an email and password");
         await cloud.account(email.value.trim(),password.value,create);
         if(!cloud.signedIn()) note("Confirm your email, then sign in.");
-        else cloudMenu();
+        else {
+          saveOnExit();
+          location.reload();
+        }
       }catch(e){
         note(e.code==="anonymous_provider_disabled" ? "Guest access is not enabled yet. Invitation links still work." :
           e.code==="email_address_not_authorized" ? "This email cannot receive confirmation. Try another address." :
@@ -103,36 +107,26 @@ export function friendsMenu(state,panel,close,note,section){
   }
   function cloudMenu(){
     if(!cloud.signedIn()) return account();
-    panel("<b>"+(cloud.guest()?"Guest account":cloud.linkedGoogle()?"Google linked":"City account")+"</b><small>Back up your full save privately, or publish a read-only city for anyone with your ID. Publishing updates the same ID. Online status is optional and visible to anyone with your ID.</small>",[
+    panel("<b>"+(cloud.guest()?"Guest account":cloud.linkedGoogle()?"Google linked":"City account")+"</b><small id=saveStatus></small><small>Online players can send you requests. Publishing allows visits by ID.</small>",[
       ...(cloud.linkedGoogle() && !cloud.guest() ? [["Set email password",passwordMenu]] : []),
       ["Publish city",run(async()=>{
+        await syncReady();
         const town=city();
         if(!town) return;
         const code=await cloud.publish(await encodeVisit(town));
         invite(base()+"#friend="+code);
         document.querySelector("#panel b").textContent="Friend ID · "+code;
       })],
-      [cloud.visibleOnline()?"Hide online status":"Show online status",run(async()=>{
-        await cloud.presence(!cloud.visibleOnline());
-        cloudMenu();
-        note(cloud.visibleOnline()?"Visible to people with your published ID this session":"Online status hidden");
-      })],
-      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);cloudMenu();note("City visits disabled");})],
-      ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
-        ["Back up",run(async()=>{const town=city();if(!town) return;await cloud.backup(town);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
-      ["Restore",run(async()=>{
-        const data=await cloud.restore();
-        if(!data) return note("No cloud backup yet");
-        const city=normalize(data);
-        panel("<b>Replace this device’s city with your day "+Number(city.day)+" backup?</b>",[
-          ["Replace local save",()=>{
-            if(!save(city)) return note("Storage unavailable");
-            window.removeEventListener("pagehide",saveOnExit);
-            location.reload();
-          }],["Cancel",cloudMenu]]);
-      })],
-      ...(cloud.guest()?[]:[["Sign out",run(async()=>{await cloud.logout();back();})]]),["Back",back]
+      ...(cloud.guest()?[]:[["Sign out",run(async()=>{
+        await syncReady();
+        saveOnExit();
+        if(!await flush()) return note("Finish syncing before signing out.");
+        await cloud.logout();
+        pauseSaves();
+        location.reload();
+      })]]),["Back",back]
     ]);
+    document.getElementById("saveStatus").textContent=cloud.guest()?"Saved on this device":syncLabel();
     googleOption(true);
   }
   const openAccount=run(async()=>{
@@ -144,6 +138,12 @@ export function friendsMenu(state,panel,close,note,section){
   if(section==="account") return openAccount();
   roster(panel,close,note,openAccount);
 }
-export function saveOnExit(){if(current) save(current());}
+export function saveOnExit(){if(current && canSave()) save(current());}
 let current;
-export function watchSave(getState){current=getState;window.addEventListener("pagehide",saveOnExit);}
+export function watchSave(getState){
+  current=getState;
+  const checkpoint=()=>{saveOnExit();flush();};
+  window.addEventListener("pagehide",checkpoint);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden) checkpoint();});
+  setInterval(()=>{if(!document.hidden && !document.body.classList.contains("inPage")) saveOnExit();},60000);
+}

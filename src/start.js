@@ -1,3 +1,4 @@
+import {startSync,beforePlay} from "./sync.js";
 import {settings} from "./settings.js";
 import "./install.js";
 import {friendsMenu} from "./friends.js";
@@ -23,6 +24,9 @@ picture.alt="";
 picture.src=URL.createObjectURL(new Blob([harbour()],{type:"image/svg+xml"}));
 document.getElementById("harbour").append(picture);
 let game;
+const login=visiting?Promise.resolve():finishGoogle();
+const startup=login.then(()=>startSync(visiting));
+startup.catch(()=>{});
 // Home navigation should never initialize WebGL or normalize a save just
 // to read a friend request. Load the save only for city-specific actions.
 function homePage(destination){
@@ -58,7 +62,7 @@ async function start(destination){
   actions.hidden=true;
   loading.hidden=false;
   label.textContent=visiting?"Opening shared city…":"Loading city…";
-  const login=visiting?null:finishGoogle();
+
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   try{
     if(visiting){
@@ -74,6 +78,10 @@ async function start(destination){
       bar.append("Visiting "+(city.east?"Eastbank":"Willow Vale")+" · "+count+" residents",leave);
       document.body.append(bar);
     }
+    if(!visiting){
+      await startup;
+      await beforePlay();
+    }
     label.textContent="Preparing streets and buildings…";
     game=await import("./main.js");
     label.textContent="Drawing the city…";
@@ -86,7 +94,7 @@ async function start(destination){
     if(message) game.accountNotice(message);
   }catch(error){
     console.error(error);
-    label.textContent=visiting?"City unavailable. Ask for a published city link.":"Could not open your city. Check your connection and try again.";
+    label.textContent=visiting?"City unavailable. Ask for a published city link.":"Could not open your city. Check your connection and device storage, then retry.";
     const retry=document.createElement("button");
     retry.textContent=visiting?"My city":"Retry";
     retry.onclick=()=>visiting?location.replace(home):location.reload();

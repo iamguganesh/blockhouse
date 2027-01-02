@@ -1,3 +1,4 @@
+import {usingSlot,localCity,storeCity} from "./accountSave.js";
 import {outdoorKind} from "./tourism.js";
 import {migrateStorage} from "./granary.js";
 import { leased, record, migrate, namedLimit, countUnit } from "./census.js";
@@ -258,6 +259,7 @@ export function createCity() {
   return startEconomy(fresh(), true);
 }
 export function load() {
+  if(usingSlot()){const city=localCity();return city?normalize(city):null;}
   for (const key of [
     KEY,
     "blockhouse-v3",
@@ -282,7 +284,7 @@ export function load() {
 export function save(s) {
   if(s===globalThis.blockhouseVisit) return false;
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    storeCity(s);
     return true;
   } catch {
     return false;

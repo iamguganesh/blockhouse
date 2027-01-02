@@ -7330,7 +7330,7 @@ renderer.setAnimationLoop((now) => {
     last=now;
     return;
   }
-  if (document.hidden || document.querySelector("dialog.atlas[open]")) {
+  if (document.hidden || document.querySelector("dialog.atlas[open], #saveConflict[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);
     last = now;
     return;

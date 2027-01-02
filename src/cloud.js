@@ -12,7 +12,6 @@ function auth(){
       flowType:"pkce",persistSession:true,autoRefreshToken:true,detectSessionInUrl:false});
     client.onAuthStateChange((event,next)=>{
       session=next;
-      if(!next) sharing=false;
     });
   }
   return client;
@@ -23,14 +22,24 @@ export async function resume(){
 }
 export const guest=()=>!!session?.user.is_anonymous;
 export const signedIn=()=>!!session;
-async function request(path,body,method="POST",authenticated=false){
+export const player=()=>guest()?null:session?.user.id || null;
+export function cachedPlayer(){
+  try{
+    const user=JSON.parse(localStorage.getItem(storageKey))?.user;
+    return user && !user.is_anonymous ? user.id : null;
+  }catch{return null;}
+}
+async function request(path,body,method="POST",authenticated=false,timeout=15000){
   if(!configured) throw Error("Cloud unavailable");
   const options={...headers,"Content-Type":"application/json"};
   if(authenticated) {
     if(!await resume()) throw Error("Sign in first");
     options.Authorization="Bearer "+session.access_token;
   }
-  const r=await fetch(url+path,{method,headers:options,body:JSON.stringify(body)});
+  const payload=JSON.stringify(body);
+  const keepalive=body?.op==="save" && document.hidden && new Blob([payload]).size<60000;
+  const r=await fetch(url+path,{method,headers:options,body:payload,keepalive,
+    signal:AbortSignal.timeout?.(timeout)});
   if(!r.ok) throw Error("Request failed");
   const text=await r.text();
   return text?JSON.parse(text):null;
@@ -44,8 +53,8 @@ export async function account(email,password,create){
   session=data.session;
 }
 export async function logout(){
-  if(matching()) await setMatching(false);
-  if(visibleOnline()) await presence(false);
+
+  if(player()) await citySync({op:"offline",player:player()}).catch(()=>{});
   const {error}=await auth().signOut({scope:"local"});
   if(error) throw error;
   session=null;
@@ -58,52 +67,18 @@ export async function publishedCity(code){
 const rpc=(name,body={})=>request("/rest/v1/rpc/"+name,body,"POST",true);
 export const friendAction=(op,target=null,request_id=null)=>rpc("blockhouse_friend_action",{op,target,request_id});
 export const publish=token=>rpc("publish_blockhouse",{snapshot:token});
-export const backup=state=>rpc("backup_blockhouse",{city:state});
-export const restore=()=>rpc("restore_blockhouse");
-
-export async function friendStatus(codes){
-  if(!codes.length) return [];
-  return request("/rest/v1/rpc/blockhouse_friends",{codes:codes.slice(0,50)});
-}
-let sharing=false;
-export const visibleOnline=()=>sharing && signedIn();
-export async function presence(enabled){
-  sharing=enabled;
-  try{
-    await rpc("blockhouse_presence",{active:enabled});
-    if(enabled) sessionStorage.setItem("bh-visible",session.user.id);
-    else sessionStorage.removeItem("bh-visible");
-  }
-  catch(error){sharing=false;throw error;}
-}
-let matchUser;
-export const matching=()=>!!session && matchUser===session.user.id;
-export async function setMatching(on){
-  const id=session.user.id;
-  await friendAction(on?"join_pool":"leave_pool");
-  matchUser=on?id:undefined;
-}
+export const citySync=body=>request("/rest/v1/rpc/blockhouse_city_sync",body,"POST",true,
+  body.op==="save"?20000:6000);
 function heartbeat(){
-  if(!document.hidden && navigator.onLine && matching())
-    friendAction("join_pool").catch(()=>{});
-  if(!document.hidden && navigator.onLine && visibleOnline())
-    rpc("blockhouse_presence",{active:true}).catch(()=>{});
+  if(!document.hidden && navigator.onLine && player())
+    citySync({player:player(),op:"online"}).catch(()=>{});
 }
-if(configured && typeof window!=="undefined"){
+export function startPresence(){
+  heartbeat();
   setInterval(heartbeat,40000);
   document.addEventListener("visibilitychange",heartbeat);
   window.addEventListener("online",heartbeat);
-  // Keep presence opt-in for this tab across read-only visits.
-  try{
-    if(sessionStorage.getItem("bh-visible") && localStorage.getItem(storageKey)){
-      resume().then(()=>{
-        sharing=!!session && session.user.id===sessionStorage.getItem("bh-visible");
-        heartbeat();
-      }).catch(()=>{});
-    }
-  }catch{}
 }
-
 const googlePending="blockhouse-google-return";
 export async function setPassword(password){
   const {error}=await auth().updateUser({password});
@@ -143,8 +118,8 @@ export async function finishGoogle(){
     const {data,error}=await auth().exchangeCodeForSession(code);
     if(error || !data.session) throw Error("Sign-in failed");
     session=data.session;
-    if(pending==="login") return "Signed in with Google. Your local city is still open.";
-    if(session.user.id!==pending || !linkedGoogle()) return "Check your linked account in Friends.";
+    if(pending==="login") return "Signed in with Google.";
+    if(session.user.id!==pending || !linkedGoogle()) return "Check your linked account in Settings.";
     return "Google linked. Your city and friend ID stay the same.";
   }catch{return "Google sign-in failed. Try again from City account.";}
 }

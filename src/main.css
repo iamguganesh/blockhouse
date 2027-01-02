@@ -1945,8 +1945,6 @@ body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
 #panel #peopleList input:not([type=checkbox]) {width:100%;min-width:0;font-size:16px;padding:14px;border-radius:10px;border:1px solid #bfd6d4}
 #panel #peopleList input[readonly] {flex:1;border:none;padding:0;font-size:13px;color:#204354}
 #panel #peopleList>button {min-height:48px;font-size:15px}
-#panel #peopleList label {display:flex;align-items:center;gap:8px;padding:10px 0}
-#peopleList input[type=checkbox] {width:20px;height:20px;accent-color:#126958}
 #peopleList[aria-busy=true] {height:60px;background:#fff8;border-radius:14px}
 #panel button.googleSign {display:block;background:white;border:1px solid #b4cccb;border-radius:50%;width:54px;height:54px;margin:20px auto;padding:12px}
 
@@ -1981,6 +1979,8 @@ body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
 #panel[data-catalog=Services] .catalog .tile b {font-size:11px;line-height:1.1;overflow-wrap:anywhere}
 
 #panel #socialTabs button {padding:4px 2px;font-size:clamp(12px,3.4vw,14px)}
-#peopleList .playerPreview {background:white;text-align:center;padding:28px 20px;border-radius:16px}
-#peopleList .playerPreview svg {display:block;width:52px;margin:0 auto 12px;color:#126958}
-#panel .playerPreview small {max-width:32ch;margin:8px auto 0;font-size:14px}
+#saveConflict[open] {visibility:visible!important;display:grid!important;gap:12px;width:min(92%,390px);border:none;border-radius:20px;background:#edf7f4;color:#17394a;padding:22px}
+#saveConflict::backdrop {background:#102f45bd}
+#saveConflict b {font-size:21px}
+#saveConflict p {margin:0;line-height:1.5}
+#saveConflict button {min-height:50px}
