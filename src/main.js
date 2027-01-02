@@ -1,4 +1,5 @@
 import {dispatchExport} from "./dispatch.js";
+import {trafficDemand} from "./rushHour.js";
 import {sights,plants,outdoorKind} from "./tourism.js";
 import {tourIcon,tourGroup} from "./tourView.js";
 import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,operational as storageReady,localStores} from "./granary.js";
@@ -794,7 +795,7 @@ function updateRoads() {
     Math.floor(state.clock),
     state.day,
   );
-  net.interval = Math.max(1.6, 4 - state.census.population / 100);
+  net.express = state.objects.filter(o=>o.type==="road" && o.surface==="express" && o.cond);
 }
 let pressure,
   pierLinked = false;
@@ -3643,8 +3644,9 @@ function roadTiles() {
     b.innerHTML = `<svg viewBox="0 0 120 56" aria-hidden="true"><rect width="120" height="56" fill="#788751"/><g transform="rotate(-22 60 28)">
   <rect x="-10" y="3" width="140" height="50" fill="${surface==="sand"?"#caba98":"#dbd8c8"}"/>
   <rect x="-10" y="8" width="140" height="40" fill="${fill}"/>
-  ${paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : joints || stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
-  </g></svg>${spec.name}<br>₹${spec.cost}/2 m`;
+  ${surface==="express" ? '<path d="M-10 10H130 M-10 46H130" stroke="white"/><path d="M-10 19H130 M-10 37H130" stroke="white" stroke-dasharray="9 5"/><path d="M-10 27H130 M-10 29H130" stroke="#ffbc43"/>' : paved ? '<path d="M-10 12H130 M-10 44H130" stroke="white" stroke-width="1.4"/><path d="M-10 28H130" stroke="#ffdb78" stroke-width="2.8" stroke-dasharray="13 6"/>' : joints || stone + '<path d="M-10 18H130 M-10 37H130" stroke="#614425" stroke-width="4" opacity=".3"/>'}
+  </g></svg>${spec.name}<br><span>₹${spec.cost}/2 m</span>`;
+    if(surface==="express") lockCard(b,{type:"road",wide:true});
   }
 }
 const ringGeo = new THREE.RingGeometry(0.54, 0.76, 24).rotateX(-Math.PI / 2);
@@ -3701,6 +3703,7 @@ function plannedSegments(points) {
     ...r,
     type: build.type,
     surface: build.surface,
+    wide: build.wide,
     tunnel: build.tunnel,
   }));
 }
@@ -3827,6 +3830,7 @@ function placeRoad(points, finish = false) {
   const placed = segments.map(r => ({
     ...make(r.type, r.x, r.z, r.a, r.len),
     surface: r.surface,
+    wide: r.wide,
     capital: capitalCost(r),
     tunnel: r.tunnel,
   }));
@@ -3886,7 +3890,7 @@ function roadPanel() {
   const status = !points.length
     ? path
       ? "Pavement · Drag from a curb or tap to start"
-      : "Tap a white point or open land"
+      : build.surface==="express" ? "City Highway · 4 lanes · Tap a street or drag across open land" : "Tap a white point or open land"
     : !length
       ? "Tap an end · Build or Enter"
       : length.toFixed(1) +
@@ -5500,6 +5504,8 @@ function refresh() {
         " · " +
         (o.load || 0) +
         "% capacity" +
+        (o.surface==="express"?" · Fast through route":"") +
+        " · "+(trafficDemand(state.clock).peak || "Off peak") +
         (o.load > 100 ? " · Traffic noise" : "") +
         (o.flooded ? " · Flooded · Add drainage capacity" : "");
       actions.push([
@@ -5911,7 +5917,7 @@ const groups = [
     "Roads",
     "⇄",
     [
-      ...Object.keys(surfaces).map(surface => ["road", {surface}]),
+      ...Object.keys(surfaces).map(surface => ["road", {surface,wide:surface==="express"}]),
       ["path"],
       ["gate"],
     ],
@@ -6060,6 +6066,7 @@ function bar() {
           "</b>" +
           (name === "Zones"
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
+            : name==="Roads" ? "<small>"+(trafficDemand(state.clock).peak||"Off peak")+" · Rush hours 07–10 and 16–20 · City Highway has four lanes.</small>"
             : name === "Stores" ? "<small>Customers walk or drive here from 09–13. Your city gets 5% of every sale. Hotels and restaurants also earn from evening highway visitors.</small>" : "") +
           progressHint(),
         [...options, ["Close", close]],

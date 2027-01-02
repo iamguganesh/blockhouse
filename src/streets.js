@@ -82,6 +82,8 @@ export function roadLoads(objects, population, hour, day) {
 }
 export function speedFactor(net, p) {
   let factor = 1;
+  if(!p.lift && !p.onRamp && net?.express?.some(r=>!r.flooded && contains(r,p) &&
+      Math.abs(Math.cos(p.angle-r.a))<.25)) factor=1.3;
   if(net?.slowSite && !p.lift && !p.onRamp && contains(net.slowSite,p))
     factor=.55;
   if (!p.lift)

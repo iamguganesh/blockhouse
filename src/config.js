@@ -65,6 +65,7 @@ export const ITEMS = {
 };
 export const surfaces = {
   asphalt: { name: "Asphalt", capacity:42, cost: 80, upkeep: 3, color: 0x4d535b },
+  express: { name: "City Highway", capacity:60, cost:180, upkeep:7, color:0x303d4a },
   sand: { name: "Sand", capacity:18, cost: 45, upkeep: 5, color: 0xbfa882, pattern: 4 },
   gravel: { name: "Gravel", capacity:28, cost: 62, upkeep: 4, color: 0x90867b },
   stone: { name: "Stone", cost: 105, upkeep: 3, capacity: 30, color: 0x89887f, pattern: 1 },
@@ -81,7 +82,7 @@ export const label = (o) =>
         : o.roomsPerFloor === 5
           ? "Apartment"
           : o.type === "road"
-            ? surfaces[o.surface || "asphalt"].name + " road"
+            ? o.surface==="express" ? surfaces.express.name : surfaces[o.surface || "asphalt"].name + " road"
             : ITEMS[o.type].name;
 const rates = (o) =>
   o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];

@@ -1,3 +1,4 @@
+import {shiftRoster,trafficDemand} from "./rushHour.js";
 import { localSale } from "./shops.js";
 import { errandPlanner } from "./errands.js";
 // Local trips represent statistical households. No extra census entries,
@@ -12,9 +13,9 @@ export function neighbourhoodWalkers(scene) {
   let last = -Infinity,
     index = 0,
     elapsed = 0;
-  let travel;
+  let travel, roster, shiftKey;
   function clear() {
-    travel = null;
+    travel = roster = null;
     for (const entry of pool) {
       entry.mesh.visible = false;
       entry.home = null;
@@ -28,16 +29,29 @@ export function neighbourhoodWalkers(scene) {
     }
     elapsed += dt;
     const limit = s.graphics === "low" ? 6 : 16;
-    if (!overview && now - last > 420 && dt > 0) {
+    const peak=trafficDemand(s.clock).peak;
+    if (!overview && now - last > (peak?260:420) && dt > 0) {
       last = now;
-      const homes = s.objects.filter(
+      const morning=s.clock<12, shift=s.day*2+Number(!morning);
+      if(peak && (!roster || shiftKey!==shift)){
+        roster=shiftRoster(s.objects);
+        shiftKey=shift;
+        travel=null;
+      }
+      const near=o=>distance(o,target)<32 && visible(o);
+      const running=new Set(pool.map(e=>e.home));
+      const ride=peak && roster.find(r=>!r.failed && !running.has(r.home) &&
+        r.work.localStaff>0 && r.work.connected && r.home.connected &&
+        s.clock>=(morning?7:16)+r.offset &&
+        departures.get(r.home)?.[r.rank]!==shift && (near(r.home)||near(r.work)));
+      const homes = ride?[]:s.objects.filter(
         (o) =>
           o.units &&
           o.population &&
           distance(o, target) < 27 && visible(o) &&
           o.units.some((u) => u.locals),
       );
-      const home = homes[index++ % homes.length];
+      const home = ride ? ride.home : homes[index++ % homes.length];
       const slot = pool.find((e) => !e.home);
       if (home && !pool.some(p => p.home === home) && (slot || pool.length < limit)) {
         const places = s.objects.filter(
@@ -51,15 +65,10 @@ export function neighbourhoodWalkers(scene) {
               )),
         );
         const stamp = s.day * 24 + Math.floor(s.clock);
-        const shop = s.objects.filter(o => localSale(home,o,stamp) &&
+        const shop = !ride && s.objects.filter(o => localSale(home,o,stamp) &&
           !pool.some(p => p.home && p.dest === o))
           .sort((a,b)=>distance(home,a)-distance(home,b))[0];
-        const morning=s.clock>=7 && s.clock<10;
-        const shift=s.day*2+Number(!morning);
-        const work=!shop && departures.get(home)!==shift && (morning || s.clock>=16 && s.clock<19)
-          && home.connected && s.objects.filter(o=>o.localStaff>0 && o.connected && o.cond &&
-            !o.abandoned && o.marketId===home.marketId && distance(home,o)<90)
-            .sort((a,b)=>distance(a,home)-distance(b,home))[0];
+        const work=ride?.work;
         const from=work && !morning?work:home;
         const bin=!work && !shop && home.lastBinDay!==s.day && s.clock>=11 &&
           s.objects.find(o=>o.type==="bin" && o.street && o.cond && o.waste<binLimit(o) && distance(o,home)<16);
@@ -68,11 +77,17 @@ export function neighbourhoodWalkers(scene) {
           const start = facility(from).entrance;
           const foot = (a,b) => route(s.objects,a,b,0.12,3600);
           if ((work || shop) && cars) travel ??= errandPlanner(s.objects,foot,b=>facility(b).entrance);
-          const trip = (work || shop) && cars && travel(start,from,dest);
+          const driveToWork=work && distance(start,facility(dest).entrance)>14;
+          const trip = (work || shop) && cars && travel(start,from,dest,false,driveToWork);
           const path = trip?.path || foot(start,facility(dest).entrance);
           const back = shop && trip?.car && travel(facility(shop).entrance,shop,home);
+          if(work && !path?.length) ride.failed=true;
           if (path?.length && (work || !trip?.car || back)) {
-            if (work) departures.set(home,shift);
+            if(work){
+              const shifts=departures.get(home)||[];
+              shifts[ride.rank]=shift;
+              departures.set(home,shifts);
+            }
             if (shop) {
               home.lastErrand = s.day;
               shop.unshownSales--;

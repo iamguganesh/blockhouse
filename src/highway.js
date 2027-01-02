@@ -1,3 +1,4 @@
+import {trafficDemand,regionalFlow,fleetLimit} from "./rushHour.js";
 import { rampGeometry } from "./rampMesh.js";
 import { hospitality } from "./hospitality.js";
 import { passenger, fleetStyles } from "./fleet.js";
@@ -10,7 +11,8 @@ import { pavementMaterial, lampExposure } from "./roadmesh.js";
 import { motorwayTrim } from "./details.js";
 // Four streams of through traffic with fixed draw cost.
 export function highwayTraffic(scene) {
-  const count = 144;
+  const count = fleetLimit;
+  let spares=[],first=true;
   const trim = [
     motorwayTrim(true),
     ...fleetStyles.map((_, i) => passenger(i)),
@@ -134,20 +136,15 @@ export function highwayTraffic(scene) {
     net = layout(objects);
     net.time = old?.time || 0;
     if (net.h) {
-      const next = spawn(net.h);
-      if (old?.h === net.h)
-        for (const c of cars) {
-          if (!c.route) next[c.id] = c;
-          else {
-            const entry = net.entries.find((e) => e.x === c.entry.x);
-            const route = entry?.routes.find(
-              (r) =>
-                r.exit === c.route.exit && Math.abs(r.len - c.route.len) < 0.01,
-            );
-            if (route) next[c.id] = { ...c, route, entry };
-          }
-        }
-      cars = next;
+      first=old?.h!==net.h || first;
+      if(!first) cars=cars.filter(c=>{
+        if(!c.route) return true;
+        const entry=net.entries.find(e=>e.x===c.entry.x);
+        const route=entry?.routes.find(r=>r.exit===c.route.exit && Math.abs(r.len-c.route.len)<.01);
+        if(!route){spares.push(c.id);return false;}
+        Object.assign(c,{route,entry});
+        return true;
+      });
     }
     for (const mesh of signals.children) mesh.dispose();
     signals.clear();
@@ -399,6 +396,13 @@ export function highwayTraffic(scene) {
     shadows.visible = markers.visible = !!r && !overview;
     for (const m of [...parts, ...trim]) m.visible = !!r && !overview;
     if (!r) return;
+    const demand=trafficDemand(state.clock,state.census?.population);
+    if(first){
+      cars=spawn(r,demand.target);
+      spares=Array.from({length:count-cars.length},(_,i)=>count-1-i);
+      first=false;
+    }else if(dt>0) regionalFlow(r,cars,demand.target,spares);
+    net.interval=demand.interval;
     const others = [
       ...Object.values(state.vehicles || {}).filter((c) =>
         ["Arriving", "Leaving"].includes(c.status),
@@ -415,8 +419,8 @@ export function highwayTraffic(scene) {
       mesh.visible = phase(j, main) === name;
     let trucks = 0;
     shadows.count = markers.count = 0;
-    for (let i = 0; i < count; i++) {
-      const car = cars[i],
+    for (const car of cars) {
+      const i=car.id,
         { x, z, angle, truck } = car;
       const y =
         height(x, z) +

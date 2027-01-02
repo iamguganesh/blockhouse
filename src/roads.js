@@ -590,7 +590,8 @@ export function serviceMap(objects) {
         if (!source.highway && !target.highway && median.has(m)) continue;
         const r = street.get(n);
         const factor = r === street.get(m) ? Math.min(3,Math.max(1,(r.load||0)/100)) : 1;
-        const cost = costs.get(n) + dist(n, m)*factor + (delay ? delay(n,m) : 0);
+        const fast = r && r===street.get(m) && r.surface==="express" && !r.flooded && (r.load||0)<=100;
+        const cost = costs.get(n) + dist(n, m)*factor/(fast?1.3:1) + (delay ? delay(n,m) : 0);
         if (cost >= (costs.get(m) ?? Infinity)) continue;
         costs.set(m, cost);
         prev.set(m, n);

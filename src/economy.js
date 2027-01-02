@@ -77,7 +77,7 @@ export function capitalCost(o) {
   return Math.round(
     price(o) *
       terrain(o) *
-      (o.wide ? 2.25 : 1) *
+      (o.wide && o.surface!=="express" ? 2.25 : 1) *
       (o.type === "road" ? 1 : 2 ** ((o.level || 1) - 1)),
   );
 }

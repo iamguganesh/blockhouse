@@ -132,7 +132,7 @@ export function drive(state, seconds, signals) {
   const cars = Object.values(state.vehicles);
   const commute = state.clock >= 7 && state.clock < 14 && !wet(state.weather);
   const shuttleRiders=new Set();
-  if (commute && state.namedCommuters)
+  if (state.namedCommuters && state.clock>=7 && state.clock<19)
     for (const home of state.objects)
       for (const u of home.units||[])
         for (const p of u.family||[]) if (p.regionalJob) shuttleRiders.add(p.id);
@@ -147,14 +147,15 @@ export function drive(state, seconds, signals) {
     visible.push({ ...o, external: true });
   const bridges = signals?.bridges ?? state.objects.filter((o) => o.type === "bridge");
   for (const c of cars) {
-    if (shuttleRiders.has(c.id) || !c.road || active(c) || c.status !== (commute ? "Parked" : "Away"))
+    const leaving=c.hours ? state.clock>=c.hours[0] && state.clock<c.hours[1] : commute;
+    if ((leaving && shuttleRiders.has(c.id)) || !c.road || active(c) || c.status !== (leaving ? "Parked" : "Away"))
       continue;
-    if (moving.some((o) => o.lot===c.lot && o.status !== (commute ? "Leaving" : "Arriving")))
+    if (moving.some((o) => o.lot===c.lot && o.status !== (leaving ? "Leaving" : "Arriving")))
       continue;
-    if (!commute && visible.some((o) => !o.queued && !o.done && o.status!=="Parked" && dist(o, c.road.arrival[0]) < 5))
+    if (!leaving && visible.some((o) => !o.queued && !o.done && o.status!=="Parked" && dist(o, c.road.arrival[0]) < 5))
       continue;
     if (
-      commute &&
+      leaving &&
       moving.some(
         (o) => dist(o, c.bay) < 9 || (o.lot === c.lot && dist(o, o.bay) < 10),
       )
@@ -162,9 +163,9 @@ export function drive(state, seconds, signals) {
       continue;
     // Wait in the bay while a visitor or truck is crossing the driveway.
     // Once reversing starts the car needs room to straighten in its lane.
-    if (commute && visible.some(o => o.external && !o.queued && !o.done &&
+    if (leaving && visible.some(o => o.external && !o.queued && !o.done &&
       dist(o,c.road.departure.find(p=>!p.reverse)) < 10)) continue;
-    if (!commute) {
+    if (!leaving) {
       Object.assign(c, c.road.arrival[0]);
       visible.push(c);
       c.angle = Math.atan2(
@@ -172,7 +173,7 @@ export function drive(state, seconds, signals) {
         c.road.arrival[1].z - c.z,
       );
     }
-    c.status = commute ? "Leaving" : "Arriving";
+    c.status = leaving ? "Leaving" : "Arriving";
     c.index = 1;
     c.velocity = 0;
     moving.push(c);
@@ -186,11 +187,16 @@ export function drive(state, seconds, signals) {
       else advance(c, seconds / steps, visible, bridges, signals);
     }
 }
+function garageHours(lot){
+  const seed=Math.abs(Math.sin(lot.x*13+lot.z*7)*167);
+  const offset=(seed%1)*1.8;
+  return [7+offset,16+offset*1.3];
+}
 export function assignCars(state) {
   let graph;
   const previous = state.vehicles || {};
   const layout = JSON.stringify(
-    state.objects.map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond > 0, o.level]),
+    state.objects.map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond > 0, o.level, o.wide, o.surface]),
   );
   const reuse = state.roadLayout === layout;
   state.roadLayout = layout;
@@ -202,6 +208,7 @@ export function assignCars(state) {
         old = previous[id];
 
       const key = ["lanes5", lot.id, bay.x, bay.z, lot.a, capacity].join("/");
+      if(old && lot.type==="flat") old.hours=garageHours(lot);
       if (reuse && old?.key === key) {
         state.vehicles[id] = old;
         return;
@@ -222,6 +229,7 @@ export function assignCars(state) {
             lot: lot.id,
             bay,
             road,
+            ...(lot.type==="flat" ? {hours:garageHours(lot)} : {}),
             scale: lot.type === "flat" ? 0.78 : 3.65 / capacity,
             ...road?.arrival[0],
             velocity: 0,

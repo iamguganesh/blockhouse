@@ -35,7 +35,7 @@ export function errandPlanner(objects, walkTo, door, traffic=[], rain=false) {
     const end = door(to);
     const key = [start.x,start.z,from.id,to.id,cab,requireCar].join("/");
     if (!trips.has(key)) {
-      let foot = dist(start,end) <= (cab && rain ? 14 : walkingPreference) ? walkTo(start,end) : null;
+      let foot = !requireCar && dist(start,end) <= (cab && rain ? 14 : walkingPreference) ? walkTo(start,end) : null;
       let car;
       if (!foot) {
         roads ??= serviceMap(objects);

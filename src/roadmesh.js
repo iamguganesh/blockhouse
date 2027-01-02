@@ -298,8 +298,16 @@ export function pavement(o, profile, preview) {
     paving(0, 0.86, 0.09);
     for (const side of [-1, 1]) strip(0.075, 0xb28260, 0.463 * side, 0.094);
   } else if (o.wide) {
-    for (const side of [-1,1]) strip(2.2,0x414c59,side*1.1,0.12,rows,true);
+    for (const side of [-1,1]) strip(2.2,o.surface==="express"?surfaces.express.color:0x414c59,side*1.1,0.12,rows,true);
     for (const side of [-1, 1]) {
+      if(o.surface==="express"){
+        strip(.56,0x56616b,side*2.48,.14);
+        strip(.08,0xe9e8df,side*2.64,.155);
+        strip(.09,0xffbc43,side*.085,.15);
+        strip(.07,0xf9faf6,side*2.14,.15);
+        dashes(side*1.1,.083,0xf6fafc);
+        continue;
+      }
       strip(0.56, 0xd2d0c9, side * 2.48, 0.17);
       paving(side * 2.48, 0.51, 0.18);
       strip(0.09, 0xe6e1d9, side * 2.24, 0.19);
