@@ -1,7 +1,7 @@
 import {capacity,stocked} from "./granary.js";
 import {Group} from "three";
 import {miniature} from "./miniatures.js";
-import {farmShift,fieldPass,cropVigor} from "./farming.js";
+import {farmShift,fieldPass,cropVigor,cropDays} from "./farming.js";
 
 // All vehicles face local -Z. Shared baked bodies keep detailed machinery
 // to one draw for the chassis and one for the moving attachment.
@@ -83,6 +83,14 @@ export function farmView(field,root){
     field.add(row);
     return row;
   });
+  const ripe=crops[0].geometry;
+  const seedlings=miniature("youngWheat",p=>{
+    for(let k=-1;k<=1;k++){
+      p("block",0x538135,k*.355,.072,0,.25,.136,1);
+      for(let j=0;j<10;j++)
+        p("block",j%2?0x97b941:0x7fa939,k*.355,.16,(j-4.5)*.1,.18,.091,.07);
+    }
+  }).geometry;
   const overview=miniature("grainOverview",p=>{
     for(const x of [.8,2.16]) p("block",0xc6a243,x,.09,.36,1.05,.18,2.48);
   });
@@ -118,7 +126,7 @@ export function farmView(field,root){
   }
   let rig;
   root.userData.field=(o,clock,detail)=>{
-    const active=o.harvest>0,shift=farmShift(clock);
+    const active=o.harvest>0,shift=farmShift(clock,o);
     kit.visible=detail && !!o.drip;
     stack.visible=detail && stocked(o)>0;
     stack.scale.y=.45+2.1*stocked(o)/capacity(o);
@@ -127,7 +135,9 @@ export function farmView(field,root){
     stack.scale.z=o.largeSilo?.48:1;
     stack.position.z=o.largeSilo?.81:0;
     const vigor=cropVigor(o);
-    overview.scale.y=vigor;
+    const age=(o.growingDays||0)/(cropDays-1);
+    const growth=.1+.9*age;
+    overview.scale.y=vigor*growth;
     overview.visible=!detail && !o.winter;
     for(const row of crops) row.visible=detail && !o.winter;
     if(!detail){
@@ -152,13 +162,14 @@ export function farmView(field,root){
     vehicle.position.set(moving?path.x:-1.52,0,moving?path.z:.86);
     vehicle.rotation.y=moving?path.yaw:0;
     vehicle.children[0].rotation.x=moving?-progress*60:0;
-    const growth=clock<6?Math.min(1,.86+clock*.04):Math.max(.1,(clock-16)*.11);
+
     for(let i=0;i<2;i++){
       const done=i?path.right:path.left;
       const sowing=moving && !harvest;
-      const fraction=harvest?1-done:sowing?done:active && clock>=10 && clock<11?0:1;
+      const fraction=harvest?1-done:sowing?done:!o.growingDays && clock<11?0:1;
       const row=crops[i];
-      row.scale.set(.6+.4*vigor,vigor*(!active?.38:harvest?1:growth),Math.max(.001,2.48*fraction));
+      row.geometry=age<.72?seedlings:ripe;
+      row.scale.set(.6+.4*vigor,vigor*growth,Math.max(.001,2.48*fraction));
       row.position.z=.36+(i?1:-1)*(sowing?-1:1)*1.24*(1-fraction);
     }
   };

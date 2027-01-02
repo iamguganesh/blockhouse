@@ -1,5 +1,6 @@
-import {granaryReport,siloCost,capacity as grainCapacity,staffed as grainStaffed} from "./granary.js";
-import {dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
+import {dispatchExport} from "./dispatch.js";
+import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,staffed as grainStaffed} from "./granary.js";
+import {cropReport,dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
@@ -917,6 +918,11 @@ function renderDispatch(dt) {
       for (const light of m.userData.lamps) light.material.dispose();
       serviceModels.delete(t);
       if (tracking === t) close();
+      if(t.grainExport && t.done){
+        const bill=properties.get(t.mill)?.o?.lastExport;
+        if(bill?.id===t.id) note("Grain delivered · +"+cash(bill.net)+" after fees"+
+          (bill.penalty?" · Late charge "+cash(bill.penalty):""));
+      }
     }
   for (const t of trips) {
     let m = serviceModels.get(t);
@@ -5150,11 +5156,49 @@ function pickPaver(p) {
   }
   tilePanel();
 }
+function exportDesk(farm){
+  close();
+  function display(){
+    if(!state.objects.includes(farm)) return close();
+    const order=farm.shipment||exportOffer(farm,state.day);
+    const now=state.day*24+state.clock;
+    const bill=invoice(order.due?order:{...order,due:now+order.hours},now);
+    const last=farm.lastExport;
+    const done=last?.day===state.day && !farm.shipment;
+    const truck=state.trips?.find(t=>t.grainExport && t.mill===farm.id);
+    const actions=[];
+    if(truck) actions.push(["Follow truck",()=>watchTrip(truck)]);
+    if(!visiting && !done && !farm.shipment) actions.push(["Send "+order.kg+" kg",()=>{
+      if(order.day!==state.day) return display();
+      const error=dispatchExport(state,farm);
+      if(error) return note(error);
+      save(state);
+      display();
+    }]);
+    const due=order.due;
+    const report=done?"<b>Order delivered · New offer tomorrow</b>":
+      "<b>"+(due?"Export in transit":"Today's export order")+"</b>"+
+      "<strong>"+order.kg+" kg × "+cash(order.rate)+" = "+cash(order.gross)+"</strong>"+
+      "<small>"+(due?"Due in "+Math.max(0,due-now).toFixed(1)+" game hours":
+        "Deliver within "+order.hours+" game hours of dispatch. Uses stored grain, including reserves.")+
+      "<br>Truck −"+cash(order.truck)+" · Handling −"+cash(order.handling)+
+      "<br>Late −₹500 per started hour, capped at 40% of gross.</small>"+
+      "<b>Estimated payout · "+cash(bill.net)+"</b><small>Paid when the truck reaches the highway.</small>";
+    panel(report+(last?"<section class='tradeToday'><b>Last delivery · "+last.kg+" kg</b><small>Gross "+cash(last.gross)+
+      " · Truck −"+cash(last.truck)+" · Handling −"+cash(last.handling)+" · Late −"+cash(last.penalty)+
+      "</small><strong>Received "+cash(last.net)+"</strong></section>":"")+
+      "<small>In barn · "+(farm.grain||0)+" kg</small>",[...actions,["Farm storage",()=>storageDesk(farm)],["Close",close]]);
+  }
+  screen=display;
+  display();
+}
 function storageDesk(farm){
   close();
   function display(){
     if(!state.objects.includes(farm)) return close();
-    const truck=state.trips?.find(t=>t.grainBuyer && t.mill===farm.id);
+    const truck=state.trips?.find(t=>(t.grainBuyer || t.grainExport) && t.mill===farm.id);
+    const buyer=buyerOrder(farm,state.day);
+    const pickup=farm.lastPickup;
     const options=[];
     function policy(hold,sell){
       farm.holdGrain=hold;
@@ -5166,7 +5210,7 @@ function storageDesk(farm){
     if(!visiting){
       if(!farm.holdGrain) options.push(["Keep for shops",()=>policy(true,false)]);
       if(farm.holdGrain || farm.sellAll) options.push(["Reserve 20%",()=>policy(false,false)]);
-      if(!farm.sellAll) options.push(["Export all surplus",()=>policy(false,true)]);
+      if(!farm.sellAll) options.push(["Allow all pickups",()=>policy(false,true)]);
       if(!farm.largeSilo) options.push(["Expand to "+grainCapacity(farm)*6+" kg · "+cash(siloCost),()=>{
         if(!farm.largeSilo && spend(siloCost)){
           farm.largeSilo=true;
@@ -5176,14 +5220,16 @@ function storageDesk(farm){
         }
       }]);
     }
-    if(truck) options.unshift(["Follow buyer",()=>watchTrip(truck)]);
+    if(truck) options.unshift([truck.grainExport?"Follow export":"Follow buyer",()=>watchTrip(truck)]);
+    options.unshift(["Export order",()=>exportDesk(farm)]);
     const b=farm.trade?.day===state.day?farm.trade:{};
     panel(granaryReport(farm,state.day)+
-      "<small>10:00 · Harvest stored. Excess is lost. Shops buy first at ₹2/kg, even in winter.</small>"+
-      "<small>14:00–20:00 · Highway buyers pay ₹3/kg at pickup. One truck daily, up to 300 kg. City fee 2.5%.</small>"+
+      "<small>10:00 · Ripe crops go into storage. Overflow is lost. Shops buy first at ₹2/kg.</small>"+
+      "<small>14:00–20:00 · "+buyer.name+" wants up to "+buyer.kg+" kg at ₹25/kg. Minimum 40 kg.</small>"+
+      (pickup?"<small>Last pickup · "+pickup.buyer+" · "+pickup.kg+" kg · +"+cash(pickup.total)+"</small>":"")+
       "<small>"+(truck?tripStatus(state,truck):!grainStaffed(farm)?"Check staffing, roads, water and power.":
-        farm.holdGrain?"Exports paused.":farm.pickupDay===state.day?
-        "Export collected today":"Only grain above the reserve is sold abroad.")+"</small>"+
+        farm.holdGrain?"Automatic pickups paused.":farm.pickupDay===state.day?
+        "Buyer collected today":"Buyers take only surplus above your reserve.")+"</small>"+
       "<small><b>Today · "+(b.output||0)+" kg harvested</b><br>Shops "+(b.deliveries||0)+" kg · Exports "+(b.exports||0)+" kg</small>",[...options,["Farm",()=>focus(farm)],["Close",close]]);
   }
   screen=display;
@@ -5576,9 +5622,9 @@ function refresh() {
     if (o.type === "farm"){
       actions.unshift(["Farm storage",()=>storageDesk(o)]);
       html+=granaryReport(o,state.day);
-      html+="<small><b>"+farmStatus(o,state.clock)+"</b> · "+(o.harvest||0)+" kg/day</small>";
+      html+="<small><b>"+farmStatus(o,state.clock)+"</b></small>"+cropReport(o);
       if(!o.winter) html+="<small>"+
-        "Combine 06–10 · Tractor 11–16 · +25% yield included"+
+        "Harvest every 14 growing days · Winter pauses growth"+
         "<br>Shops collect at 10:00 · Peak harvest in autumn</small>";
       if(o.winter) html+="<small>Equipment parked until spring</small>";
       else if(o.fieldNeed) html+="<small>"+summerReport(o)+"</small>";

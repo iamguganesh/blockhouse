@@ -49,6 +49,7 @@ function run(s, end = 18) {
 }
 test("Private trade creates city levies only on activity and survives saving mid-shift", () => {
   const { s, mill, office, store, farm } = town();
+  farm.grain=300; // Stored grain supplies shops before the next harvest.
   for (const b of [mill, office, store, farm])
     assert.ok(b.connected && b.localStaff, b.type);
   const start = s.money;

@@ -30,6 +30,7 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
   assert.ok(model(farm).children.length);
   settle(s);
   shop.staff = remote.staff = farm.staff = 2;
+  farm.growingDays=13; farm.growingKg=390;
   routeUtilities(s);
   assert.equal(farm.harvest, 30);
   assert.equal(remote.localShare, 0);
@@ -66,7 +67,7 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
 
 test("moving machinery fits its parcel and crops survive static batching",()=>{
   for(const [lotW,lotD] of [[1,1],[3,5],[6,5]]){
-    const o={...make("farm",0,0),lotW,lotD,harvest:30,drip:true};
+    const o={...make("farm",0,0),lotW,lotD,growingDays:13,harvest:30,drip:true};
     const root=batch(model(o));
     const field=root.userData.field;
     field(o,6,true);
@@ -74,11 +75,12 @@ test("moving machinery fits its parcel and crops survive static batching",()=>{
     const row=rig.parent.children.find(m=>m.userData.fieldRow);
     const initial=row.scale.z;
     for(let step=60;step<=160;step++){
+      if(step===100) o.growingDays=0;
       field(o,step/10,true);
       root.updateMatrixWorld(true);
       const current=rig.children.filter(m=>m.visible);
       assert.equal(current.length,1);
-      assert.equal(current[0],rig.children[Number(step<100)]);
+      assert.ok(current[0]===rig.children[Number(step<100)]);
       const {min,max}=new Box3().setFromObject(current[0],true);
       assert.ok(min.x>=-lotW/2 && max.x<=lotW/2 && min.z>=-lotD/2 && max.z<=lotD/2);
       if(step===70 || step===120) assert.ok(row.scale.z>0.01 && row.scale.z<initial);

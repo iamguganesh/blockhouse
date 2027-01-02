@@ -20,9 +20,37 @@ export function summerReport(farm){
 }
 
 // Field operations use game time, independent of the camera or frame rate.
-export function farmShift(clock){
-  if(clock>=6 && clock<10) return "combine";
-  if(clock>=11 && clock<16) return "tractor";
+export const cropDays=14;
+export function cropDue(o){
+  return o.harvest>0 && o.growingDays===cropDays-1;
+}
+export function harvestToday(o,day){
+  if(o.trade?.day===day && o.trade.stored) return 0;
+  return cropDue(o)?(o.growingKg||0)+o.harvest:0;
+}
+// Sample the actual growing conditions once at the morning market.
+// Cold or unstaffed days leave the standing crop intact.
+export function advanceField(o){
+  if(!o.harvest) return;
+  if(cropDue(o)){
+    o.growingDays=0;
+    o.growingKg=0;
+  }else{
+    o.growingDays=(o.growingDays||0)+1;
+    o.growingKg=(o.growingKg||0)+o.harvest;
+  }
+}
+export function cropReport(o){
+  const days=o.growingDays||0;
+  const estimate=(o.growingKg||0)+(cropDays-days)*(o.harvest||0);
+  return "<small>Growth · "+days+"/"+cropDays+" days · "+
+    (o.harvest?"Est. "+estimate+" kg at harvest":"Paused · "+(o.growingKg||0)+" kg grown")+
+    '<progress style="display:block;width:100%;accent-color:#197b62" max="'+cropDays+'" value="'+days+'"></progress></small>';
+}
+export function farmShift(clock,o){
+  if(!o.harvest) return "parked";
+  if(cropDue(o) && clock>=6 && clock<10) return "combine";
+  if(!o.growingDays && clock>=11 && clock<16) return "tractor";
   return "parked";
 }
 export function farmYield(o,day){
@@ -43,11 +71,11 @@ export function farmStatus(o,hour){
   if(!o.cond || o.abandoned) return "Field closed";
   if(!o.connected) return "Check road, water and power";
   if(!o.harvest) return "Machines idle · Hire farm workers";
-  const shift=farmShift(hour);
+  const shift=farmShift(hour,o);
   if(shift==="combine") return "Combine harvesting grain";
   if(shift==="tractor") return "Tractor sowing the next crop";
-  return hour>=10 && hour<11 ? "Packing produce for local shops" :
-    hour>=16 || hour<5 ? "Crop growing · Equipment parked" : "Preparing for harvest";
+  if(cropDue(o)) return "Ripe · Combine runs 06:00–10:00";
+  return o.growingDays?"Crop growing":"Preparing the seedbed";
 }
 
 // A continuous turn links the two passes. All coordinates refer to the

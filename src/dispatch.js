@@ -2,8 +2,8 @@ import { queueDelay } from "./errands.js";
 import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
-import {lotForSale} from "./granary.js";
-import { levy,collectGrain } from "./commerce.js";
+import {lotForSale,exportOffer,staffed,stocked} from "./granary.js";
+import { levy,collectGrain,finishExport } from "./commerce.js";
 import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { dispatchHearses, inter } from "./deaths.js";
@@ -57,7 +57,9 @@ export function invalidateRoutes(s) {
       t.cancelled = true;
       if (t.kind === "freight") {
         const mill = lookup(s, t.mill);
-        if (mill && !t.grainBuyer) mill[t.order] = (mill[t.order] || 0) + t.quantity;
+        if(t.grainExport){
+          if(mill?.shipment?.id===t.id) delete mill.shipment;
+        }else if (mill && !t.grainBuyer) mill[t.order] = (mill[t.order] || 0) + t.quantity;
       }
       if (t.fee && !t.returning) s.money += t.fee;
       if (t.kind==="tanker" && t.returning && t.liters && from) {
@@ -161,7 +163,8 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
-  if(t.grainBuyer) return "Grain buyer · "+(t.order==="outgoing"?"Exporting":t.wait?"Loading":"To farm")+" · "+t.quantity+" kg";
+  if(t.grainExport) return "Grain export · "+t.quantity+" kg · "+(t.loading?"Loading":"To highway");
+  if(t.grainBuyer) return "Barn buyer · "+(t.order==="outgoing"?"Returning":t.wait?"Loading":"To farm")+" · "+t.quantity+" kg";
   if (t.kind==="commuter") return "Regional shuttle · "+t.riders.map(r=>r.name).join(", ")+
     (t.queued?" · Waiting for traffic":" · To "+t.destination);
   if (t.kind === "tanker") return "Sewage tanker · " + (t.queued ? "Waiting for traffic" :
@@ -299,6 +302,23 @@ function transfer(s, base) {
   return false;
 }
 // One visual shipment per batch. Commerce posts duties once, independent of frame rate.
+export function dispatchExport(s,farm){
+  const offer=exportOffer(farm,s.day);
+  if(farm.shipment || farm.lastExport?.day===s.day) return "Order already taken";
+  if(!staffed(farm)) return "Check workers, water, power and road access";
+  if(stocked(farm)<offer.kg) return "Need "+(offer.kg-stocked(farm))+" kg more grain";
+  const trucks=(s.trips||[]).filter(t=>t.kind==="freight");
+  if(trucks.some(t=>t.mill===farm.id)) return "Wait for the buyer to leave";
+  if(trucks.length>=(s.graphics==="low"?4:10)) return "All freight trucks are busy";
+  const gate=s.objects.find(o=>o.highway && o.cond);
+  const path=gate && routes(s)(farm,gate);
+  if(!path || path.length<2) return "Connect the farm to the highway";
+  const t=launch(s,"freight",farm,gate,path);
+  Object.assign(t,{mill:farm.id,grainExport:true,order:"outgoing",quantity:offer.kg,loading:true});
+  // Reserve the sacks until delivery. Removing the road releases the hold.
+  farm.shipment={...offer,id:t.id,due:s.day*24+s.clock+offer.hours};
+}
+
 function freight(s) {
   const gate = s.objects.find((o) => o.highway && o.cond);
   if (!gate) return;
@@ -310,7 +330,7 @@ function freight(s) {
   const producers = s.objects.filter(
     (o) =>
       ((o.type === "factory" && (o.incoming || o.outgoing)) ||
-       (o.type==="farm" && s.clock>=14 && s.clock<20 && o.pickupDay!==s.day && lotForSale(o))) &&
+       (o.type==="farm" && s.clock>=14 && s.clock<20 && o.pickupDay!==s.day && lotForSale(o,s.day))) &&
       o.cond &&
       o.connected &&
       !o.abandoned &&
@@ -322,7 +342,7 @@ function freight(s) {
       const path=routes(s)(gate,o,delay);
       if(!path || path.length<2 || !routes(s)(o,gate)) continue;
       const buyer=launch(s,"freight",gate,o,path);
-      Object.assign(buyer,{mill:o.id,grainBuyer:true,order:"incoming",quantity:lotForSale(o)});
+      Object.assign(buyer,{mill:o.id,grainBuyer:true,order:"incoming",quantity:lotForSale(o,s.day)});
       o.lastTruck=buyer.id;
       if(!--free) break;
       continue;
@@ -630,6 +650,7 @@ export function serviceStep(s, seconds, signals) {
       }
       const p = t.path[t.index];
       if (!p && t.kind === "freight" && t.order === "outgoing") {
+        if(t.grainExport) finishExport(s,lookup(s,t.mill),t);
         t.done = true;
         changed = true;
         continue;

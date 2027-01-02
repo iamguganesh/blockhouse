@@ -1,4 +1,5 @@
-import {available,capacity,lotForSale} from "./granary.js";
+import {advanceField,harvestToday} from "./farming.js";
+import {available,capacity,lotForSale,buyerOrder,invoice} from "./granary.js";
 import {preparing,calendar} from "./climate.js";
 import { distributeCustomers, spendAt, foodShop } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
@@ -9,7 +10,8 @@ export const revenueNames = {
   exports: "Export fees",
   offices: "Company profit tax",
   produce: "Local grain · kg",
-  grainExports: "Grain export fees · kg",
+  grainExports: "Grain exports after fees · kg",
+  grainPickups: "Barn sales · kg",
   bank: "Bank profit tax",
   water: "Water bills",
   power: "Power bills",
@@ -161,14 +163,29 @@ export function marketQuote(orders, stock) {
 // Outside buyers pay at the barn only after the vehicle has arrived.
 // A cancelled pickup never removes stock or creates a second sale.
 export function collectGrain(s,farm,requested){
-  const kg=Math.min(requested,lotForSale(farm));
+  const kg=Math.min(requested,lotForSale(farm,s.day));
   if(!kg) return 0;
   farm.grain-=kg;
   const b=book(s,farm);
-  b.exports+=kg;
-  sale(s,farm,kg*3);
-  levy(s,"grainExports",kg*3*.025,farm,kg);
+  const buyer=buyerOrder(farm,s.day);
+  const total=kg*buyer.rate;
+  farm.lastPickup={day:s.day,buyer:buyer.name,kg,total};
+  b.pickups=(b.pickups||0)+kg;
+  sale(s,farm,total);
+  levy(s,"grainPickups",total,farm,kg);
   return kg;
+}
+
+export function finishExport(s,farm,trip){
+  const order=farm?.shipment;
+  if(!order || order.id!==trip.id) return;
+  const bill=invoice(order,s.day*24+s.clock);
+  delete farm.shipment;
+  farm.grain-=bill.kg;
+  farm.lastExport=bill;
+  book(s,farm).exports+=bill.kg;
+  sale(s,farm,bill.gross);
+  levy(s,"grainExports",bill.net,farm,bill.kg);
 }
 
 function morningMarket(s,m){
@@ -177,14 +194,15 @@ function morningMarket(s,m){
     const b=book(s,farm);
     if(b.stored) continue;
     const stock=available(farm,s.day);
-    b.output=farm.harvest||0;
+    b.output=harvestToday(farm,s.day);
+    advanceField(farm);
     b.overflow=Math.max(0,(farm.grain||0)+b.output-capacity(farm));
     b.stored=true;
     // Split shop orders proportionally without fractional sacks.
     const kg=remaining?Math.round(demand*stock/remaining):0;
     remaining-=stock;
     demand-=kg;
-    farm.grain=stock-kg;
+    farm.grain=stock-kg+(farm.shipment?.kg||0);
     b.deliveries=kg;
     sale(s,farm,kg*2);
     levy(s,"produce",kg*.04,farm,kg);
