@@ -1,4 +1,4 @@
-import {codePattern,friendAction,resume} from "./cloud.js";
+import {codePattern,friendAction,friendStatus,resume} from "./cloud.js";
 const key="blockhouse-friends-v1";
 export function savedFriends(){
   try{
@@ -29,8 +29,8 @@ export function friendCode(value){
 export function groupRequests(rows){
   return ["incoming","sent","friend"].map(state=>rows.filter(r=>r.state===state));
 }
-export async function roster(panel,back,note,account){
-  const refresh=()=>roster(panel,back,note,account);
+export async function roster(panel,back,note,account,tab="friends"){
+  const refresh=()=>roster(panel,back,note,account,tab);
   const leave=["Back",back];
   panel('<b id="friendsList">Checking friend requests…</b>',[leave]);
   const marker=document.getElementById("friendsList");
@@ -56,6 +56,7 @@ export async function roster(panel,back,note,account){
           limit:"Cancel a pending request first",unavailable:"Ask for a published Friend ID"})[result]||"Request has changed");
         if(result!=="stale" && result!=="existing") return;
       }
+      if(op==="send") tab="requests";
       refresh();
     }catch{note("Could not update. Check your connection and refresh.");}
     finally{busy=false;}
@@ -69,7 +70,7 @@ export async function roster(panel,back,note,account){
         change("send",code,null,name.value);
       }],
       ...(saved?[["Forget saved ID",()=>{forget(saved.code);refresh();}]]:[]),
-      ["Cancel",refresh]
+      ["Cancel",back]
     ]);
     const [id,name]=document.querySelectorAll("#panel .invite");
     if(saved){id.value=saved.code;name.value=saved.name;}
@@ -79,18 +80,60 @@ export async function roster(panel,back,note,account){
     const saved=savedFriends();
     const label=r=>saved.find(s=>s.code===r.code)?.name||r.code;
     const old=saved.filter(s=>!rows.some(r=>r.code===s.code));
-    const entry=(text,r,actions)=>[text,()=>panel("<b>"+r.code+"</b>",[...actions,["Back",refresh]])];
-    panel('<b id="friendsList">My friends · '+friends.length+'</b><small>Requests received · '+incoming.length+' · Sent · '+sent.length+'</small>',[
-      ["Add friend",()=>add()],["Refresh",refresh],leave,
-      ...incoming.map(r=>entry("Request from "+label(r),r,[action("Accept","accept",r),action("Decline","decline",r)])),
-      ...sent.map(r=>entry("Pending · "+label(r),r,[action("Cancel request","cancel",r)])),
-      ...friends.map(r=>entry(label(r)+" · "+statusFor(r.code,r.available?[{friend_code:r.code,online:r.online}]:[]),r,[
-        ["Visit city",()=>{location.hash="friend="+r.code;},!r.available || !navigator.onLine],
-        action("Remove friend","remove",r)
-      ])),
-      ...old.map(s=>["Saved ID · "+s.name,()=>add(s)])
-    ]);
+    if(tab==="add"){
+      add();
+      const controls=document.querySelector("#panel > div");
+      for(const item of old){
+        const button=document.createElement("button");
+        button.textContent="Saved ID · "+item.name;
+        button.onclick=()=>add(item);
+        controls.append(button);
+      }
+      return;
+    }
+    const requests=tab==="requests";
+    panel('<b id="friendsList">'+(requests?"Requests":"Friends")+'</b><small>'+
+      (requests?"Received · "+incoming.length+" &nbsp; Sent · "+sent.length:
+       friends.length?friends.length+" connected":"No friends yet. Send a request with a BH ID.")+
+      '</small><section id="peopleList"></section>',[leave,["Refresh",refresh]]);
     const title=document.getElementById("friendsList");
+    const list=document.getElementById("peopleList");
+    function row(r,status,actions){
+      const box=document.createElement("article");
+      const info=document.createElement("span");
+      info.textContent=label(r);
+      const sub=document.createElement("small");
+      sub.textContent=(label(r)===r.code?"":r.code+" · ")+status;
+      info.append(sub);
+      box.append(info);
+      for(const [name,fn,disabled] of actions){
+        const b=document.createElement("button");
+        b.textContent=name;
+        b.onclick=fn;
+        b.disabled=!!disabled;
+        box.append(b);
+      }
+      list.append(box);
+    }
+    const visit=r=>["Visit city",async()=>{
+      if(!r.available){
+        try{
+          const results=await friendStatus([r.code]);
+          if(!title.isConnected) return;
+          if(!results.length) return note("This player has not published a city.");
+        }catch{return note("Could not check city availability.");}
+      }
+      location.hash="friend="+r.code;
+    },!navigator.onLine];
+    if(requests){
+      for(const r of incoming) row(r,"Wants to be friends",[
+        action("Accept","accept",r),action("Reject","decline",r),visit(r)
+      ]);
+      for(const r of sent) row(r,"Awaiting reply",[action("Cancel request","cancel",r)]);
+      if(!incoming.length && !sent.length) list.textContent="No pending requests.";
+    }else for(const r of friends) row(r,!r.available?"City unpublished":r.online?"Online":"Offline",[
+      visit(r),["Remove",()=>panel("<b>Remove "+r.code+"?</b>",[action("Remove friend","remove",r),["Cancel",refresh]])]
+    ]);
     setTimeout(async function poll(){
       if(!title.isConnected) return;
       if(!document.hidden && navigator.onLine){

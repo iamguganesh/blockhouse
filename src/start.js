@@ -1,4 +1,6 @@
+import "./install.js";
 import "./offline.js";
+import {harbour} from "./harbour.js";
 import {decodeVisit} from "./visits.js";
 import {publishedCity,finishGoogle} from "./cloud.js";
 
@@ -8,32 +10,57 @@ const home=location.href.split("#")[0];
 window.addEventListener("hashchange",()=>{
   if(visiting || /^#(visit|friend)=/.test(location.hash)) location.reload();
 });
-async function start(){
-  if(visiting){
-    document.body.classList.add("visiting");
-    const bar=document.createElement("div");
-    bar.id="visitor";
-    const title=document.createElement("span"),leave=document.createElement("button");
-    leave.textContent="My city";
-    leave.onclick=()=>location.replace(home);
-    title.textContent="Opening city…";
-    bar.append(title,leave);
-    document.body.append(bar);
-    try{
+const launch=document.getElementById("launch");
+const actions=document.getElementById("launchActions");
+const loading=document.getElementById("loading");
+const label=loading.querySelector("strong");
+const picture=document.createElement("img");
+picture.alt="";
+picture.src=URL.createObjectURL(new Blob([harbour()],{type:"image/svg+xml"}));
+document.getElementById("harbour").append(picture);
+let game;
+async function start(destination){
+  if(game){
+    launch.hidden=true;
+    return game.openPage(destination);
+  }
+  actions.hidden=true;
+  loading.hidden=false;
+  label.textContent=visiting?"Opening shared city…":"Loading city…";
+  const login=visiting?null:finishGoogle();
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  try{
+    if(visiting){
+      document.body.classList.add("visiting");
       const code=hash.slice(hash.indexOf("=")+1);
       const city=await decodeVisit(hash.startsWith("#friend=")?await publishedCity(code):code);
       window.blockhouseVisit=city;
+      const bar=document.createElement("div"),leave=document.createElement("button");
+      bar.id="visitor";
+      leave.textContent="My city";
+      leave.onclick=()=>location.replace(home);
       const count=city.objects.reduce((n,o)=>n+(o.units||[]).reduce((a,u)=>a+u.locals,0),0);
-      title.textContent="Visiting "+(city.east?"Eastbank":"Willow Vale")+" · "+count+" residents";
-      await import("./main.js");
-    } catch {
-      title.textContent="Visit unavailable. Ask for a new invitation.";
+      bar.append("Visiting "+(city.east?"Eastbank":"Willow Vale")+" · "+count+" residents",leave);
+      document.body.append(bar);
     }
-  } else {
-    const result=finishGoogle();
-    const game=await import("./main.js");
-    const message=await result;
+    label.textContent="Preparing streets and buildings…";
+    game=await import("./main.js");
+    label.textContent="Drawing the city…";
+    await game.firstFrame;
+    launch.hidden=true;
+    loading.hidden=true;
+    actions.hidden=false;
+    game.openPage(destination);
+    const message=await login;
     if(message) game.accountNotice(message);
+  }catch(error){
+    console.error(error);
+    label.textContent=visiting?"City unavailable. Ask for a published city link.":"Could not open your city. Check your connection and try again.";
+    const retry=document.createElement("button");
+    retry.textContent=visiting?"My city":"Retry";
+    retry.onclick=()=>visiting?location.replace(home):location.reload();
+    loading.querySelector("progress").replaceWith(retry);
   }
 }
-start();
+for(const b of actions.querySelectorAll("button")) b.onclick=()=>start(b.textContent);
+if(visiting || /[?&#](code|error)=/.test(location.search+hash)) start();

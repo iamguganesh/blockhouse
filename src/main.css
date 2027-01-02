@@ -1877,3 +1877,65 @@ body:has(#celebrate:not([hidden])) #homeOffer { display: none; }
 }
 @media (min-width:960px) { #streetAlert {top:90px} }
 body.filming #streetAlert { display:none }
+
+/* Launch artwork and navigation */
+#launch {
+  position:fixed; inset:0; z-index:2000; color:#fff7da;
+  text-align:center; background:#103450; isolation:isolate;
+}
+#launch [hidden], #launch[hidden], #unhide[hidden] {display:none!important}
+body.visiting > #launch:not([hidden]) {display:block!important}
+#harbour,#harbour img,#harbour::after {position:absolute;inset:0;width:100%;height:100%}
+#harbour {z-index:-1}
+#harbour img {object-fit:cover}
+#harbour::after {content:"";background:linear-gradient(transparent 62%,#061e33e8 86%,#061d30)}
+.brand {position:absolute;top:17%;left:0;right:0;transform:translateY(-50%);text-shadow:0 .25em #14344b}
+.brand h1 {font:950 min(14vw,10vh,102px)/1 system-ui;letter-spacing:-.065em;margin:0}
+.brand span {display:inline-flex;align-items:center;gap:16px;margin-top:10px;font:800 min(4.5vw,3vh,28px) system-ui;letter-spacing:.36em;text-indent:.36em;text-transform:uppercase;color:#ffce82}
+.brand span::before,.brand span::after {content:"";width:42px;height:2px;background:currentColor}
+#launchActions,#loading {position:absolute;left:50%;transform:translateX(-50%);bottom:max(6%,env(safe-area-inset-bottom));width:min(90%,410px)}
+#launchActions>div {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:15px}
+#launch button {background:#13364b;border:1px solid #ffffff42;min-height:46px;padding:9px;cursor:pointer;color:#ecfaff}
+#launch #play {width:100%;font-size:20px;font-weight:800;background:#7af0c3;color:#103740;box-shadow:0 4px #249d87;min-height:54px}
+#launch button:hover {filter:brightness(1.1)}
+#loading strong {font-size:17px;display:block;margin-bottom:16px}
+#loading progress {width:90%;height:10px;accent-color:#7af0c3}
+@media (max-height:540px){
+  #launchActions,#loading{bottom:4%;width:min(94%,610px)}
+  #launchActions{display:flex;gap:10px}
+  #launch #play{width:35%;min-height:38px;font-size:16px}
+  #launchActions>div{margin:0;flex:1;gap:4px}
+  #launchActions>div button{padding:4px;font-size:12px}
+}
+body.inPage > :not(#panel,#note,#launch),body.cleanView > :not(#cityCanvas,#unhide) {display:none!important}
+body.visiting.cleanView > #unhide:not([hidden]) {display:block!important}
+#unhide {position:fixed;z-index:100;top:calc(12px + env(safe-area-inset-top));right:12px;background:#0d283bbf;color:white}
+.inPage #note {z-index:110;top:auto;bottom:calc(14px + env(safe-area-inset-bottom))}
+.inPage #panel {
+  z-index:100;inset:0;width:100%;height:100%;max-width:none;max-height:none;
+  border:0;border-radius:0;margin:0;color:#1d4353;
+  background:linear-gradient(175deg,#c3e6e1,#edf5ee 310px);
+  padding:calc(34px + env(safe-area-inset-top)) max(18px,calc(50% - 265px)) calc(48px + env(safe-area-inset-bottom));
+  overscroll-behavior:contain;
+}
+.inPage #panel::before {content:"BLOCKHOUSE  /  STORIES";display:block;font-size:11px;font-weight:850;letter-spacing:.2em;color:#246c68;margin-bottom:18px}
+.inPage #panel>b {font:850 32px/1.12 system-ui;color:#112f44;letter-spacing:-.04em}
+.inPage #panel small {font-size:14px;line-height:1.5;color:#416172}
+.inPage #panel>div,#panel .tripList~div {display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin-top:20px}
+.inPage #panel>div>button {display:flex;align-items:center;justify-content:space-between;min-height:49px;text-align:left;padding:12px 16px;background:#fff;color:#173f51;font-size:15px;border:1px solid #173f511c;box-shadow:0 2px 2px #173f5109}
+.inPage #panel>div>button::after {content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.65}
+.inPage #panel>div>button:first-child {background:#126958;color:white}
+.inPage #panel>div>button:hover {background:#245369;color:white}
+.inPage #panel .invite {font-size:16px;padding:14px}
+#peopleList {display:grid;gap:10px;margin-top:20px}
+#peopleList article {display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:white;border-radius:14px;padding:14px}
+#peopleList span {flex:1 1 154px;font-size:14px;overflow-wrap:anywhere}
+#panel #peopleList small {font-size:12px;margin:3px 0 0}
+#panel #peopleList button {min-height:42px;padding:10px}
+#panel #peopleList button:first-of-type {background:#126958}
+#panel #peopleList button:nth-of-type(2) {background:#fbecea;color:#953e39}
+#peopleList article:has(button:nth-of-type(3)) span {flex-basis:100%;margin-bottom:4px}
+#peopleList article:has(button:nth-of-type(3)) button {flex:1}
+#view {max-height:calc(100dvh - 210px);overflow-y:auto}
+@media(max-height:520px){#view{top:64px;max-height:calc(100dvh - 148px)}}
+body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}

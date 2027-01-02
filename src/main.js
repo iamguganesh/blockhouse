@@ -311,6 +311,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
+renderer.domElement.id="cityCanvas";
 document.body.prepend(renderer.domElement);
 const badges = roofLabels();
 const scene = new THREE.Scene(),
@@ -2144,6 +2145,7 @@ function showInterior() {
 }
 function panel(html, actions = []) {
   roomWatch=null;
+  document.body.classList.remove("inPage");
   const p = $("panel");
   if (!html) delete p.dataset.catalog;
   p.hidden = !html;
@@ -2447,7 +2449,7 @@ function districtTrips() {
   const locals=neighbourhood.journeys();
   const runs=(state.trips||[]).filter(t=>t.kind==="commuter");
   const total=travelling.length+locals.length+runs.length;
-  panel("<b>Live trips · "+total+"</b><small>"+(total?"Choose a journey to follow it.":
+  panel("<b class=tripList>Live trips · "+total+"</b><small>"+(total?"Choose a journey to follow it.":
     "No trips right now. Check 07:00–10:00 for work and shopping, or 16:00–19:00 for journeys home.")+
     " Zoom in for neighbourhood walks. Regional shuttles leave at 05:00 and 16:00 when residents have jobs in another town.</small>"+
     (routes.length?"<details><summary>Visits between districts</summary>"+routes.slice(0,10).map(([pair,n])=>pair+" · "+n).join("<br>")+"</details>":""),[
@@ -6329,24 +6331,104 @@ function streetNews(){
     ["Back",()=>$("menu").click()]
   ]);
 }
-$("menu").onclick = () => {
-  close();
-  panel("Your neighborhood saves automatically.<small id=connection></small>", [
-    ...(!visiting && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
-    ...(!visiting ? [["Election", electionDesk]] : []),
-    ["Street news",streetNews],
-    ["Friends",()=>friendsMenu(state,panel,close,note)],
-    ...installOptions(panel, close, note),
-    [state.hideBadges ? "Show roof icons" : "Hide roof icons", () => {
-      state.hideBadges = !state.hideBadges;
+function page(html,actions){
+  panel(html,actions);
+  document.body.classList.add("inPage");
+  $("panel").scrollTop=0;
+}
+function hideUI(){
+  document.body.classList.add("cleanView");
+  $("unhide").hidden=false;
+}
+$("unhide").onclick=()=>{
+  document.body.classList.remove("cleanView");
+  $("unhide").hidden=true;
+};
+function settingsPage(){
+  page("<b>Settings</b><small id=connection></small>",[
+    ["City account · Sign in or create",()=>friendsMenu(state,page,settingsPage,note,"account")],
+    [state.hideBadges?"Show roof icons":"Hide roof icons",()=>{
+      state.hideBadges=!state.hideBadges;
       save(state);
-      close();
+      settingsPage();
     }],
-    ["Reports", () => cityReports()],
-    ["Region · "+townName(state),regionDesk],
+    [
+      "Sound · " + sound.label(),
+      () => {
+        sound.cycle();
+        settingsPage();
+      },
+    ],
+    [
+      "Graphics · " + state.graphics,
+      () => {
+        resolutionScale = 1;
+        state.graphics = { high: "medium", medium: "low", low: "high" }[
+          state.graphics
+        ];
+        resize();
+        save(state);
+        settingsPage();
+      },
+    ],
+    [
+      "Debug " + (debug ? "on" : "off"),
+      () => {
+        debug = !debug;
+        close();
+      },
+    ],
+    [
+      "New game",
+      () =>
+        page(state.neighbour ? "Erase both towns and start over?" : "Erase this neighborhood?", [
+          [
+            "Yes, erase",
+            () => {
+              feel.dispose();
+              state = newTown();
+              centerTown();
+              resize();
+              close();
+              changed();
+            },
+          ],
+          ["Keep it", close],
+        ]),
+    ],
+    ...installOptions(page,settingsPage,note),
+    ["Back",menuPage],["Return to city",close]
+  ]);
+  connection();
+}
+function explorePage(){
+  page("<b>Explore</b><small>"+townName(state)+"</small>",[
     ["Live trips",districtTrips],
-    ["Auto repairs", maintenanceDesk],
-
+    ["Street news",streetNews],
+    ["Reports",()=>cityReports()],
+    ["Region · "+townName(state),regionDesk],
+    ["Election",electionDesk],
+    ["Auto repairs",maintenanceDesk],
+    ["Skyline",()=>{close();film.open(state);lastView=null;}],
+    ["Back",menuPage],["Return to city",close]
+  ]);
+}
+function friendsPage(){
+  friendsMenu(state,page,menuPage,note);
+}
+export function openPage(name){
+  if(visiting) return;
+  if(name==="Friends") friendsPage();
+  if(name==="Explore") explorePage();
+  if(name==="Settings") settingsPage();
+}
+function menuPage(){
+  close();
+  page("<b>Menu</b><small>"+townName(state)+" · Autosave on</small>",[
+    ["Return to city",close],
+    ["Friends",friendsPage],["Explore",explorePage],["Settings",settingsPage],
+    ["Hide UI",()=>{close();hideUI();}],
+    ...(currentOffer(state)?[["Home offer",()=>showOffer(state.homeOffer)]]:[]),
     ...undoOptions(),
     ["Save", () => note(save(state) ? "Saved" : "This browser blocked saving")],
     [
@@ -6365,54 +6447,10 @@ $("menu").onclick = () => {
         } else note("No saved game");
       },
     ],
-    [
-      "Sound · " + sound.label(),
-      () => {
-        sound.cycle();
-        $("menu").click();
-      },
-    ],
-    [
-      "Graphics · " + state.graphics,
-      () => {
-        resolutionScale = 1;
-        state.graphics = { high: "medium", medium: "low", low: "high" }[
-          state.graphics
-        ];
-        resize();
-        save(state);
-        $("menu").click();
-      },
-    ],
-    [
-      "Debug " + (debug ? "on" : "off"),
-      () => {
-        debug = !debug;
-        close();
-      },
-    ],
-    [
-      "New game",
-      () =>
-        panel(state.neighbour ? "Erase both towns and start over?" : "Erase this neighborhood?", [
-          [
-            "Yes, erase",
-            () => {
-              feel.dispose();
-              state = newTown();
-              centerTown();
-              resize();
-              close();
-              changed();
-            },
-          ],
-          ["Keep it", close],
-        ]),
-    ],
-    ["Close", close],
+    ["Home screen",()=>{close();$("launch").hidden=false;}]
   ]);
-  connection();
-};
+}
+$("menu").onclick=menuPage;
 const ray = new THREE.Raycaster(),
   ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function tap(x, y) {
@@ -7239,6 +7277,12 @@ function hour() {
   else if (screen) screen();
 }
 addEventListener("keydown", (e) => {
+  if(!$("launch").hidden) return;
+  if(document.body.classList.contains("inPage")){
+    if(e.key==="Escape") close();
+    return;
+  }
+  if(e.key==="Escape" && !$("unhide").hidden) return $("unhide").click();
   if(visiting) return;
   if (demolishing && e.key === "Escape") return close();
   if (
@@ -7288,7 +7332,14 @@ const updateAtlas = citymap((x, z) => {
   cam.zoom = 0.78;
   zoom(1);
 }, () => cityReports(),districtTrips,populationReport);
+let ready;
+export const firstFrame=new Promise(resolve=>{ready=resolve;});
 renderer.setAnimationLoop((now) => {
+  if(!ready && (!$("launch").hidden || document.body.classList.contains("inPage"))){
+    sound.update(now,state,null,target,cam.zoom,yaw,false);
+    last=now;
+    return;
+  }
   if (document.hidden || document.querySelector("dialog.atlas[open]")) {
     sound.update(now, state, null, target, cam.zoom, yaw, false);
     last = now;
@@ -7783,6 +7834,7 @@ renderer.setAnimationLoop((now) => {
     },
   );
   showSpeech();
+  if(ready){ready();ready=null;}
 });
 resize();
 function centerTown() {
@@ -7854,6 +7906,7 @@ for (const [t, fn] of [
   ["⟲", () => (yaw -= Math.PI / 4)],
   ["⟳", () => (yaw += Math.PI / 4)],
   ["Tilt", () => (pitch = pitch > 1 ? 0.35 : pitch + 0.27)],
+  ["Hide",hideUI],
   ["Skyline", () => {
     close();
     film.open(state);

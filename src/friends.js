@@ -24,8 +24,8 @@ function download(token){
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
-export function friendsMenu(state,panel,close,note){
-  const back=()=>friendsMenu(state,panel,close,note);
+export function friendsMenu(state,panel,close,note,section){
+  const back=section==="account"?close:()=>friendsMenu(state,panel,close,note);
   const done=["Done",close];
   const run=fn=>async()=>{
     try{await fn();}
@@ -173,19 +173,32 @@ export function friendsMenu(state,panel,close,note){
     ]);
     googleOption(true);
   }
-  panel("<b>Friends</b><small>Snapshots are for visits only."+ (cloud.configured?" Open My friends for requests. Share your ID through City account → Publish city.":"")+"</small>",[
+  const openAccount=run(async()=>{
+    if(!cloud.configured || !navigator.onLine) return note("Connect to access your city account");
+    const marker=document.getElementById("panel").firstElementChild;
+    await cloud.resume();
+    if(marker?.isConnected) cloudMenu();
+  });
+  if(section==="account") return openAccount();
+  const list=tab=>()=>roster(panel,back,note,openAccount,tab);
+  panel("<b>Friends</b><small>Use your BH ID for friend requests. Snapshots are for visits only.</small>",[
+    ...(cloud.configured?[
+      ["Add friend",list("add")],["Show friends",list("friends")],["Requests",list("requests")],
+      ["City account · Publish city",openAccount]
+    ]:[]),
+    ["Visit a city",join],
     ["Share snapshot",run(async()=>{
       const token=await encodeVisit(state);
       invite(base()+"#visit="+token,token);
-    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note,cloudMenu)],["City account",run(async()=>{await cloud.resume();cloudMenu();}),!navigator.onLine]]:[]),done
+    })],["Back",close]
   ]);
   if(cloud.configured && navigator.onLine){
-    const button=[...document.querySelectorAll("#panel button")].find(b=>b.textContent==="My friends");
+    const button=[...document.querySelectorAll("#panel button")].find(b=>b.textContent==="Requests");
     cloud.resume().then(async signed=>{
       if(!signed || !button?.isConnected) return;
       const rows=await cloud.friendAction("list");
       const count=rows.filter(r=>r.state==="incoming").length;
-      if(count && button.isConnected) button.textContent="My friends · "+count+" pending";
+      if(count && button.isConnected) button.textContent="Requests · "+count+" new";
     }).catch(()=>{});
   }
 }
