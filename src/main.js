@@ -1,4 +1,4 @@
-import {dripCost,dripWater,farmStatus} from "./farming.js";
+import {dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCosts} from "./ownership.js";
@@ -5539,10 +5539,11 @@ function refresh() {
         "Combine 06–10 · Tractor 11–16 · +25% yield included"+
         "<br>Shops collect at 10:00 · Peak harvest in autumn</small>";
       if(o.winter) html+="<small>Equipment parked until spring</small>";
+      else if(o.fieldNeed) html+="<small>"+summerReport(o)+"</small>";
       else if(o.drip) html+="<small>Drip irrigation · "+(o.irrigated?
         "Active · +20% yield · "+dripWater+" L/day":"Waiting for spare water or service")+"</small>";
-      else {
-        html+="<small>Drip irrigation adds 20% yield using "+dripWater+" L/day of spare water.</small>";
+      if(!o.winter && !o.drip){
+        if(!o.fieldNeed) html+="<small>Drip irrigation adds 20% yield using "+dripWater+" L/day of spare water. In summer it halves field water demand.</small>";
         actions.push(["Install drip · "+cash(dripCost),pay(dripCost,()=>{o.drip=true;})]);
       }
     }

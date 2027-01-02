@@ -31,7 +31,7 @@ export function calendar(day=1){
 export const seasonIndex=day=>calendar(day).id;
 export const advice=[
   "Milder days bring planting and outdoor walks.",
-  "Heat cuts water capacity by 25%. Conserve water and rest at midday.",
+  "Heat cuts water capacity by 25%. Install drip irrigation before summer to halve field demand. Rest at midday.",
   "Peak harvest. Stock up on fresh produce.",
   "Farms pause. Solar capacity halves. Snowplows clear streets from 05:00 to 07:00.",
   "Long rains can flood streets. Check sewer pump capacity.",

@@ -1,6 +1,6 @@
 import {Group} from "three";
 import {miniature} from "./miniatures.js";
-import {farmShift,fieldPass} from "./farming.js";
+import {farmShift,fieldPass,cropVigor} from "./farming.js";
 
 // All vehicles face local -Z. Shared baked bodies keep detailed machinery
 // to one draw for the chassis and one for the moving attachment.
@@ -99,6 +99,8 @@ export function farmView(field,root){
   root.userData.field=(o,clock,detail)=>{
     const active=o.harvest>0,shift=farmShift(clock);
     kit.visible=detail && !!o.drip;
+    const vigor=cropVigor(o);
+    overview.scale.y=vigor;
     overview.visible=!detail && !o.winter;
     for(const row of crops) row.visible=detail && !o.winter;
     if(!detail){
@@ -129,7 +131,7 @@ export function farmView(field,root){
       const sowing=moving && !harvest;
       const fraction=harvest?1-done:sowing?done:active && clock>=10 && clock<11?0:1;
       const row=crops[i];
-      row.scale.set(1,!active?.38:harvest?1:growth,Math.max(.001,2.48*fraction));
+      row.scale.set(.6+.4*vigor,vigor*(!active?.38:harvest?1:growth),Math.max(.001,2.48*fraction));
       row.position.z=.36+(i?1:-1)*(sowing?-1:1)*1.24*(1-fraction);
     }
   };

@@ -1,6 +1,6 @@
 import {seasonIndex} from "./climate.js";
 import { sewage } from "./sewage.js";
-import { farmYield, dripWater } from "./farming.js";
+import { farmYield, dripWater, summerWater } from "./farming.js";
 import { planLine } from "./transit.js";
 import { network, dist, project } from "./roads.js";
 import { funding, department, privateLot } from "./economy.js";
@@ -222,23 +222,55 @@ export function routeUtilities(s) {
         (o.environment?.air || 0) / 100,
     );
   }
-  // Irrigation is interruptible. Domestic and business water is reserved first.
-  for (const [farm,grid] of markets) if(farm.type==="farm"){
+  // Field irrigation is interruptible. Reserve all ordinary building loads first.
+  const fields=new Map();
+  for(const [farm,grid] of markets) if(farm.type==="farm"){
     farm.irrigated=false;
-    if(season===3 || !farm.drip || !grid || !farm.connected || !farm.cond || farm.abandoned ||
-       remaining(grid,"water")<dripWater) continue;
-    let need=dripWater;
-    for(const tower of grid.water){
-      const take=Math.min(need,tower.capacity-tower.used);
-      tower.used+=take;
-      need-=take;
-      if(!need) break;
+    farm.fieldWater=farm.fieldNeed=0;
+    if(season===3 || !grid || !farm.connected || !farm.cond || farm.abandoned) continue;
+    if(season===1){
+      farm.fieldNeed=summerWater(farm);
+      if(!fields.has(grid)) fields.set(grid,{farms:[],need:0});
+      const district=fields.get(grid);
+      district.farms.push(farm);
+      district.need+=farm.fieldNeed;
+    }else if(farm.drip && remaining(grid,"water")>=dripWater){
+      drawWater(grid.water,dripWater);
+      farm.irrigated=true;
     }
-    farm.irrigated=true;
   }
+  if(fields.size) waterSummerFields(fields,s.importsUsed.water);
   sewage(s);
   produceNetworks.set(s, markets);
   updateHarvest(s);
+}
+function drawWater(sources,need){
+  let drawn=0;
+  for(const tower of sources){
+    const take=Math.min(need-drawn,Math.max(0,tower.capacity-tower.used));
+    tower.used+=take;
+    drawn+=take;
+    if(drawn>=need) break;
+  }
+  return drawn;
+}
+
+// Each district uses local surplus first. Share the single regional quota
+// proportionally across unmet demand so placement order cannot starve a field.
+function waterSummerFields(fields,imports){
+  let shortage=0;
+  for(const [grid,district] of fields){
+    district.local=drawWater(grid.water.filter(t=>t!==imports),district.need);
+    shortage+=district.need-district.local;
+  }
+  const fraction=imports && shortage ? drawWater([imports],shortage)/shortage : 0;
+  for(const {farms,need,local} of fields.values()){
+    const share=(local+(need-local)*fraction)/need;
+    for(const farm of farms){
+      farm.fieldWater=farm.fieldNeed*share;
+      farm.irrigated=!!farm.drip && share>0;
+    }
+  }
 }
 const produceNetworks = new WeakMap();
 // Refresh after hiring without recalculating the road graph.

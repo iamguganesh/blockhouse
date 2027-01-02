@@ -90,3 +90,39 @@ test("moving machinery fits its parcel and crops survive static batching",()=>{
     assert.ok(rig.children[0].visible && rig.children[0].position.x<0);
   }
 });
+
+test("summer irrigation shares spare water across districts after home demand",()=>{
+  const s=createCity();
+  s.day=61;
+  const farms=[-1,1].map(sign=>{
+    const farm=make("farm",17*sign,-38);
+    s.objects.push(make("road",12*sign,-37,Math.PI/2,28),
+      make("solar",7*sign,-40),farm);
+    return farm;
+  });
+  const home=make("flat",17,-29);
+  s.objects.push(home);
+  settle(s);
+  for(const farm of farms) farm.staff=2;
+  home.population=3;
+  const basic=2*240+360;
+  s.intertie={water:basic};
+  routeUtilities(s);
+  assert.equal(home.supplies.water.received,360);
+  assert.deepEqual(farms.map(f=>f.harvest),[11,11]);
+  s.intertie.water+=480;
+  routeUtilities(s);
+  assert.equal(s.importsUsed.water.used,basic+480);
+  assert.deepEqual(farms.map(f=>f.fieldWater),[240,240]);
+  assert.deepEqual(farms.map(f=>f.harvest),[24,24]);
+  for(const farm of farms) farm.drip=true;
+  routeUtilities(s);
+  assert.deepEqual(farms.map(f=>f.harvest),[45,45]);
+  assert.equal(home.supplies.water.received,360);
+  assert.equal(s.importsUsed.water.used,basic+480);
+  s.day=121;
+  routeUtilities(s);
+  assert.equal(s.importsUsed.water.used,basic+240);
+  assert.deepEqual(farms.map(f=>f.fieldNeed),[0,0]);
+  assert.deepEqual(farms.map(f=>f.harvest),[42,42]);
+});
