@@ -26,7 +26,7 @@ export function curbSnap(objects, point, radius = 1.45) {
   return best;
 }
 
-// Crossings are derived features, so removing a footpath removes its signal.
+// Crossings are derived features, so removing a footpath removes its zebra crossing.
 export function pathCrossings(objects) {
   const paths = objects.filter((o) => o.type === "path" && o.cond !== 0);
   const result = [];

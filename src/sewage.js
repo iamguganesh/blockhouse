@@ -127,3 +127,29 @@ export function pumpReport(s, pump, districtId, preview = false) {
     liters(capacity) + " L/day · " + residents + " residents on this network · " +
     liters(backlog) + " L backed up. " + advice};
 }
+
+// Explain the same two penalties used by the roof icon and satisfaction.
+export function smellCauses(s,o){
+  const causes=[];
+  if(o.pumpOdor){
+    let source,distance=odorRadius;
+    for(const p of s.objects){
+      if(p.type!=="sewer" || !p.used) continue;
+      const d=Math.hypot(o.x-p.x,o.z-p.z);
+      if(d<distance){source=p;distance=d;}
+    }
+    causes.push({title:"Pump smell",source,fix:(source?"Pump "+distance.toFixed(1)+" m away. ":"")+
+      "Move the pump at least "+odorRadius+" m from buildings."});
+  }
+  if(o.backupOdor){
+    const area=networks.get(s)?.get(o.marketId);
+    const water=Math.ceil(o.backlog||0).toLocaleString("en-IN");
+    const fix=o.marketId==null?"Connect this street to the highway.":
+      !area?.capacity?"Connect a working sewage pump to this road network.":
+      o.sewerCoverage>=1?"Pumping has caught up. Allow time for the backlog to drain.":
+      area.runoff && area.capacity>=area.load?"Rain is filling the drains. Add storm capacity with another pump.":
+      "Add or upgrade a sewage pump on this road network.";
+    causes.push({title:"Sewage backup",fix:water+" L waiting. "+fix});
+  }
+  return causes;
+}

@@ -69,7 +69,7 @@ export function junctionGraph(objects) {
       for (const a of arms) a.main = Math.abs(Math.cos(axis - a.a)) > 0.78;
     }
     if (lights.some((j) => dist(j, p) < 5)) continue;
-    lights.push({ x: p.x, z: p.z, highway: !!p.h, arms });
+    lights.push({ x: p.x, z: p.z, highway: !!p.h, arms, unsignalled:true });
   }
   for (const road of objects)
     if (
@@ -78,12 +78,16 @@ export function junctionGraph(objects) {
       !road.controlled && Number.isFinite(road.signal)
     ) {
       const j = crossing(road);
-      if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
+      const junction=lights.find(k=>!k.ped && dist(j,k)<2.5);
+      if(junction){
+        junction.unsignalled=false;
+        junction.signalRoad=road;
+      }else if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
     }
   for (const { road, along } of pathCrossings(objects)) {
     const j = crossing({ ...road, signal: along });
     if (!lights.some((k) => dist(j, k) < 5))
-      lights.push({ ...j, road, automatic: true });
+      lights.push({ ...j, road, automatic: true, unsignalled:true });
   }
   for (const j of lights) {
     // Probe just inside each approach. At a seam the opposite segment
@@ -266,6 +270,7 @@ export function control(j, cars, dt) {
     }
     return;
   }
+
   let current = 0,
     opposite = 0;
   for (const p of cars) {
@@ -286,6 +291,16 @@ export function control(j, cars, dt) {
     const weight = urgent ? 9 : (p.v ?? p.velocity ?? 0) < 0.6 ? 2 : 1;
     if (arm.main === j.main) current += weight;
     else opposite += weight;
+  }
+  // Without installed lights, yield only to an actual conflicting approach.
+  // Let an uncontested street proceed immediately. Alternate priority when busy.
+  if(j.unsignalled){
+    j.contested=!!(current && opposite);
+    if(opposite && (!current || j.elapsed>=(j.officer?1.6:3))){
+      j.main=!j.main;
+      j.elapsed=0;
+    }
+    return;
   }
   if (
     opposite &&
@@ -317,7 +332,7 @@ export function stopGap(net, p, dx, dz) {
       (a) => dx * Math.cos(a.a) + dz * Math.sin(a.a) < -0.91,
     );
     if (!arm) continue;
-    if (phase(j, arm.main) === "green") {
+    if ((j.unsignalled && !j.contested && !j.walkPhase && !j.ped) || phase(j, arm.main) === "green") {
       gap = Math.min(gap,entryGap(j,p,d,dx,dz));
       continue;
     }

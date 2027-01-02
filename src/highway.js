@@ -281,45 +281,47 @@ export function highwayTraffic(scene) {
             lit,
           );
         if(ramp) continue;
-        const curb = wide ? -2.47 : -1.39;
-        part(setback, curb, 1.23, 0.145, 2.2, 0.145, 0x29323a);
-        part(setback, curb, 0.42, 0.27, 0.44, 0.27, 0x29323a);
-        part(setback, curb, 1.58, 0.17, 0.15, 0.17, 0xffba3a);
-        part(setback, curb, 2.22, 0.36, 1.05, 0.39, 0x15212c);
-        Object.keys(colors).forEach((name, i) => {
-          const bulb = part(
+        if (!j.unsignalled) {
+          const curb = wide ? -2.47 : -1.39;
+          part(setback, curb, 1.23, 0.145, 2.2, 0.145, 0x29323a);
+          part(setback, curb, 0.42, 0.27, 0.44, 0.27, 0x29323a);
+          part(setback, curb, 1.58, 0.17, 0.15, 0.17, 0xffba3a);
+          part(setback, curb, 2.22, 0.36, 1.05, 0.39, 0x15212c);
+          Object.keys(colors).forEach((name, i) => {
+            const bulb = part(
+              setback,
+              curb,
+              1.91 + i * 0.31,
+              0.49,
+              0.28,
+              0.48,
+              colors[name],
+              true,
+            );
+            // A top lens shares the active bulb's instance batch, so the
+            // current phase stays legible from a steep camera angle.
+            const cap = part(
+              setback,
+              curb,
+              2.79,
+              0.36,
+              0.135,
+              0.36,
+              colors[name],
+              true,
+            );
+            cap.userData = bulb.userData = { name, main, j };
+          });
+          part(
             setback,
-            curb,
-            1.91 + i * 0.31,
-            0.49,
-            0.28,
-            0.48,
-            colors[name],
-            true,
+            wide ? -1.09 : -0.56,
+            0.215,
+            0.13,
+            0.025,
+            wide ? 2.09 : 0.98,
+            0xfff6d8,
           );
-          // A top lens shares the active bulb's instance batch, so the
-          // current phase stays legible from a steep camera angle.
-          const cap = part(
-            setback,
-            curb,
-            2.79,
-            0.36,
-            0.135,
-            0.36,
-            colors[name],
-            true,
-          );
-          cap.userData = bulb.userData = { name, main, j };
-        });
-        part(
-          setback,
-          wide ? -1.09 : -0.56,
-          0.215,
-          0.13,
-          0.025,
-          wide ? 2.09 : 0.98,
-          0xfff6d8,
-        );
+        }
         for (let k = wide ? -7 : -3; k <= (wide ? 7 : 3); k++)
           part(
             j.ped ? 0.31 : setback - 0.57,

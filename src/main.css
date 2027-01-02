@@ -1969,3 +1969,13 @@ body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
 #view.collapsed #cameraToggle svg {transform:rotate(180deg)}
 @media(min-width:960px){#cityShortcuts{top:95px;left:14px}}
 @media(max-height:550px){#cityShortcuts{top:calc(115px + env(safe-area-inset-top))}}
+
+#panel #reports .rTabs {display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}
+#panel #reports .rTabs button {padding:6px 2px;font-size:12px;min-width:0}
+#panel #reports .issueCard {border-left:4px solid #df8a44}
+#panel #reports .issueCard button {margin:8px 3px 0 0;min-height:36px;font-size:12px}
+#panel #reports.demandOnly article {padding:5px 9px;margin:4px 0}
+#panel .demandOnly .zoneNeed img {height:30px;width:30px}
+#panel:has(#reports) {max-height:68dvh}
+#panel[data-catalog=Services] .catalog .tile {min-height:104px}
+#panel[data-catalog=Services] .catalog .tile b {font-size:11px;line-height:1.1;overflow-wrap:anywhere}

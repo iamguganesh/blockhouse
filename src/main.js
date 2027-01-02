@@ -28,7 +28,7 @@ import { privateLotAt, removePavers, finishes, tilePrice, fitPaver, pavingCost, 
 import { installOptions } from "./install.js";
 import { workshopStack } from "./compact.js";
 import { roofLabels } from "./roofStatus.js";
-import { pumpReport, pumpBuffer, odorRadius } from "./sewage.js";
+import { pumpReport, pumpBuffer, odorRadius, smellCauses } from "./sewage.js";
 import { sewerView } from "./sewerView.js";
 import { gradeLots } from "./grading.js";
 import { signIcon } from "./shopSigns.js";
@@ -58,7 +58,7 @@ import {
   waiting,
   serveBurials,
 } from "./capacity.js";
-import { report, reportView, demandLevel } from "./reports.js";
+import { report, reportView, demandLevel, demandView, cityIssues } from "./reports.js";
 import { precipitation } from "./precipitation.js";
 import { neighbourhoodWalkers } from "./neighbours.js";
 import {
@@ -166,6 +166,19 @@ const icons = Object.fromEntries(
     url,
   ]),
 );
+icons.sewer=new URL("./sewer.svg",import.meta.url).href;
+icons.generator=new URL("./generator.svg",import.meta.url).href;
+for(const t of ["busstop","busstand","metro","rail"]){
+  const rail=t==="metro" || t==="rail";
+  const color={busstop:"#e59b32",busstand:"#198873",metro:"#377ab0",rail:"#bb4d37"}[t];
+  icons[t]="data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <path fill="#779596" d="m2 51 30-8 30 8-30 9z"/>
+    <rect x="11" y="10" width="42" height="40" rx="8" fill="${color}"/>
+    <rect x="15" y="17" width="34" height="18" rx="3" fill="#234257"/>
+    <path d="M16 39h32M32 17v18" stroke="white" stroke-width="2"/>
+    <path d="M16 44h7m18 0h7" stroke="#fff5b7" stroke-width="4"/>
+    <path d="${rail?"M22 49l-6 8m26-8 6 8M24 9l8-6 8 6":"M19 48v6m26-6v6"}" stroke="#264153" stroke-width="4" fill="none"/></svg>`);
+}
 icons.bin = new URL("./bin.svg", import.meta.url).href;
 icons.teahouse = new URL("./teahouse.svg", import.meta.url).href;
 icons.nightmarket = new URL("./nightmarket.svg", import.meta.url).href;
@@ -1932,7 +1945,7 @@ function hud() {
     }
   if (state.sewage?.affected && !state.odorWarning)
     note(state.sewage.nearPump ? "Pump smell · Keep stations 8 m from homes and businesses" :
-      "Sewage backup · Check Services → Utilities");
+      "Sewage backup · Check Services");
   state.odorWarning = !!state.sewage?.affected;
   if (waiting(state) && needed("graveyard") === 0 && !state.funeralWarning)
     note("Burials waiting · Reports → Capacity");
@@ -2453,12 +2466,25 @@ function districtTrips() {
       ["Region",regionDesk],["Close",close],
     ]);
 }
-function cityReports(page = 0) {
+function demandDesk(){
+  close();
+  panel('<section id="reports" class="demandOnly"></section>',[["Close",close]]);
+  let previous;
+  screen=()=>{
+    const html=demandView(pressure,state.peak||0,icons,state.satisfaction);
+    if(html!==previous) $("reports").innerHTML=previous=html;
+  };
+  screen();
+}
+function cityReports(page = 3) {
   close();
   panel('<section id="reports"></section>', [
+    ["All reports",reportDirectory],["Close",close]
+  ]);
+  function reportDirectory(){
+    panel("<b>All reports</b>",[
+      ["Utilities",utilityDesk],["Garbage",garbageDesk],
     ["Town news", updateHistory],
-    ["Live trips", districtTrips],
-    ["Bunkers", bunkerDesk],
     ["Planning map", () => {
       close();
       updateAtlas.open(page === 1 ? "Utilities" : page === 2 ? "Land value" : "Jobs");
@@ -2469,14 +2495,24 @@ function cityReports(page = 0) {
     ["Population", populationReport],
     ["Finances", finances],
     ["Pending zones", zoningQueue, !state.zones?.some((z) => z.grid)],
-    ["Close", close],
+    ["Back",()=>cityReports()],
   ]);
+  }
   const box = $("reports"),
     cursor = new Map();
-  let data, previous;
+  let data, previous, issues=[];
   const render = () => {
     data = report(state, pressure, hasStreet);
-    const html = reportView(data, page, icons);
+    issues=cityIssues(state);
+    const alerts=issues.map(({title,sites},index)=>{
+      const i=(cursor.get(title)||0)%sites.length;
+      const {fix,source}=sites[i];
+      return `<article class="issueCard"><b>${title} · ${sites.length}</b><small>${fix}</small>
+        <button data-site="${index}">Locate ${i+1}/${sites.length}</button>
+        ${source?'<button data-source="'+index+'">Show pump</button>':""}
+        ${sites.length>1?'<button data-next="'+index+'">Next</button>':""}</article>`;
+    }).join("");
+    const html = reportView(data,page,icons,page===3?alerts:"");
     if (html === previous) return;
     const expanded = box.querySelector(".starter")?.open;
     box.innerHTML = previous = html;
@@ -2484,7 +2520,14 @@ function cityReports(page = 0) {
     if (expanded && checklist) checklist.open = true;
   };
   box.onclick = (e) => {
-    const { guide, page: section, find } = e.target.dataset;
+    const { guide, page: section, find, site, source, next } = e.target.dataset;
+    const issue=issues[site??source??next];
+    if(issue){
+      const i=(cursor.get(issue.title)||0)%issue.sites.length;
+      if(next!=null){cursor.set(issue.title,i+1);return render();}
+      const item=issue.sites[i];
+      return focus(source!=null?item.source:item.o);
+    }
     if (guide === "lots" || guide === "services") {
       page = guide === "lots" ? 2 : 1;
       render();
@@ -2496,7 +2539,7 @@ function cityReports(page = 0) {
     if (guide === "locate" && data.next.target) return focus(data.next.target);
     if (guide === "waste") return garbageDesk();
     if (guide === "finances") return finances();
-    if (guide === "school") return educationDesk();
+    if (guide === "school") return placeService("school");
     if (["solar", "water", "clinic"].includes(guide)) return placeService(guide);
     if (guide) {
       const group = guide === "road" ? "Roads" : "Zones";
@@ -2944,8 +2987,7 @@ function propertyAlerts(o) {
   const issues=[];
 
   if (o.noiseConflict) issues.push(o.noiseConflict+" · No new tenants");
-  if (o.pumpOdor) issues.push("Pump smell · Move the station at least 8 m away");
-  if (o.backupOdor) issues.push("Sewage backup · Check pump capacity");
+  if(o.odor) for(const cause of smellCauses(state,o)) issues.push(cause.title+" · "+cause.fix);
   if (o.missing?.includes("Water")) issues.push("No water");
   if (o.missing?.includes("Power")) issues.push("No electricity");
   return issues.length ? "<small>"+issues.join(" · ")+"</small>" : "";
@@ -3085,13 +3127,13 @@ function homePanel(o) {
  <div class="summary">${filled}/${total} leased <progress value="${filled}" max="${total}"></progress> ${o.floors} ${o.floors === 1 ? "floor" : "floors"}</div>
  ${total > 1 ? `<select id="room" aria-label="Choose rental">${options}</select>` : ""}
  <div>₹${u.rent}/mo · ${connected ? status : "Connect to highway"}</div>
- <small>${o.rich ? "Guarded · Quiet · " : ""}${Math.round((24 + u.quality * 6) * Math.sqrt(((o.lotW || 5) * (o.lotD || 5)) / 25))} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
+ <details><summary>Home details</summary><small>${o.rich ? "Guarded · Quiet · " : ""}${Math.round((24 + u.quality * 6) * Math.sqrt(((o.lotW || 5) * (o.lotD || 5)) / 25))} m² · ${["", "Bath", "Bath + kitchen", "Bath + kitchen + AC"][u.quality]} · ${Math.round(u.cond)}% condition</small>
  ${o.rentNotice && !u.unlisted ? `<div>Notice · ₹${raisedRent(u, o.rentNotice.amount)} next month</div>` : ""}
  ${state.day < u.listAfter ? "<small>Reopens tomorrow</small>" : ""}
  <small>Bins · ${o.waste || 0} kg ${u.account ? " · Savings " + cash(u.account.savings) : ""}</small>
+ ${renewalSummary(o)}</details>
  ${propertyAlerts(o)}
- ${homeServices(o)}
- ${renewalSummary(o)}`;
+ ${homeServices(o)}`;
   panel(html, [
     [
       u.unlisted ? "Set rent" : "Rent",
@@ -3108,16 +3150,10 @@ function homePanel(o) {
           true,
         ),
     ],
-    [
-      o.rentNotice ? "Edit notice" : "Announce",
-      () => announcement(o, u),
-      !o.rentNotice &&
-        o.units.every((unit) => unit.unlisted || unit.rent >= 5000),
-    ],
     ...(state.homeOffer?.home===o.id && currentOffer(state) ? [["Home offer",()=>showOffer(state.homeOffer)]] : []),
     ["Look inside",()=>lookInside(o,u)],
-    ["Development", () => improve(o)],
-    ...(u.family ? [["Family progress",()=>familyDesk(o,u)],[u.family[0].name, () => profile(u.family[0])]] : []),
+
+
     ["More", () => propertyMenu(o)],
     ["Close", close],
   ]);
@@ -3137,27 +3173,6 @@ function propertyStatus(o) {
     " · Tax " +
     cash(Math.round((taxes(o) * state.economy.taxRate) / 100)) +
     "/wk"
-  );
-}
-function improve(o) {
-  const used = Math.round(utilization(o) * 100);
-  const days = Math.min(7, o.growth || 0);
-  const tower = o.roomsPerFloor && o.floors < 10 && !needed("tower");
-  const goal = o.level < 3 ? "Next level" : tower ? "Extra floor" : "";
-  const progress = goal
-    ? `<small>${goal} · ${days}/7 days</small><progress max="7" value="${days}"></progress>
-       <small>${o.units ? "Occupancy" : "Staffing"} · ${used}% / 60% required<br>
-       Keep city and property satisfaction at 60% or higher for seven consecutive days.
-       ${o.level >= 3 ? "Extra floors also require access to jobs and 65% city satisfaction." : ""}</small>`
-    : "<small>Maximum development level reached.</small>";
-  panel(
-    "<b>Private development · Level " +
-      o.level +
-      "</b><small>" +
-      propertyStatus(o) +
-      "</small>" + progress +
-      (o.stress ? "<small>At risk of abandonment · "+o.stress+"/7 days</small>" : ""),
-    [["Back", refresh]],
   );
 }
 // Aim along the ground plane so panning and placement still use the same camera.
@@ -3200,7 +3215,11 @@ function propertyMenu(o) {
       "<b>Pending construction</b><small>Moving this road is locked during construction. Demolishing it cancels its unbuilt lots.</small>",
       [["Back", refresh]],
     );
+  const u=o.units?.[floor];
   panel("<b data-submenu>" + label(o) + "</b>", [
+    ...(u?.family ? [["Family progress",()=>familyDesk(o,u)],[u.family[0].name,()=>profile(u.family[0])]]:[]),
+    ...(u && !u.unlisted ? [[o.rentNotice ? "Edit notice" : "Announce",
+      () => announcement(o,u),!o.rentNotice && o.units.every(unit=>unit.unlisted || unit.rent>=5000)]]:[]),
     ...(refundable(state) === o ? undoOptions() : []),
     ...((o.roomsPerFloor || o.type==="company") && box2(o).w>=2 ?
       [["Building style",()=>towerMenu(o)]] : []),
@@ -5026,19 +5045,19 @@ function tollTool() {
 function signalPanel() {
   const q = build.at;
   const road = q?.road;
-  let hint = "Tap a local road for a pedestrian crossing";
+  let hint = "Tap a junction or a straight crossing";
   let valid = false;
   if (q) {
     const near = through
       .net()
-      .lights.find((j) => Math.hypot(q.x - j.x, q.z - j.z) < 5);
+      .lights.find((j) => !j.unsignalled && Math.hypot(q.x - j.x, q.z - j.z) < 5);
     valid =
       !near && !reserved(state.objects,{...q,a:road.a,lotW:2,lotD:2}) &&
       (!road.toll || Math.abs(q.along - road.toll.offset) > 3) &&
       !Number.isFinite(road.signal) &&
-      Math.abs(q.along) <= road.len / 2 - 3;
+      (q.junction || Math.abs(q.along) <= road.len / 2 - 3);
     hint = valid
-      ? "Crossing · Cars stop for people"
+      ? q.junction ? "Junction · Control all approaches" : "Pedestrian crossing"
       : near || Number.isFinite(road.signal)
         ? "Already signalled nearby"
         : "Leave 3 m at each end";
@@ -5869,8 +5888,7 @@ function refresh() {
     } else if (service && !units[o.type])
       html += " · " + service.risk + " cover " + service.range + " m";
     if (privateLot(o)) {
-      html += propertyAlerts(o) + businessReport(state, o);
-      actions.push(["Daily income", dailyIncome]);
+      html += propertyAlerts(o) + "<details><summary>Business today</summary>"+businessReport(state,o)+"</details>";
       if (o.type === "factory" || o.type==="granary") {
         const t = state.trips?.find((t) => t.mill === o.id);
         if (t)
@@ -5921,7 +5939,7 @@ function refresh() {
       " · " +
       o.lastVisit.action +
       "</p>";
-  if (venues[o.type] && visitors.length) {
+  if ((venues[o.type] || privateLot(o)) && visitors.length) {
     actions.push([
       "Visitors · " + visitors.length,
       () =>
@@ -5962,7 +5980,12 @@ const groups = [
     ],
   ],
   ["Stores", "▣", shops.map(spec => ["store", spec])],
-  ["Services", "◆", [["trafficPost"], ["bank"], ["security"], ["lamp"]]],
+  ["Services", "◆", [
+    ...publicBuildings.filter(b=>b.type!=="graveyard").map(b=>[b.type,b]),
+    ...["landfill","water","solar","sewer","trafficPost","security","firehouse","lamp",
+      "recycling","university","bank","graveyard","pump","shelter","busstop","busstand",
+      "metro","rail",...Object.keys(venues)].map(t=>[t])
+  ]],
   ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ...Object.keys({...sights,...plants}).map(t=>[t])]],
 ];
 function startCatalogBuild(name, spec) {
@@ -6030,20 +6053,14 @@ function bar() {
     b.onclick = () => {
       close();
       $("panel").dataset.catalog = name;
-      const extra = [...unlocks, ...publicBuildings]
-        .filter(
-          (u) =>
-            u.group === name ||
-            items.some(([t]) => t === u.type),
-        )
-        .map((u) => [u.type, u]);
+      const extra = unlocks.filter(u=>u.group===name ||
+        (name==="Services" && u.group==="Utilities") || items.some(([t])=>t===u.type))
+        .map(u=>[u.type,u]);
       if (name === "Outdoors" && state.awards?.square?.paid)
         extra.unshift(["park", { special: "Clocktower Square", level: 2, unlock: 500 }]);
-      if (name === "Services")
-        for (const rule of protections.slice(1)) extra.push([rule.type]);
-      const catalog = [...items, ...extra].filter(
-        ([type]) => type !== "school",
-      );
+      const catalog = [...items,...extra];
+      if(name==="Services") catalog.sort(([a,x],[b,y])=>
+        needed({type:a,...x})-needed({type:b,...y}));
       const options = catalog.map(([type, props]) => {
         const spec = { type, ...props };
         return [
@@ -6057,7 +6074,7 @@ function bar() {
                   ? " · 50 rooms"
                   : " · 10 rooms"
                 : ""),
-          () => startCatalogBuild(name, spec),
+          () => name==="Services"?placeService(type,spec):startCatalogBuild(name, spec),
         ];
       });
       if (name === "Zones" && state.zones?.some((z) => z.grid))
@@ -6088,15 +6105,6 @@ function bar() {
           ]);
         }]);
       if (name === "Services") {
-        options.unshift(
-          ["Utilities", utilityDesk],
-          ["Garbage collection", garbageDesk],
-        );
-        options.push(
-          ["Transport", transportDesk],
-          ["Education", educationDesk],
-          ["Entertainment", entertainmentDesk],
-        );
         options.push([
           "Traffic lights · ₹750",
           () => {
@@ -6106,7 +6114,7 @@ function bar() {
           },
         ]);
       }
-      if (name === "Services") options.push(["Fleet", fleetDesk]);
+
       panel(
         "<b>" +
           name +
@@ -6115,20 +6123,14 @@ function bar() {
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
             : name==="Roads" ? "<small>"+(trafficDemand(state.clock).peak||"Off peak")+" · Rush hours 07–10 and 16–20 · City Highway · 4 lanes · 32 m minimum · End ramps only.</small>"
             : name === "Stores" ? "<small>Customers walk or drive here from 09–13. Your city gets 5% of every sale. Hotels and restaurants also earn from evening highway visitors.</small>" : "") +
-          progressHint(),
+          (name==="Services"?"":progressHint()),
         [...options, ["Close", close]],
       );
       if (name === "Roads") roadTiles();
       const buttons = $("panel").querySelectorAll("button");
       if (name === "Services") {
-        buttons[0].className = buttons[1].className = "serviceGroup";
-        ["busstop", "school", "nightmarket", "signal", "landfill"].forEach(
-          (type, i) => {
-            if (i !== 3 && !(type === "landfill" && collectionEnabled(state)))
-              lockCard(buttons[catalog.length + 2 + i], type);
-          },
-        );
-        const tool = buttons[catalog.length + 5];
+        const tool = buttons[catalog.length];
+        buttons[Math.min(3,catalog.length)].before(tool);
         tool.title = tool.textContent;
         tool.setAttribute("aria-label", tool.title);
         tool.className = "tile";
@@ -6150,8 +6152,8 @@ function bar() {
       }
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
-        const card = buttons[i + (name === "Services" ? 2 : 0)];
-        const key = props?.roomsPerFloor ? "apartments" : ({trafficPost:"security",trafficHQ:"security",hall:"bank", purifier:"recycling"}[type] || type);
+        const card = buttons[i];
+        const key = props?.generator?"generator":props?.roomsPerFloor ? "apartments" : ({university:"school",trafficPost:"security",trafficHQ:"security",hall:"bank", purifier:"recycling"}[type] || type);
         card.title = card.textContent;
         card.setAttribute("aria-label", card.title);
         card.className = "tile" + (props?.rich ? " premium" : "");
@@ -6215,6 +6217,7 @@ function bar() {
       }
       buttons[buttons.length - 1].textContent = "×";
       buttons[buttons.length - 1].setAttribute("aria-label", "Close");
+      $("panel").scrollTop=0;
     };
     $("bar").append(b);
   }
@@ -6411,6 +6414,7 @@ function explorePage(){
     ["Region · "+townName(state),regionDesk],
     ["Election",electionDesk],
     ["Auto repairs",maintenanceDesk],
+    ["Fleet",fleetDesk],["Routes",transportDesk],["Bunkers",bunkerDesk],
     ["Game options",gameOptions],
     ["Home screen",()=>{close();$("launch").hidden=false;}],
     ["Return to city",close]
@@ -6507,6 +6511,13 @@ function tap(x, y) {
   if (!build || !p) return close();
   if (build.signalTool || build.tollTool) {
     build.at = roadside(state.objects, p);
+    if(build.signalTool && build.at){
+      const j=through.net().lights.find(j=>Math.hypot(j.x-build.at.x,j.z-build.at.z)<2.5);
+      if(j){
+        const snap=roadside(state.objects,j,1);
+        if(snap) build.at={...snap,junction:!j.ped};
+      }
+    }
     return refresh();
   }
   if (build.type.startsWith("bus") || (build.type==="store" && !build.deal)) {
@@ -7310,7 +7321,7 @@ const updateAtlas = citymap((x, z) => {
   target.set(x, 0, z);
   cam.zoom = 0.78;
   zoom(1);
-}, () => cityReports(),districtTrips,populationReport);
+}, demandDesk,districtTrips,populationReport);
 let ready;
 export const firstFrame=new Promise(resolve=>{ready=resolve;});
 renderer.setAnimationLoop((now) => {
@@ -7854,7 +7865,7 @@ frameNeighbourhood();
 hud();
 bar();
 if (state.community && !homes(state).length)
-  note("Connect a road to the highway, then open Services → Utilities");
+  note("Connect a road to the highway, then open Services");
 for (const [t, fn] of [
   [
     "City",

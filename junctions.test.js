@@ -60,10 +60,10 @@ test("waiting queues shorten green, amber and all-red protect the handover", () 
   control(j, queue, 1);
   assert.equal(phase(j, false), "green");
 });
-test("a second highway link provides a through route and local junctions get separate phases", () => {
+test("a second highway link provides a through route and installed junction signals get separate phases", () => {
   const s = town();
   s.objects.push(
-    make("road", 18, -40, 0, 16),
+    Object.assign(make("road", 18, -40, 0, 16),{signal:-8}),
     make("road", 26, -45.5, Math.PI / 2, 11),
   );
   const n = layout(s.objects),

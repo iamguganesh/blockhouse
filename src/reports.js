@@ -1,3 +1,5 @@
+import {unhappy} from "./wellbeing.js";
+import {smellCauses} from "./sewage.js";
 import {available} from "./granary.js";
 import { inspectPlots, zoneNames, zoneDemand } from "./zone.js";
 import { seats } from "./stories.js";
@@ -174,7 +176,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
       return plan("Help stalled construction", issue.reason + ". Use Locate to see the affected lots.", "lots", "Check lots");
     const shortage = rows.find(r => !r.locked && r.short && ["Healthcare", "School seats"].includes(r.name));
     if (shortage)
-      return plan(shortage.action, shortage.short + " residents are waiting for this service.", shortage.key, shortage.key === "clinic" ? "Place clinic" : "Open education");
+      return plan(shortage.action, shortage.short + " residents are waiting for this service.", shortage.key, shortage.key === "clinic" ? "Place clinic" : "Place school");
     const wasteRow = rows.find(r => r.key === "landfill");
     if (!wasteRow.locked && wasteRow.ratio > 1)
       return plan("Expand waste collection", "Your town produces more waste than it can collect each day.", "waste", "Manage waste");
@@ -207,7 +209,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
   }
   const next = recommend();
   return { rows, groups, plots, blocked, next, steps, grant, advice: next.title, demand,
-    busy, roads, backlog, peak, seeking, population: c.population };
+    busy, roads, backlog, peak, seeking, happiness:s.satisfaction, population: c.population };
 }
 
 const names = { house: "Homes", store: "Shops", company: "Offices", factory: "Factories", farm: "Farms" };
@@ -224,10 +226,11 @@ const format = (n = 0) => n.toLocaleString("en-IN");
 const meter = (n, color) =>
   `<span class="track"><i style="width:${Math.min(100, Math.round(n))}%;background:${color}"></i></span>`;
 
-export function reportView(data, page = 0, icons = {}) {
+export function reportView(data, page = 0, icons = {}, alerts="") {
   const { next, plots, blocked } = data;
   let body;
-  if (page === 0) {
+  if(page===3) body=alerts;
+  else if (page === 0) {
     body = `<section class="townStats"><span>${format(data.population)} residents</span><span>${format(data.seeking)} seeking work</span></section><small>Higher demand usually means faster construction. At 0%, new lots wait. Every lot needs a highway link, water and power.</small>` +
       data.demand.map(([kind, n]) => {
         const locked = kind === "farm" && data.peak < farmStart;
@@ -269,12 +272,50 @@ export function reportView(data, page = 0, icons = {}) {
       <ol>${data.steps.map(([label, complete]) =>
         `<li class="${complete ? "built" : ""}"><span>${complete ? "✓" : "○"}</span>${label}</li>`).join("")}</ol>
     </details>` : "";
-  return `<section class="mission"><h3>City reports · Next move</h3>
+  const tabs='<section class="rTabs">'+[3,0,1,2].map(i=>
+    `<button data-page="${i}" aria-pressed="${page===i}">${["Demand","Services","Lots","Issues"][i]}</button>`).join("")+'</section>';
+  const mission=`<section class="mission"><h3>Next move</h3>
     <b>${next.title}</b><small>${next.why}</small>
     <button data-guide="${next.action}">${next.button} →</button></section>
     ${checklist}
     ${data.grant ? '<button class="starterGrant" data-guide="goals">★ Grant ready · Open city goals →</button>' : ""}
-    <section class="rTabs">${["Demand", "Services", "Lots · " + plots].map((t, i) =>
-      `<button data-page="${i}" aria-pressed="${page === i}">${t}</button>`).join("")}</section>
-    ${body}`;
+    `;
+  return '<b>City reports</b>'+(page===3 && data.happiness!=null?'<strong>☺ '+data.happiness+'%</strong>':"")+tabs+body+(page===3 || page===0?mission:"");
+}
+
+export function demandView(pressure,peak,icons={},satisfaction){
+  return '<b>Demand</b>'+(satisfaction<unhappy?`<small>Growth paused · Raise happiness from ${satisfaction}% to ${unhappy}%.</small>`:"")+Object.entries(names).map(([kind,name])=>{
+    const n=pressure[kind]||0,locked=kind==="farm" && peak<farmStart;
+    const icon=icons[kind==="house"?"flat":kind];
+    return `<article class="zoneNeed">${icon?'<img alt="" src="'+icon+'">':""}<section>
+      <label>${name}<b>${locked?"Locked":n+"%"}</b></label>${meter(locked?0:n,colors[kind])}
+      </section></article>`;
+  }).join("");
+}
+
+export function cityIssues(state){
+  const issues=new Map();
+  function add(o,title,fix,source){
+    if(!issues.has(title)) issues.set(title,[]);
+    issues.get(title).push({o,fix,source});
+  }
+  for(const o of state.objects){
+    if(o.type==="road" && !o.highway){
+      if(!o.cond) add(o,"Broken road","Repair the road to restore access.");
+      else if(o.load>100) add(o,"Heavy traffic","Widen this street or build another route.");
+    }
+    if(!o.units && !o.serviceDemand) continue;
+    if(o.odor) for(const reason of smellCauses(state,o)) add(o,reason.title,reason.fix,reason.source);
+    if(o.noiseConflict) add(o,"Excess noise",o.noiseConflict+". Move the noise source farther from homes.");
+    if(o.roadConnected===false || o.missing?.includes("Road")){
+      const missing=["Water","Power"].filter(k=>o.missing?.includes(k));
+      add(o,"No road access","Connect this street to the highway."+(missing.length?" Then check "+missing.join(" and ").toLowerCase()+".":""));
+      continue;
+    }
+    for(const key of ["Water","Power"]) if(o.missing?.includes(key)){
+      const fix=key==="Water"?"Connect a water tower to this street network.":"Connect a solar array or generator to this street network.";
+      add(o,"No "+key.toLowerCase(),fix);
+    }
+  }
+  return [...issues].map(([title,sites])=>({title,sites}));
 }

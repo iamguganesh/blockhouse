@@ -2,7 +2,7 @@ import { active, radius } from "./noise.js";
 import { box2 } from "./config.js";
 import { riverZ } from "./river.js";
 import { tiles } from "./land.js";
-import { weekly, privateLot } from "./economy.js";
+import { privateLot } from "./economy.js";
 
 const colors = {
   flat: "#76dc94",
@@ -40,14 +40,14 @@ export function citymap(jump, showReports, trips, population) {
   const demand = document.createElement("button");
   demand.id = "pulse";
   demand.innerHTML =
-    '<strong></strong><b title="Citizen satisfaction"></b><section>Demand</section>';
+    '<section>Demand</section>';
   for (const [i, c] of Object.values(colors).entries())
     demand.lastChild.insertAdjacentHTML(
       "beforeend",
       '<span style="--color:' + c + '">' + "<i></i></span>",
     );
   demand.title =
-    "Open city reports and see what to build next";
+    "View demand by zone";
   document.body.append(demand);
   demand.onclick = showReports;
   let layer = 0,
@@ -114,22 +114,6 @@ export function citymap(jump, showReports, trips, population) {
     if (now - last < 400) return;
     last = now;
     const expanded = block.classList.contains("expanded");
-    const net = Math.round(weekly(s).net);
-    const mood = demand.querySelector("b");
-    mood.textContent = "☺ " + s.satisfaction + "%";
-    mood.style.color =
-      s.satisfaction < 40
-        ? "#ff9679"
-        : s.satisfaction < 60
-          ? "#ffd275"
-          : "#79efba";
-    const output = demand.firstChild;
-    output.textContent =
-      (net < 0 ? "−" : "+") +
-      "₹" +
-      Math.abs(net).toLocaleString("en-IN") +
-      " / wk";
-    output.style.color = net < 0 ? "#ffad92" : "#7ef4c2";
     demand.querySelectorAll("i").forEach((el, i) => {
       const val = pressure[["house", "store", "factory", "company", "farm"][i]];
       el.style.setProperty("--pressure", val + "%");
