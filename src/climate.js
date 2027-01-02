@@ -30,12 +30,12 @@ export function calendar(day=1){
 }
 export const seasonIndex=day=>calendar(day).id;
 export const advice=[
-  "Milder days bring planting and outdoor walks.",
+  "Staff farms and connect shops to the same road network. Check water supplies before summer.",
   "Heat cuts water capacity by 25%. Install drip irrigation before summer to halve field demand. Rest at midday.",
-  "Peak harvest. Stock up on fresh produce.",
-  "Farms pause. Solar capacity halves. Snowplows clear streets from 05:00 to 07:00.",
+  "Peak harvest. Expand farm storage and choose Keep for shops to build winter reserves.",
+  "Harvests pause. Keep granaries staffed for shops. Solar capacity halves. Snowplows clear streets from 05:00 to 07:00.",
   "Long rains can flood streets. Check sewer pump capacity.",
-  "Cold mornings slow crops. Prepare for winter."
+  "Crops slow down. Check stored grain and add power capacity before winter."
 ];
 export function warning(s){
   const period=calendar(s.day);

@@ -1,3 +1,4 @@
+import {available} from "./granary.js";
 import { inspectPlots, zoneNames, zoneDemand } from "./zone.js";
 import { seats } from "./stories.js";
 import { farmStart, requirement } from "./progression.js";
@@ -63,13 +64,13 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
     orders = 0,
     supplied = 0;
   for (const o of s.objects) {
-    crops += o.harvest || 0;
+    if(o.type==="farm") crops+=available(o,s.day)+(o.trade?.day===s.day?o.trade.deliveries||0:0);
     orders += o.produceNeed || 0;
     supplied += (o.produceNeed || 0) * (o.localShare || 0);
   }
   if (s.peak >= farmStart || crops)
     add(
-      "Produce · kg/day",
+      "Produce · kg available today",
       orders,
       crops,
       "Connect staffed farms to shops",

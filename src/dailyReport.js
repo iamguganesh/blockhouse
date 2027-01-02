@@ -134,7 +134,7 @@ export function businessReport(s, o) {
       }
       break;
     case "farm":
-      activity = Math.round(b.deliveries || 0) + " kg sent to shops";
+      activity = (b.output||0)+" kg harvested · "+(b.deliveries||0)+" kg to shops · "+(b.exports||0)+" kg exported";
       break;
     default:
       return "";
@@ -143,7 +143,7 @@ export function businessReport(s, o) {
     ? "Needs road access, water and power"
     : o.abandoned || !o.cond
       ? "Production stopped"
-      : !(o.staff || o.localStaff)
+      : !(o.staff || o.localStaff || o.visitingStaff)
         ? "Needs workers"
         : "";
   return (

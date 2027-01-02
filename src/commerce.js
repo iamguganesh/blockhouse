@@ -1,3 +1,4 @@
+import {available,capacity,lotForSale} from "./granary.js";
 import {preparing,calendar} from "./climate.js";
 import { distributeCustomers, spendAt, foodShop } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
@@ -7,7 +8,8 @@ export const revenueNames = {
   imports: "Import duty",
   exports: "Export fees",
   offices: "Company profit tax",
-  produce: "Farm deliveries",
+  produce: "Local grain · kg",
+  grainExports: "Grain export fees · kg",
   bank: "Bank profit tax",
   water: "Water bills",
   power: "Power bills",
@@ -156,6 +158,42 @@ export function marketQuote(orders, stock) {
 }
 
 // One pass per business hour. Districts are connected street circuits with highway access.
+// Outside buyers pay at the barn only after the vehicle has arrived.
+// A cancelled pickup never removes stock or creates a second sale.
+export function collectGrain(s,farm,requested){
+  const kg=Math.min(requested,lotForSale(farm));
+  if(!kg) return 0;
+  farm.grain-=kg;
+  const b=book(s,farm);
+  b.exports+=kg;
+  sale(s,farm,kg*3);
+  levy(s,"grainExports",kg*3*.025,farm,kg);
+  return kg;
+}
+
+function morningMarket(s,m){
+  let demand=Math.min(m.crops,m.orders*12),remaining=m.crops;
+  for(const farm of m.farms){
+    const b=book(s,farm);
+    if(b.stored) continue;
+    const stock=available(farm,s.day);
+    b.output=farm.harvest||0;
+    b.overflow=Math.max(0,(farm.grain||0)+b.output-capacity(farm));
+    b.stored=true;
+    // Split shop orders proportionally without fractional sacks.
+    const kg=remaining?Math.round(demand*stock/remaining):0;
+    remaining-=stock;
+    demand-=kg;
+    farm.grain=stock-kg;
+    b.deliveries=kg;
+    sale(s,farm,kg*2);
+    levy(s,"produce",kg*.04,farm,kg);
+  }
+  for(const shop of m.shops){
+    const b=book(s,shop);
+    b.produceShare??=Math.min(1,m.crops/(m.orders*12));
+  }
+}
 export function tradingHour(s, h) {
   if (h < 8 || h > 18) return;
   const markets = new Map();
@@ -186,9 +224,9 @@ export function tradingHour(s, h) {
     if (o.type === "store") {
       m.shops.push(o);
       m.orders += staff;
-    } else if (o.type === "farm" && o.harvest) {
+    } else if (o.type === "farm" && h===10 && !(o.trade?.day===s.day && o.trade.stored)) {
       m.farms.push(o);
-      m.crops += o.harvest;
+      m.crops += available(o,s.day);
     } else if (o.type === "factory") {
       m.mills.push(o);
       const b = book(s, o),
@@ -246,15 +284,7 @@ export function tradingHour(s, h) {
         }
       }
     }
-    if (h === 10 && m.orders && m.crops) {
-      const share = Math.min(1, (m.orders * 12) / m.crops);
-      for (const farm of m.farms) {
-        const kg = farm.harvest * share;
-        book(s, farm).deliveries = kg;
-        sale(s, farm, kg * 2);
-        levy(s, "produce", kg * 0.04, farm);
-      }
-    }
+    if(h===10) morningMarket(s,m);
     if (h !== 18) continue;
     // Retailers order replacement stock for goods sold. Export the surplus.
     let demand = m.shops.reduce((n, o) => n + book(s, o).customers, 0);

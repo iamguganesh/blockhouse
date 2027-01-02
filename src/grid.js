@@ -1,3 +1,4 @@
+import {available as grainAvailable} from "./granary.js";
 import {seasonIndex} from "./climate.js";
 import { sewage } from "./sewage.js";
 import { farmYield, dripWater, summerWater } from "./farming.js";
@@ -282,12 +283,12 @@ export function updateHarvest(s) {
     if (o.type === "farm") {
       o.winter=seasonIndex(s.day)===3;
       o.harvest=farmYield(o,s.day);
-      if (grid) grid.harvest = (grid.harvest || 0) + o.harvest;
+      if (grid) grid.harvest = (grid.harvest || 0) + grainAvailable(o,s.day);
     }
     if (o.type === "store") {
       o.produceNeed =
         o.connected && o.cond && !o.abandoned
-          ? 12 * ((o.staff || 0) + (o.localStaff || 0))
+          ? 12 * ((o.staff || 0) + (o.localStaff || 0) + (o.visitingStaff || 0))
           : 0;
       o.localShare = 0;
       if (grid && o.produceNeed) {
@@ -297,5 +298,6 @@ export function updateHarvest(s) {
   }
   for (const [shop, grid] of markets)
     if (shop.produceNeed && grid)
-      shop.localShare = Math.min(1, grid.harvest / grid.orders);
+      shop.localShare = (shop.trade?.day===s.day ? shop.trade.produceShare : null) ??
+        Math.min(1, grid.harvest / grid.orders);
 }

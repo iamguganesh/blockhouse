@@ -1,3 +1,4 @@
+import {capacity,stocked} from "./granary.js";
 import {Group} from "three";
 import {miniature} from "./miniatures.js";
 import {farmShift,fieldPass,cropVigor} from "./farming.js";
@@ -95,10 +96,36 @@ export function farmView(field,root){
   });
   field.add(kit);
   kit.visible=false;
+  // Stack grain crates beside the barn, clear of the tractor and irrigation tank.
+  const stack=miniature("grainCrates",p=>{
+    for(let j=0;j<3;j++){
+      const z=.12+j*.43;
+      p("block",0x845331,-2.53,.21,z,.57,.39,.38);
+      p("block",0xe7bb60,-2.53,.416,z,.51,.035,.33);
+      for(const x of [-2.78,-2.28])
+        p("block",0xd59a52,x,.22,z,.056,.43,.41);
+    }
+  });
+  const extra=miniature("secondSilo",p=>{
+    p("tube",0xaab7bd,-2.37,.59,1.91,.84,1.18,.84);
+    for(const y of [.1,.95,1.18]) p("tube",0x5a686c,-2.37,y,1.91,.9,.055,.9);
+    p("taper",0x586572,-2.37,1.32,1.91,.88,.24,.88);
+  });
+  for(const part of [stack,extra]){
+    part.visible=false;
+    part.userData.essential=true;
+    field.add(part);
+  }
   let rig;
   root.userData.field=(o,clock,detail)=>{
     const active=o.harvest>0,shift=farmShift(clock);
     kit.visible=detail && !!o.drip;
+    stack.visible=detail && stocked(o)>0;
+    stack.scale.y=.45+2.1*stocked(o)/capacity(o);
+    extra.visible=detail && !!o.largeSilo;
+    extra.position.z=-1.68;
+    stack.scale.z=o.largeSilo?.48:1;
+    stack.position.z=o.largeSilo?.81:0;
     const vigor=cropVigor(o);
     overview.scale.y=vigor;
     overview.visible=!detail && !o.winter;

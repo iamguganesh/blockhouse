@@ -30,7 +30,7 @@ export function localEvent(s,roads,seed,now){
     const byId=new Map(roads.map(r=>[r.id,r]));
     const options=s.objects.filter(o=>kind==="cleanup"
       ? o.type==="bin" && o.waste>=15*(o.level||1) && byId.has(o.street)
-      : o.type==="farm" && o.cond && o.connected && o.harvest>0 && byId.has(o.roadId));
+      : o.type==="farm" && o.cond && o.connected && o.grain>0 && !o.holdGrain && byId.has(o.roadId));
     if(!options.length) return;
     source=options[seed%options.length];
     road=byId.get(source.street??source.roadId);
@@ -59,7 +59,7 @@ export function localEvent(s,roads,seed,now){
   });
   if(safe===undefined) return;
   e.along+=safe;
-  if(kind==="produce") e.baskets=Math.min(8,Math.floor(source.harvest));
+  if(kind==="produce") e.baskets=Math.min(8,Math.floor(source.grain));
   (s.lastLocal??={})[kind]=s.day;
   return e;
 }
@@ -69,6 +69,9 @@ export function joinActivity(s,p,road){
     s.day*24+s.clock>=e.end || p.lastActivity===e.start) return;
   if(e.kind==="produce"){
     if(e.visitors>=e.baskets) return;
+    const farm=s.objects.find(o=>o.id===e.source);
+    if(!farm?.grain || farm.holdGrain) return;
+    farm.grain--;
     p.snack=s.day;
   }
   e.visitors++;

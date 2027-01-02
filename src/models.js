@@ -192,7 +192,7 @@ function freightTruck() {
   return g;
 }
 export function cargoMotion(g, t, mill) {
-  const loading = t.order === "outgoing";
+  const loading = t.grainBuyer || t.order === "outgoing";
   const phase = t.wait / 2.6;
   const dir = mill ? Math.atan2(mill.x - t.x, mill.z - t.z) - t.angle : 0;
   const reach = mill
@@ -201,9 +201,9 @@ export function cargoMotion(g, t, mill) {
   const worker = g.userData.crew;
   for (const [i, pallet] of g.userData.pallets.entries()) {
     const u = Math.min(1, Math.max(0, phase * 3 - (loading ? i : 2 - i)));
-    const f = loading ? (t.loading ? 1 - u : 0) : u;
+    const f = loading ? (t.loading || (t.grainBuyer && t.order==="incoming") ? 1 - u : 0) : u;
     const rise = Math.sin(Math.PI * f);
-    pallet.visible = f < 1;
+    pallet.visible = f < 1 && (!t.grainBuyer || t.quantity>0);
     pallet.position.set(
       Math.sin(dir) * reach * f,
       0.57 + rise * 0.13,

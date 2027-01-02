@@ -74,7 +74,7 @@ test("a resident walks to a working farm stand and receives produce only after a
   s.objects.push(farm);
   s.day=9;
   assert.equal(streetHour(s),undefined);
-  farm.harvest=5;
+  farm.harvest=5; farm.grain=5;
   assert.match(streetHour(s),/giveaway/);
   routines(s);
   assert.equal(p.dest,r.id);
@@ -82,6 +82,7 @@ test("a resident walks to a working farm stand and receives produce only after a
   walk(p,100);
   resolveVisits(s);
   assert.equal(p.snack,s.day);
+  assert.equal(farm.grain,4);
   assert.equal(s.streetEvent.visitors,1);
 });
 test("event scenes reuse a single group and hide when the incident ends",()=>{

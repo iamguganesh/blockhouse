@@ -1,3 +1,4 @@
+import {granaryReport,siloCost,capacity as grainCapacity,staffed as grainStaffed} from "./granary.js";
 import {dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
@@ -89,7 +90,7 @@ import {
   sky,
   forecast, outlook,
   seasonIndex,
-  warning,advice,announce,
+  warning,advice,announce,calendar,
   daySeconds,
   symbols,
 } from "./climate.js";
@@ -5149,6 +5150,45 @@ function pickPaver(p) {
   }
   tilePanel();
 }
+function storageDesk(farm){
+  close();
+  function display(){
+    if(!state.objects.includes(farm)) return close();
+    const truck=state.trips?.find(t=>t.grainBuyer && t.mill===farm.id);
+    const options=[];
+    function policy(hold,sell){
+      farm.holdGrain=hold;
+      farm.sellAll=sell;
+      schedule(state);
+      save(state);
+      display();
+    }
+    if(!visiting){
+      if(!farm.holdGrain) options.push(["Keep for shops",()=>policy(true,false)]);
+      if(farm.holdGrain || farm.sellAll) options.push(["Reserve 20%",()=>policy(false,false)]);
+      if(!farm.sellAll) options.push(["Export all surplus",()=>policy(false,true)]);
+      if(!farm.largeSilo) options.push(["Expand to "+grainCapacity(farm)*6+" kg · "+cash(siloCost),()=>{
+        if(!farm.largeSilo && spend(siloCost)){
+          farm.largeSilo=true;
+          save(state);
+          hud();
+          display();
+        }
+      }]);
+    }
+    if(truck) options.unshift(["Follow buyer",()=>watchTrip(truck)]);
+    const b=farm.trade?.day===state.day?farm.trade:{};
+    panel(granaryReport(farm,state.day)+
+      "<small>10:00 · Harvest stored. Excess is lost. Shops buy first at ₹2/kg, even in winter.</small>"+
+      "<small>14:00–20:00 · Highway buyers pay ₹3/kg at pickup. One truck daily, up to 300 kg. City fee 2.5%.</small>"+
+      "<small>"+(truck?tripStatus(state,truck):!grainStaffed(farm)?"Check staffing, roads, water and power.":
+        farm.holdGrain?"Exports paused.":farm.pickupDay===state.day?
+        "Export collected today":"Only grain above the reserve is sold abroad.")+"</small>"+
+      "<small><b>Today · "+(b.output||0)+" kg harvested</b><br>Shops "+(b.deliveries||0)+" kg · Exports "+(b.exports||0)+" kg</small>",[...options,["Farm",()=>focus(farm)],["Close",close]]);
+  }
+  screen=display;
+  display();
+}
 function refresh() {
   if(build?.paving) return tilePanel();
   if (
@@ -5534,6 +5574,8 @@ function refresh() {
       if (o.investor) html += " · " + o.investor;
     }
     if (o.type === "farm"){
+      actions.unshift(["Farm storage",()=>storageDesk(o)]);
+      html+=granaryReport(o,state.day);
       html+="<small><b>"+farmStatus(o,state.clock)+"</b> · "+(o.harvest||0)+" kg/day</small>";
       if(!o.winter) html+="<small>"+
         "Combine 06–10 · Tractor 11–16 · +25% yield included"+
@@ -5699,7 +5741,7 @@ function refresh() {
     if (privateLot(o)) {
       html += propertyAlerts(o) + businessReport(state, o);
       actions.push(["Daily income", dailyIncome]);
-      if (o.type === "factory") {
+      if (o.type === "factory" || o.type==="farm") {
         const t = state.trips?.find((t) => t.mill === o.id);
         if (t)
           actions.push(["Follow " + tripStatus(state, t), () => watchTrip(t)]);
@@ -6774,6 +6816,20 @@ function outline() {
 $("population").onclick = populationReport;
 $("manage").onclick = () => overview();
 
+function seasonGuide(){
+  close();
+  const year=calendar(state.day).year;
+  let list="";
+  for(let day=(year-1)*360+1;day<=year*360;){
+    const period=calendar(day);
+    list+="<small><b>"+period.name+" · Months "+period.month+"–"+(period.month+period.days/30-1)+
+      (day<=state.day && state.day<period.end?" · Now":"")+"</b><br>"+advice[period.id]+"</small>";
+    day=period.end;
+  }
+  panel("<b>Year "+year+" · Seasonal checklist</b>"+list+
+    "<small>Open the weather forecast seven days before a change and announce it so residents can buy food early.</small>",
+    [["Forecast",weatherDesk],["Close",close]]);
+}
 function weatherDesk() {
   close();
   screen = weatherDesk;
@@ -6840,6 +6896,7 @@ function weatherDesk() {
         }
       }]]:[]),
       ...(flooded.length?[["Show flood",()=>locateStreet(flooded[0])]]:[]),
+      ["Season guide",seasonGuide],
       ["River ferry", () => riverDesk(true)],
       ["Town", () => overview()],
       ["Close", close],

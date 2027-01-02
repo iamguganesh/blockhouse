@@ -2,7 +2,8 @@ import { queueDelay } from "./errands.js";
 import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
-import { levy } from "./commerce.js";
+import {lotForSale} from "./granary.js";
+import { levy,collectGrain } from "./commerce.js";
 import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
 import { dispatchHearses, inter } from "./deaths.js";
@@ -56,7 +57,7 @@ export function invalidateRoutes(s) {
       t.cancelled = true;
       if (t.kind === "freight") {
         const mill = lookup(s, t.mill);
-        if (mill) mill[t.order] = (mill[t.order] || 0) + t.quantity;
+        if (mill && !t.grainBuyer) mill[t.order] = (mill[t.order] || 0) + t.quantity;
       }
       if (t.fee && !t.returning) s.money += t.fee;
       if (t.kind==="tanker" && t.returning && t.liters && from) {
@@ -160,6 +161,7 @@ export function vehicleName(s, t) {
     : units[t.kind];
 }
 export function tripStatus(s, t) {
+  if(t.grainBuyer) return "Grain buyer · "+(t.order==="outgoing"?"Exporting":t.wait?"Loading":"To farm")+" · "+t.quantity+" kg";
   if (t.kind==="commuter") return "Regional shuttle · "+t.riders.map(r=>r.name).join(", ")+
     (t.queued?" · Waiting for traffic":" · To "+t.destination);
   if (t.kind === "tanker") return "Sewage tanker · " + (t.queued ? "Waiting for traffic" :
@@ -305,17 +307,26 @@ function freight(s) {
   if (free <= 0) return;
   const delay = queueDelay([...(s.trips||[]),...activePeople(s).map(p=>p.shopCar),
     ...Object.values(s.vehicles||{}).filter(v=>["Arriving","Leaving"].includes(v.status))]);
-  const factories = s.objects.filter(
+  const producers = s.objects.filter(
     (o) =>
-      o.type === "factory" &&
-      (o.incoming || o.outgoing) &&
+      ((o.type === "factory" && (o.incoming || o.outgoing)) ||
+       (o.type==="farm" && s.clock>=14 && s.clock<20 && o.pickupDay!==s.day && lotForSale(o))) &&
       o.cond &&
       o.connected &&
       !o.abandoned &&
       !active.some((t) => t.mill === o.id),
   );
-  factories.sort((a, b) => (a.lastTruck || 0) - (b.lastTruck || 0));
-  for (const o of factories) {
+  producers.sort((a, b) => (a.lastTruck || 0) - (b.lastTruck || 0));
+  for (const o of producers) {
+    if(o.type==="farm"){
+      const path=routes(s)(gate,o,delay);
+      if(!path || path.length<2 || !routes(s)(o,gate)) continue;
+      const buyer=launch(s,"freight",gate,o,path);
+      Object.assign(buyer,{mill:o.id,grainBuyer:true,order:"incoming",quantity:lotForSale(o)});
+      o.lastTruck=buyer.id;
+      if(!--free) break;
+      continue;
+    }
     const order =
       o.outgoing && (!o.incoming || o.previousOrder === "incoming")
         ? "outgoing"
@@ -433,6 +444,17 @@ function arrive(s, t) {
   if (!base || !target) {
     t.done = true;
     return;
+  }
+  if(t.grainBuyer && t.order==="incoming"){
+    const path=routes(s)(target,base);
+    if(path?.length>=2){
+      t.quantity=collectGrain(s,target,t.quantity);
+      if(t.quantity) target.pickupDay=s.day;
+      t.order="outgoing";
+      depart(t,target,base,path);
+      t.queued=true;
+      return;
+    }
   }
   if (t.kind === "freight" || t.kind==="commuter") {
     t.done = true;
