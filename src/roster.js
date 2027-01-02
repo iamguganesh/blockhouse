@@ -152,7 +152,7 @@ export function roster(panel,back,note,account,initial=0){
     if(signed===undefined){list.setAttribute("aria-busy","true");return;}
     list.removeAttribute("aria-busy");
     if(!signed){
-      list.append("Create an account to add friends.",button("Create account or sign in",account));
+      list.append("Sign in to add friends.",button("Account",account));
       return;
     }
     if(!tab) return add();

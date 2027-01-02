@@ -7,7 +7,7 @@ import {renderPanel} from "./panel.js";
 import "./offline.js";
 import {harbour} from "./harbour.js";
 import {decodeVisit} from "./visits.js";
-import {publishedCity,finishGoogle} from "./cloud.js";
+import {publishedCity,finishLogin} from "./cloud.js";
 
 const hash=location.hash;
 const visiting=/^#(visit|friend)=/.test(hash);
@@ -24,7 +24,7 @@ picture.alt="";
 picture.src=URL.createObjectURL(new Blob([harbour()],{type:"image/svg+xml"}));
 document.getElementById("harbour").append(picture);
 let game;
-const login=visiting?Promise.resolve():finishGoogle();
+const login=visiting?Promise.resolve():finishLogin();
 const startup=login.then(()=>startSync(visiting));
 startup.catch(()=>{});
 // Home navigation should never initialize WebGL or normalize a save just

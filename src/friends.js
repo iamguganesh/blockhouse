@@ -1,3 +1,4 @@
+import {accountError} from "./accountForm.js";
 import {roster} from "./roster.js";
 import {encodeVisit} from "./visits.js";
 import {syncLabel,syncReady,flush,canSave,pauseSaves} from "./sync.js";
@@ -61,33 +62,64 @@ export function friendsMenu(state,panel,close,note,section){
     }
   }
   function account(){
-    let busy=false;
-    const login=create=>async()=>{
-      if(busy) return;
-      busy=true;
+    panel('<b>Account</b><form id="accountForm" novalidate><span>or use email</span></form>',[["Back",back]]);
+    googleOption(false);
+    const form=document.getElementById("accountForm");
+    const google=document.querySelector("#panel .googleSign");
+    if(google) form.before(google);
+    const email=input("email","Email address"),password=input("password","Password");
+    email.autocomplete="username";
+    email.name="email";
+    password.name="password";
+    const hint=document.createElement("small"),message=document.createElement("small");
+    message.setAttribute("role","status");
+    const submit=document.createElement("button"),toggle=document.createElement("button");
+    submit.type="submit";
+    toggle.type="button";
+    form.append(email,password,hint,message,submit,toggle);
+    let create=true;
+    function mode(){
+      message.textContent="";
+      password.autocomplete=create?"new-password":"current-password";
+      hint.textContent=create?"Use at least 6 characters.":"";
+      submit.textContent=create?"Create account":"Sign in";
+      toggle.textContent=create?"Already have an account? Sign in":"New player? Create account";
+    }
+    mode();
+    toggle.onclick=()=>{create=!create;mode();};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(submit.disabled) return;
+      if(!email.value.trim() || !email.validity.valid){
+        email.focus();
+        return message.textContent="Enter a valid email address.";
+      }
+      if(!password.value || (create && password.value.length<6)){
+        password.focus();
+        return message.textContent=create?"Password too short. Enter at least 6 characters.":"Enter your password.";
+      }
+      submit.disabled=toggle.disabled=true;
+      if(google) google.disabled=true;
+      message.textContent="";
+      submit.textContent=create?"Creating account…":"Signing in…";
       try{
-        if(!email.value.trim() || !password.value) return note("Enter an email and password");
         await cloud.account(email.value.trim(),password.value,create);
-        if(!cloud.signedIn()) note("Confirm your email, then sign in.");
-        else {
+        if(!cloud.signedIn()){
+          create=false;
+          mode();
+          message.textContent="Check your inbox for a confirmation link. Already registered? Sign in below or use Google.";
+        }else{
           saveOnExit();
           location.reload();
         }
       }catch(e){
-        note(e.code==="anonymous_provider_disabled" ? "Guest access is not enabled yet. Invitation links still work." :
-          e.code==="email_address_not_authorized" ? "This email cannot receive confirmation. Try another address." :
-          e.code==="over_email_send_rate_limit" ? "Email limit reached. Try again later." :
-          e.code==="email_not_confirmed" ? "Confirm your email before signing in." :
-          e.code==="invalid_credentials" ? "Check your email and password." : "Could not sign in. Check your connection and try again.");
-      }finally{busy=false;}
+        message.textContent=accountError(e,create);
+      }finally{
+        submit.textContent=create?"Create account":"Sign in";
+        submit.disabled=toggle.disabled=false;
+        if(google) google.disabled=false;
+      }
     };
-    panel("<b>Account</b>",[
-      ["Sign in",login(false)],["Create account",login(true)],["Back",back]
-    ]);
-    googleOption(false);
-    const email=input("email","Enter email"),password=input("password","Password");
-    email.autocomplete="email";
-    password.autocomplete="current-password";
   }
   function passwordMenu(){
     panel("<b>Set a Blockhouse password</b><small>Use your Google email and this separate password for the same city account. Choose a unique password of at least 10 characters.</small>",[

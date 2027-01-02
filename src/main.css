@@ -1984,3 +1984,14 @@ body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
 #saveConflict b {font-size:21px}
 #saveConflict p {margin:0;line-height:1.5}
 #saveConflict button {min-height:50px}
+
+#accountForm {display:grid;gap:12px;margin:0 auto;color:#385567}
+#accountForm span {display:flex;align-items:center;gap:12px;font-size:14px}
+#accountForm span::before,#accountForm span::after {content:"";height:1px;background:#b6cfca;flex:1}
+#panel #accountForm input {margin:0;min-width:0;box-sizing:border-box;color:#133444;background:white}
+#panel #accountForm small {margin:0}
+#accountForm small:empty {display:none}
+#panel #accountForm [role=status] {color:#85351c;background:#fff0df;padding:10px;border-radius:8px}
+#panel #accountForm button {min-height:46px;background:#126958;color:white;font-size:16px}
+#panel #accountForm button[type=button] {background:transparent;color:#12564e;box-shadow:none;font-size:14px;text-decoration:underline}
+.inPage #panel #accountForm + div > button:first-child {background:white;color:#173f51}

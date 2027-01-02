@@ -47,7 +47,7 @@ async function request(path,body,method="POST",authenticated=false,timeout=15000
 export async function account(email,password,create){
   const api=auth();
   const {data,error}=email===undefined ? await api.signInAnonymously() :
-    create ? await api.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}) :
+    create ? await api.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname+"?confirm=email"}}) :
     await api.signInWithPassword({email,password});
   if(error) throw error;
   session=data.session;
@@ -103,12 +103,22 @@ export async function beginGoogle(link){
   sessionStorage.setItem(googlePending,link?session.user.id:"login");
   location.assign(data.url);
 }
-export async function finishGoogle(){
+export async function finishLogin(){
   const params=new URLSearchParams(location.search);
   const code=params.get("code");
   const failed=params.has("error") || new URLSearchParams(location.hash.slice(1)).has("error");
   if(!configured || (!code && !failed)) return;
   try{
+    if(params.get("confirm")==="email"){
+      history.replaceState(null,"",location.pathname);
+      if(failed) return "Email link expired or invalid. Try creating your account again.";
+      if(!localStorage.getItem(storageKey+"-code-verifier") || cachedPlayer())
+        return "Open Settings → Account and sign in with your email.";
+      const {data,error}=await auth().exchangeCodeForSession(code);
+      if(error || !data.session) return "Open Settings → Account and sign in with your email.";
+      session=data.session;
+      return "Email confirmed. You’re signed in.";
+    }
     const pending=sessionStorage.getItem(googlePending);
     if(!pending) return;
     sessionStorage.removeItem(googlePending);
@@ -121,5 +131,5 @@ export async function finishGoogle(){
     if(pending==="login") return "Signed in with Google.";
     if(session.user.id!==pending || !linkedGoogle()) return "Check your linked account in Settings.";
     return "Google linked. Your city and friend ID stay the same.";
-  }catch{return "Google sign-in failed. Try again from City account.";}
+  }catch{return "Sign-in failed. Try again from Settings → Account.";}
 }
