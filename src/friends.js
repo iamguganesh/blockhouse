@@ -1,5 +1,5 @@
 import {roster} from "./roster.js";
-import {encodeVisit,decodeVisit} from "./visits.js";
+import {encodeVisit} from "./visits.js";
 import {save,normalize} from "./sim.js";
 import * as cloud from "./cloud.js";
 
@@ -14,19 +14,9 @@ function input(type,placeholder){
   panel.insertBefore(el,panel.lastElementChild);
   return el;
 }
-function visit(token){
-  location.hash="visit="+token;
-}
-function download(token){
-  const a=document.createElement("a");
-  a.download="Blockhouse.city";
-  a.href=URL.createObjectURL(new Blob([token],{type:"text/plain"}));
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
 export function friendsMenu(state,panel,close,note,section){
   const back=section==="account"?close:()=>friendsMenu(state,panel,close,note);
-  const done=["Done",close];
+
   function city(){
     const current=typeof state==="function"?state():state;
     if(!current) note("Play and save your city first.");
@@ -36,60 +26,26 @@ export function friendsMenu(state,panel,close,note,section){
     try{await fn();}
     catch(e){if(e.name!=="AbortError") note("Could not finish. Check the invitation or connection.");}
   };
-  function invite(link,token){
-    panel("<b>Share snapshot</b><small>Anyone with this link can explore this snapshot. Share a new one after changes.</small>"+
-      (token && link.length>2000?"<small>Long link. Send the city file if your chat cuts it short.</small>":""),[
+  function invite(link){
+    panel("<b>Published city</b>",[
       ["Copy link",async()=>{
         try{await navigator.clipboard.writeText(link);note("Link copied");}
         catch{field.select();note("Copy the selected link");}
-      }],
-      ...(navigator.share?[["Share",run(()=>navigator.share({title:"Visit my city",url:link}))]]:[]),
-      ...(token?[["City file",()=>download(token)]]:[]),
-      ["Preview",()=>location.assign(link)],["Back",back],done
+      }],["Back",cloudMenu]
     ]);
     const field=input("text","Invitation link");
     field.readOnly=true;
     field.value=link;
-    field.onclick=()=>field.select();
-  }
-  function join(){
-    panel("<b>Visit a city</b><small>Paste an invitation link"+(cloud.configured?" or friend ID":"")+" or open a .city file. Visits are read-only.</small>",[
-      ["Visit",run(async()=>{
-        const value=field.value.trim();
-        if(cloud.configured && cloud.codePattern.test(value.toUpperCase())){
-          location.hash="friend="+value.toUpperCase();
-          return;
-        }
-        const hash=new URL(value).hash;
-        if(cloud.configured && hash.startsWith("#friend=") && cloud.codePattern.test(hash.slice(8))){
-          location.hash=hash;return;
-        }
-        if(!hash.startsWith("#visit=")) throw Error();
-        await decodeVisit(hash.slice(7));
-        visit(hash.slice(7));
-      })],
-      ["Open file",()=>{
-        const file=document.createElement("input");
-        file.type="file"; file.accept=".city,text/plain";
-        file.onchange=run(async()=>{
-          const f=file.files[0];
-          if(!f || f.size>1500000) throw Error();
-          const token=(await f.text()).trim();
-          await decodeVisit(token);
-          visit(token);
-        });
-        file.click();
-      }],["Back",back],done
-    ]);
-    const field=input("text",cloud.configured?"Link or BH-ID":"Invitation link");
   }
   function googleOption(link){
     const row=document.getElementById("panel").lastElementChild;
     if(link && cloud.linkedGoogle()) return;
-    cloud.googleAvailable().then(enabled=>{
-      if(!enabled || !row.isConnected) return;
+    if(cloud.configured){
       const button=document.createElement("button");
-      button.textContent=link?"Link Google account":"Sign in with Google";
+      button.className="googleSign";
+      button.setAttribute("aria-label",link?"Link Google account":"Sign in with Google");
+      button.title=button.getAttribute("aria-label");
+      button.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06a6.58 6.58 0 0 1-6.16-4.56H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.08a6.59 6.59 0 0 1 0-4.16V7.08H2.18a11 11 0 0 0 0 9.84z"/><path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.53 10.53 0 0 0 12 1a11 11 0 0 0-9.82 6.08l3.66 2.84A6.58 6.58 0 0 1 12 5.36z"/></svg>';
       button.onclick=async()=>{
         if(typeof state!=="function" && !save(state)) return note("Save failed. Free up space before signing in.");
         button.disabled=true;
@@ -100,8 +56,8 @@ export function friendsMenu(state,panel,close,note,section){
             "Could not connect Google. Reopen City account and try again.");
         }
       };
-      row.prepend(button);
-    });
+      row.before(button);
+    }
   }
   function account(){
     let busy=false;
@@ -109,26 +65,25 @@ export function friendsMenu(state,panel,close,note,section){
       if(busy) return;
       busy=true;
       try{
-        if(create==="guest") await cloud.account();
-        else {
-          if(!email.value.trim() || !password.value) return note("Enter an email and password");
-          await cloud.account(email.value.trim(),password.value,create);
-        }
-      if(!cloud.signedIn()) note("Confirm your email, then sign in.");
+        if(!email.value.trim() || !password.value) return note("Enter an email and password");
+        await cloud.account(email.value.trim(),password.value,create);
+        if(!cloud.signedIn()) note("Confirm your email, then sign in.");
         else cloudMenu();
       }catch(e){
         note(e.code==="anonymous_provider_disabled" ? "Guest access is not enabled yet. Invitation links still work." :
-          e.code==="email_address_not_authorized" ? "This email cannot receive confirmation. Try guest access." :
+          e.code==="email_address_not_authorized" ? "This email cannot receive confirmation. Try another address." :
           e.code==="over_email_send_rate_limit" ? "Email limit reached. Try again later." :
           e.code==="email_not_confirmed" ? "Confirm your email before signing in." :
           e.code==="invalid_credentials" ? "Check your email and password." : "Could not sign in. Check your connection and try again.");
       }finally{busy=false;}
     };
-    panel("<b>City account</b><small>Guest access stays on this browser. Clearing site data loses that account. Email signup requires a confirmation email.</small>",[
-      ["Play as guest",login("guest")],["Sign in",login(false)],["Create account",login(true)],["Back",back]
+    panel("<b>Account</b>",[
+      ["Sign in",login(false)],["Create account",login(true)],["Back",back]
     ]);
     googleOption(false);
-    const email=input("email","Email"),password=input("password","Password");
+    const email=input("email","Enter email"),password=input("password","Password");
+    email.autocomplete="email";
+    password.autocomplete="current-password";
   }
   function passwordMenu(){
     panel("<b>Set a Blockhouse password</b><small>Use your Google email and this separate password for the same city account. Choose a unique password of at least 10 characters.</small>",[
@@ -162,7 +117,7 @@ export function friendsMenu(state,panel,close,note,section){
         cloudMenu();
         note(cloud.visibleOnline()?"Visible to people with your published ID this session":"Online status hidden");
       })],
-      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);cloudMenu();note("Friend ID disabled");})],
+      ["Stop sharing",run(async()=>{await cloud.presence(false);await cloud.publish(null);cloudMenu();note("City visits disabled");})],
       ["Back up",()=>panel("<b>Replace your cloud backup?</b><small>This uploads your entire current save, including both towns.</small>",[
         ["Back up",run(async()=>{const town=city();if(!town) return;await cloud.backup(town);cloudMenu();note("Backup saved");})],["Cancel",cloudMenu]])],
       ["Restore",run(async()=>{
@@ -187,32 +142,7 @@ export function friendsMenu(state,panel,close,note,section){
     if(marker?.isConnected) cloudMenu();
   });
   if(section==="account") return openAccount();
-  let pending;
-  const list=tab=>()=>roster(panel,back,note,openAccount,tab,pending);
-  panel("<b>Friends</b><small>Use your BH ID for friend requests. Snapshots are for visits only.</small>",[
-    ...(cloud.configured?[
-      ["Add friend",list("add")],["Show friends",list("friends")],["Requests",list("requests")],
-      ["City account · Publish city",openAccount]
-    ]:[]),
-    ["Visit a city",join],
-    ["Share snapshot",run(async()=>{
-      const town=city();
-      if(!town) return;
-      const token=await encodeVisit(town);
-      invite(base()+"#visit="+token,token);
-    })],["Back",close]
-  ]);
-  if(cloud.configured && navigator.onLine){
-    const button=[...document.querySelectorAll("#panel button")].find(b=>b.textContent==="Requests");
-    const request=cloud.resume().then(signed=>signed?cloud.friendAction("list"):null);
-    pending=request;
-    request.then(rows=>{
-      if(!rows || !button?.isConnected) return;
-      const count=rows.filter(r=>r.state==="incoming").length;
-      if(count && button.isConnected) button.textContent="Requests · "+count+" new";
-    }).catch(()=>{});
-    setTimeout(()=>{pending=null;},10000);
-  }
+  roster(panel,close,note,openAccount);
 }
 export function saveOnExit(){if(current) save(current());}
 let current;

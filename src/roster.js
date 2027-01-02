@@ -1,4 +1,4 @@
-import {codePattern,friendAction,friendStatus,resume} from "./cloud.js";
+import {codePattern,friendAction,resume,guest,configured,matching,setMatching} from "./cloud.js";
 const key="blockhouse-friends-v1";
 export function savedFriends(){
   try{
@@ -29,131 +29,150 @@ export function friendCode(value){
 export function groupRequests(rows){
   return ["incoming","sent","friend"].map(state=>rows.filter(r=>r.state===state));
 }
-export async function roster(panel,back,note,account,tab="friends",pending){
-  const refresh=()=>roster(panel,back,note,account,tab);
-  const leave=["Back",back];
-  panel('<b id="friendsList">Checking friend requests…</b>',[leave]);
-  const marker=document.getElementById("friendsList");
-  let busy=false;
-  function action(label,op,row){
-    return [label,()=>change(op,row.code,row.id)];
+function button(label,fn){
+  const b=document.createElement("button");
+  b.textContent=label;
+  b.onclick=fn;
+  return b;
+}
+export function roster(panel,back,note,account,initial=0){
+  panel('<b>Friends</b><section id="socialTabs" role="group" aria-label="Friends"></section><section id="peopleList"></section>',[["Back",back]]);
+  const tabs=document.getElementById("socialTabs"),list=document.getElementById("peopleList");
+  let tab=initial,rows=[],signed,code="",busy=false,error=false,loaded=false;
+  for(const [index,name] of ["Add","Friends","Requests"].entries()){
+    tabs.append(button(name,()=>{tab=index;draw();}));
   }
-  async function change(op,code,id,name){
+  function select(){
+    [...tabs.children].forEach((b,i)=>b.setAttribute("aria-pressed",i===tab));
+    const count=rows.filter(r=>r.state==="incoming").length;
+    tabs.lastChild.textContent=count?"Requests · "+count:"Requests";
+  }
+  async function update(){
+    try{
+      const next=await friendAction("list");
+      if(!tabs.isConnected) return;
+      const changed=!loaded || error || JSON.stringify(rows)!==JSON.stringify(next);
+      rows=next;
+      loaded=true;
+      error=false;
+      select();
+      if(tab && changed) draw();
+    }catch{error=true;if(tab && tabs.isConnected) draw();}
+  }
+  async function change(op,row={}){
     if(busy) return;
     busy=true;
-    const current=document.getElementById("panel").firstElementChild;
     try{
-      const result=await friendAction(op,code,id);
-      if(result==="ok" && op==="send" && name?.trim()){
-        try{remember(code,name);}catch{note("Nickname could not be saved");}
+      const result=await friendAction(op,row.code,row.id);
+      if(!tabs.isConnected) return;
+      if(result!=="ok"){
+        note(({self:"That’s your ID",existing:"Already friends or a request is pending",
+          limit:"Cancel a pending request first",unavailable:"Check the Friend ID",empty:"No other players available right now",
+          cooldown:"Wait 30 seconds between random requests"})[result]||"Request has changed");
+        return await update();
       }
-      if(!current.isConnected) return;
-      if(result==="ok"){
-        note(({send:"Friend request sent",cancel:"Request cancelled",accept:"Friend added",
-          decline:"Request declined",remove:"Friend removed"})[op]);
-      }else{
-        note(({self:"This is your own ID",existing:"Already friends or a request is pending",
-          limit:"Cancel a pending request first",unavailable:"Ask for a published Friend ID"})[result]||"Request has changed");
-        if(result!=="stale" && result!=="existing") return;
-      }
-      if(op==="send") tab="requests";
-      refresh();
-    }catch{note("Could not update. Check your connection and refresh.");}
+      note(({send:"Request sent",random:"Request sent",accept:"Friend added",decline:"Request rejected",
+        remove:"Friend removed",cancel:"Request cancelled"})[op]);
+      tab=op==="accept" || op==="remove"?1:2;
+      await update();
+      if(tabs.isConnected) draw();
+    }catch{note("Could not update. Check your connection.");}
     finally{busy=false;}
   }
-  function add(saved){
-    panel('<b>Add friend</b><small>They will see your BH ID and can accept or decline. Your city stays private unless you publish it.</small>'+
-      '<input class="invite" placeholder="BH-… or #friend= link" maxlength="512"><input class="invite" placeholder="Nickname on this device (optional)" maxlength="32">',[
-      ["Send request",()=>{
-        const code=friendCode(id.value);
-        if(!code) return note(id.value.includes("#visit=")?"Snapshot only. Ask for a link from City account → Publish city.":"Enter a BH ID or #friend= link");
-        change("send",code,null,name.value);
-      }],
-      ...(saved?[["Forget saved ID",()=>{forget(saved.code);refresh();}]]:[]),
-      ["Cancel",back]
-    ]);
-    const [id,name]=document.querySelectorAll("#panel .invite");
-    if(saved){id.value=saved.code;name.value=saved.name;}
+  function add(){
+    const own=document.createElement("input");
+    own.readOnly=true;
+    own.setAttribute("aria-label","My friend ID");
+    own.value=code;
+    own.placeholder="My friend ID";
+    const copy=button("Copy ID",async()=>{
+      try{await navigator.clipboard.writeText(code);note("ID copied");}
+      catch{own.select();note("Copy your selected ID");}
+    });
+    copy.disabled=!code;
+    const idRow=document.createElement("article");
+    idRow.append(own,copy);
+    const field=document.createElement("input");
+    field.placeholder="Paste Friend ID or link";
+    field.setAttribute("aria-label",field.placeholder);
+    const send=button("Send request",()=>{
+      const value=friendCode(field.value);
+      if(!value) return note("Enter a BH ID or friend link");
+      change("send",{code:value});
+    });
+    field.onkeydown=e=>{if(e.key==="Enter") send.click();};
+    const pool=document.createElement("label"),toggle=document.createElement("input");
+    toggle.type="checkbox";
+    toggle.checked=matching();
+    toggle.onchange=async()=>{
+      toggle.disabled=true;
+      try{await setMatching(toggle.checked);}
+      catch{toggle.checked=matching();note("Could not update availability");}
+      finally{toggle.disabled=false;}
+    };
+    pool.append(toggle," Allow random requests while online");
+    list.append(idRow,field,send,button("Send request to a random player",()=>change("random")),pool);
+    if(!code) friendAction("identity").then(value=>{
+      if(!codePattern.test(value)) throw Error();
+      code=value;
+      own.value=code;
+      copy.disabled=false;
+    }).catch(()=>{own.placeholder="ID unavailable";});
   }
-  function draw(rows){
-    const [incoming,sent,friends]=groupRequests(rows);
-    const saved=savedFriends();
-    const label=r=>saved.find(s=>s.code===r.code)?.name||r.code;
-    const old=saved.filter(s=>!rows.some(r=>r.code===s.code));
-    if(tab==="add"){
-      add();
-      const controls=document.querySelector("#panel > div");
-      for(const item of old){
-        const button=document.createElement("button");
-        button.textContent="Saved ID · "+item.name;
-        button.onclick=()=>add(item);
-        controls.append(button);
-      }
+  function entry(r,status,actions){
+    const box=document.createElement("article"),info=document.createElement("span"),sub=document.createElement("small");
+    const name=savedFriends().find(s=>s.code===r.code)?.name;
+    info.textContent=name||r.code;
+    sub.textContent=(name? r.code+" · ":"")+status;
+    info.append(sub);
+    box.append(info,...actions);
+    list.append(box);
+  }
+  function draw(){
+    select();
+    list.replaceChildren();
+    if(signed===undefined){list.setAttribute("aria-busy","true");return;}
+    list.removeAttribute("aria-busy");
+    if(!signed){
+      list.append("Create an account to add friends.",button("Create account or sign in",account));
       return;
     }
-    const requests=tab==="requests";
-    panel('<b id="friendsList">'+(requests?"Requests":"Friends")+'</b><small>'+
-      (requests?"Received · "+incoming.length+" &nbsp; Sent · "+sent.length:
-       friends.length?friends.length+" connected":"No friends yet. Send a request with a BH ID.")+
-      '</small><section id="peopleList"></section>',[leave,["Refresh",refresh]]);
-    const title=document.getElementById("friendsList");
-    const list=document.getElementById("peopleList");
-    function row(r,status,actions){
-      const box=document.createElement("article");
-      const info=document.createElement("span");
-      info.textContent=label(r);
-      const sub=document.createElement("small");
-      sub.textContent=(label(r)===r.code?"":r.code+" · ")+status;
-      info.append(sub);
-      box.append(info);
-      for(const [name,fn,disabled] of actions){
-        const b=document.createElement("button");
-        b.textContent=name;
-        b.onclick=fn;
-        b.disabled=!!disabled;
-        box.append(b);
-      }
-      list.append(box);
-    }
-    const visit=r=>["Visit city",async()=>{
-      if(!r.available){
-        try{
-          const results=await friendStatus([r.code]);
-          if(!title.isConnected) return;
-          if(!results.length) return note("This player has not published a city.");
-        }catch{return note("Could not check city availability.");}
-      }
+    if(!tab) return add();
+    if(error) return list.append(button("Reconnect",update));
+    if(!loaded){list.setAttribute("aria-busy","true");return;}
+    const [incoming,sent,friends]=groupRequests(rows);
+    const visit=r=>button("Visit city",()=>{
+      if(!r.available) return note("This player hasn’t published a city yet.");
       location.hash="friend="+r.code;
-    },!navigator.onLine];
-    if(requests){
-      for(const r of incoming) row(r,"Wants to be friends",[
-        action("Accept","accept",r),action("Reject","decline",r),visit(r)
+    });
+    if(tab===1){
+      if(!friends.length) list.textContent="No friends yet.";
+      for(const r of friends) entry(r,!r.available?"City unpublished":r.online?"Online":"Offline",[
+        visit(r),button("Remove",()=>panel("<b>Remove "+r.code+"?</b>",[
+          ["Remove friend",async()=>{try{await friendAction("remove",null,r.id);}catch{note("Could not remove friend");}roster(panel,back,note,account,1);}],
+          ["Cancel",()=>roster(panel,back,note,account,1)]
+        ]))
       ]);
-      for(const r of sent) row(r,"Awaiting reply",[action("Cancel request","cancel",r)]);
+    }else{
+      for(const r of incoming) entry(r,"Wants to be friends",[
+        button("Accept",()=>change("accept",r)),button("Reject",()=>change("decline",r)),visit(r)
+      ]);
+      for(const r of sent) entry(r,"Awaiting reply",[button("Cancel request",()=>change("cancel",r))]);
       if(!incoming.length && !sent.length) list.textContent="No pending requests.";
-    }else for(const r of friends) row(r,!r.available?"City unpublished":r.online?"Online":"Offline",[
-      visit(r),["Remove",()=>panel("<b>Remove "+r.code+"?</b>",[action("Remove friend","remove",r),["Cancel",refresh]])]
-    ]);
+    }
+  }
+  draw();
+  async function init(){
+    signed=configured && await resume() && !guest();
+    if(!tabs.isConnected) return;
+    draw();
+    if(!signed) return;
+    await update();
     setTimeout(async function poll(){
-      if(!title.isConnected) return;
-      if(!document.hidden && navigator.onLine){
-        try{
-          const next=await friendAction("list");
-          if(!title.isConnected) return;
-          if(JSON.stringify(rows)!==JSON.stringify(next)) return draw(next);
-        }catch{title.textContent="Friends · Refresh to reconnect";}
-      }
+      if(!tabs.isConnected) return;
+      if(!document.hidden && navigator.onLine && !busy) await update();
       setTimeout(poll,30000);
     },30000);
   }
-  try{
-    const signed=await resume();
-    if(!marker.isConnected) return;
-    if(!signed) return panel("<b>My friends</b><small>Sign in to send and receive requests.</small>",[["City account",account],leave]);
-    if(tab==="add") return draw([]);
-    const rows=(await pending) || await friendAction("list");
-    if(marker.isConnected) draw(rows);
-  }catch{
-    if(marker.isConnected) panel("<b>Connect to check friend requests</b>",[["Retry",refresh],leave]);
-  }
+  init().catch(()=>{if(tabs.isConnected) list.replaceChildren(button("Reconnect",init));});
 }

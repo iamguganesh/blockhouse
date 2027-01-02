@@ -1933,9 +1933,19 @@ body.visiting.cleanView > #unhide:not([hidden]) {display:block!important}
 #panel #peopleList small {font-size:12px;margin:3px 0 0}
 #panel #peopleList button {min-height:42px;padding:10px}
 #panel #peopleList button:first-of-type {background:#126958}
-#panel #peopleList button:nth-of-type(2) {background:#fbecea;color:#953e39}
+#panel #peopleList article button:nth-of-type(2) {background:#fbecea;color:#953e39}
 #peopleList article:has(button:nth-of-type(3)) span {flex-basis:100%;margin-bottom:4px}
 #peopleList article:has(button:nth-of-type(3)) button {flex:1}
 #view {max-height:calc(100dvh - 210px);overflow-y:auto}
 @media(max-height:520px){#view{top:64px;max-height:calc(100dvh - 148px)}}
 body:has(#launch:not([hidden])) > :not(#launch) {visibility:hidden}
+#socialTabs {display:grid;grid-template-columns:1fr 1fr 1.25fr;padding:4px;background:#143d4915;border-radius:14px;margin:20px 0}
+#panel #socialTabs button {background:transparent;box-shadow:none;color:#204354;min-height:44px;padding:5px}
+#panel #socialTabs button[aria-pressed=true] {background:#116657;color:#fff}
+#panel #peopleList input:not([type=checkbox]) {width:100%;min-width:0;font-size:16px;padding:14px;border-radius:10px;border:1px solid #bfd6d4}
+#panel #peopleList input[readonly] {flex:1;border:none;padding:0;font-size:13px;color:#204354}
+#panel #peopleList>button {min-height:48px;font-size:15px}
+#panel #peopleList label {display:flex;align-items:center;gap:8px;padding:10px 0}
+#peopleList input[type=checkbox] {width:20px;height:20px;accent-color:#126958}
+#peopleList[aria-busy=true] {height:60px;background:#fff8;border-radius:14px}
+#panel button.googleSign {display:block;background:white;border:1px solid #b4cccb;border-radius:50%;width:54px;height:54px;margin:20px auto;padding:12px}

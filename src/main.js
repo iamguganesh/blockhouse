@@ -1,3 +1,4 @@
+import {settings,preferredGraphics} from "./settings.js";
 import {renderPanel} from "./panel.js";
 import {planRamp,foundation,rampSnap,endIssue,reserved,rampDepends} from "./flyover.js";
 import {spanIssue,minSpan} from "./express.js";
@@ -13,7 +14,6 @@ import {offerHour, currentOffer, answerOffer, buybackCost, buyBack, renovationCo
 import {monthOf, pollsOpen, voterCount, startElection, resultCard, historyCard} from "./election.js";
 import {streetScene} from "./streetScene.js";
 import {curbBins,streetEvent,streetHour,eventNames} from "./streetLife.js";
-import {connection} from "./offline.js";
 import {friendsMenu,watchSave} from "./friends.js";
 import { officeStyles, apartmentStyles } from "./landmarks.js";
 import { tollView } from "./tollView.js";
@@ -301,6 +301,7 @@ let state = window.blockhouseVisit || load() || newTown(),
   sel = null,
   build = null;
 if(visiting) state.graphics="low";
+else state.graphics=preferredGraphics() || state.graphics;
 startEconomy(state);
 for (const l of state.lines || []) l.capital ??= planLine(state, l.ids).cost;
 settle(state);
@@ -6331,31 +6332,26 @@ $("unhide").onclick=()=>{
   document.body.classList.remove("cleanView");
   $("unhide").hidden=true;
 };
-function settingsPage(){
-  page("<b>Settings</b><small id=connection></small>",[
-    ["City account · Sign in or create",()=>friendsMenu(state,page,settingsPage,note,"account")],
+function settingsPage(back=menuPage){
+  settings(state,page,back,note,value=>{
+    state.graphics=value;
+    resolutionScale=1;
+    resize();
+    save(state);
+  });
+}
+function gameOptions(){
+  page("<b>Game options</b>",[
     [state.hideBadges?"Show roof icons":"Hide roof icons",()=>{
       state.hideBadges=!state.hideBadges;
       save(state);
-      settingsPage();
+      gameOptions();
     }],
     [
       "Sound · " + sound.label(),
       () => {
         sound.cycle();
-        settingsPage();
-      },
-    ],
-    [
-      "Graphics · " + state.graphics,
-      () => {
-        resolutionScale = 1;
-        state.graphics = { high: "medium", medium: "low", low: "high" }[
-          state.graphics
-        ];
-        resize();
-        save(state);
-        settingsPage();
+        gameOptions();
       },
     ],
     [
@@ -6383,10 +6379,9 @@ function settingsPage(){
           ["Keep it", close],
         ]),
     ],
-    ...installOptions(page,settingsPage,note),
-    ["Back",menuPage],["Return to city",close]
+    ...installOptions(page,gameOptions,note),
+    ["Back",menuPage]
   ]);
-  connection();
 }
 function explorePage(){
   close();
@@ -6407,13 +6402,13 @@ function friendsPage(){
 export function openPage(name){
   if(visiting) return;
   if(name==="Friends") friendsMenu(state,page,()=>{close();$("launch").hidden=false;},note);
-  if(name==="Settings") settingsPage();
+  if(name==="Settings") settingsPage(()=>{close();$("launch").hidden=false;});
 }
 function menuPage(){
   close();
   page("<b>Menu</b><small>"+townName(state)+" · Autosave on</small>",[
     ["Return to city",close],
-    ["Friends",friendsPage],["Explore",explorePage],["Settings",settingsPage],
+    ["Friends",friendsPage],["Explore",explorePage],["Settings",()=>settingsPage()],["Game options",gameOptions],
     ["Hide UI",()=>{close();hideUI();}],
     ...(currentOffer(state)?[["Home offer",()=>showOffer(state.homeOffer)]]:[]),
     ...undoOptions(),

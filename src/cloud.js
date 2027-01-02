@@ -44,6 +44,7 @@ export async function account(email,password,create){
   session=data.session;
 }
 export async function logout(){
+  if(matching()) await setMatching(false);
   if(visibleOnline()) await presence(false);
   const {error}=await auth().signOut({scope:"local"});
   if(error) throw error;
@@ -75,7 +76,16 @@ export async function presence(enabled){
   }
   catch(error){sharing=false;throw error;}
 }
+let matchUser;
+export const matching=()=>!!session && matchUser===session.user.id;
+export async function setMatching(on){
+  const id=session.user.id;
+  await friendAction(on?"join_pool":"leave_pool");
+  matchUser=on?id:undefined;
+}
 function heartbeat(){
+  if(!document.hidden && navigator.onLine && matching())
+    friendAction("join_pool").catch(()=>{});
   if(!document.hidden && navigator.onLine && visibleOnline())
     rpc("blockhouse_presence",{active:true}).catch(()=>{});
 }
