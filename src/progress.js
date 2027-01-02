@@ -1,3 +1,4 @@
+import {rampDepends} from "./flyover.js";
 import {outdoorKind} from "./tourism.js";
 import { walkRange } from "./shops.js";
 import { inUse } from "./capacity.js";
@@ -201,7 +202,7 @@ export function refundable(s) {
     !o ||
     o.fixed ||
     inUse(s, o) ||
-    o.grain || o.fieldGrain || o.largeSilo ||
+    rampDepends(s.objects,o) || o.grain || o.fieldGrain || o.largeSilo ||
     o.performances ||
     o.visits ||
     o.sales ||

@@ -27,6 +27,12 @@ function site(o){
   for(const k of ["style","shopStyle","level"]) if(Number.isInteger(o[k])) q[k]=number(o[k],0,12);
   if(typeof o.surface==="string" && Object.hasOwn(surfaces,o.surface)) q.surface=o.surface;
   if(q.type==="road" && q.wide && q.surface==="express" && o.controlled===true) q.controlled=true;
+  if(q.controlled && o.flyover===true){
+    q.flyover=true;
+    q.pierAt=number(o.pierAt,-q.len/2,q.len/2);
+    q.pierAngle=number(o.pierAngle,-7,7);
+    q.median=o.median===true;
+  }
   if([...officeStyles,...apartmentStyles,"Garden","Modern"].includes(o.architecture)) q.architecture=o.architecture;
   if(o.special && unlocks.some(u=>u.type===o.type && u.special===o.special)) q.special=o.special;
   if(q.type==="flat"){

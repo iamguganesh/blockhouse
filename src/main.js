@@ -1,3 +1,4 @@
+import {planRamp,foundation,rampSnap,endIssue,reserved,rampDepends} from "./flyover.js";
 import {spanIssue,minSpan} from "./express.js";
 import {dispatchExport} from "./dispatch.js";
 import {trafficDemand} from "./rushHour.js";
@@ -2042,7 +2043,8 @@ function allowsJunction(o, b) {
 }
 const woodedLot = (b) => privateLot(b) && !!(b.lotW || b.deal);
 const fits = (b) =>
-  !spanIssue(b,state.objects) &&
+  !b.rampIssue && !spanIssue(b,state.objects) &&
+  (!(b.type==="road" || b.type==="path") || !reserved(state.objects,b)) &&
   !(b.type === "path" && state.objects.some((o) => o.highway && hit(o, b))) &&
   [
     ...corners(b),
@@ -3197,6 +3199,8 @@ function towerMenu(o) {
   ]);
 }
 function propertyMenu(o) {
+  if(o.flyover || rampDepends(state.objects,o))
+    return panel("<b>"+label(o)+"</b><small>Remove the flyover ramps before moving this road.</small>",[["Back",refresh]]);
   if (o.deed) return ownedPanel(o);
   if (
     o.type === "road" &&
@@ -3703,7 +3707,7 @@ function linearTool() {
 }
 function plannedSegments(points) {
   if(build.controlled && points.length>2) points=[points[0],points.at(-1)];
-  return planStreets(points, build.mode).map((r) => ({
+  const segments=planStreets(points, build.mode).map((r) => ({
     ...r,
     type: build.type,
     surface: build.surface,
@@ -3711,6 +3715,11 @@ function plannedSegments(points) {
     controlled:build.controlled,
     tunnel: build.tunnel,
   }));
+  if(build.flyover) for(const r of segments){
+    const {reason,...support}=planRamp(r,state.objects);
+    Object.assign(r,{flyover:true,rampIssue:reason,...support});
+  }
+  return segments;
 }
 function previewStreet(points, segments, ok) {
   clearPlan();
@@ -3722,6 +3731,18 @@ function previewStreet(points, segments, ok) {
     m.rotation.y = r.a;
     m.renderOrder = 4;
     planLayer.add(m);
+    if(r.flyover && !r.rampIssue){
+      const base=foundation(r);
+      for(const sign of [-1,1]){
+        const x=base.x+Math.cos(base.a)*sign,z=base.z-Math.sin(base.a)*sign;
+        const tile=new THREE.Mesh(ghostGeo,selectedMaterial);
+        tile.position.set(x,height(x,z)+.34,z);
+        tile.rotation.y=base.a;
+        tile.scale.set(1.88,.065,1.88);
+        tile.renderOrder=9;
+        planLayer.add(tile);
+      }
+    }
     streetGhost = { object: m, x: r.x, z: r.z, a: r.a, width: r.len };
   }
   if (!build.free && segments.length) {
@@ -3749,10 +3770,11 @@ function previewStreet(points, segments, ok) {
     for (const point of points) pin(point, true);
     return;
   }
-  for (const j of through.net().lights) pin(j);
+  if(!build.flyover) for (const j of through.net().lights) pin(j);
 
   for (const r of state.objects) {
     if (!["road", "circle", "bridge"].includes(r.type)) continue;
+    if(build.flyover && !r.wide && !r.highway) continue;
     const len = r.highway ? r.len : r.type === "bridge" ? 24 : r.len || 7.4;
     const n = r.highway
       ? Math.ceil(len / 6)
@@ -3778,6 +3800,7 @@ function previewStreet(points, segments, ok) {
 function roadPoint(p) {
   const point = { x: p.x, z: p.z },
     prev = build.points.at(-1);
+  if(build.flyover) return rampSnap(state.objects,point);
   if (build.free) return point;
   if (build.type === "path")
     return curbSnap(state.objects, point, Math.min(1.6, 1.1 / cam.zoom));
@@ -3802,6 +3825,8 @@ function pickTerrain(lift = 0) {
 let roadHover;
 function roadNotice(segments) {
   for(const r of segments){
+    if(r.rampIssue) return r.rampIssue;
+    if(reserved(state.objects,r)) return "Two cells reserved for the flyover pillar";
     const reason=spanIssue(r,state.objects);
     if(reason) return reason;
   }
@@ -3841,6 +3866,7 @@ function placeRoad(points, finish = false) {
     surface: r.surface,
     wide: r.wide,
     controlled:r.controlled,
+    ...(r.flyover?{flyover:true,pierAt:r.pierAt,pierAngle:r.pierAngle,median:r.median}:{}),
     capital: capitalCost(r),
     tunnel: r.tunnel,
   }));
@@ -3898,11 +3924,11 @@ function roadPanel() {
     ok &&
     linked({ objects: [...state.objects, ...segments] }).has(segments[0]);
   const status = !points.length
-    ? path
+    ? build.flyover?"Flyover ramps · Tap a four-lane road to start · 32 m minimum":path
       ? "Pavement · Drag from a curb or tap to start"
       : build.surface==="express" ? "Flyover · Connect streets at the two ends · Minimum "+minSpan+" m" : "Tap a white point or open land"
     : !length
-      ? build.controlled?"Choose an exit at least "+minSpan+" m away · Streets cross underneath":"Tap an end · Build or Enter"
+      ? build.flyover?"Tap another four-lane road · Leave two ground cells for the pillar":build.controlled?"Choose an exit at least "+minSpan+" m away · Streets cross underneath":"Tap an end · Build or Enter"
       : length.toFixed(1) +
         " m · " +
         cash(cost) +
@@ -3913,6 +3939,7 @@ function roadPanel() {
               ? " · ✓ Linked"
               : " · Isolated"
           : " · " + roadNotice(segments)) +
+        (ok && build.flyover?" · 2 cells · "+(segments[0].median?"Median pillar":"Ground pillar"):"")+
         (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
@@ -3949,13 +3976,13 @@ function roadPanel() {
       },
       !points.length,
     ],
-    [
+    ...(build.flyover?[]:[[
       build.free ? "Free" : "Snap",
       () => {
         build.free = !build.free;
         refresh();
       },
-    ],
+    ]]),
     ...(!path && points.length < 2 && state.objects.some((o) => o.highway)
       ? [
           [
@@ -4893,7 +4920,8 @@ function educationDesk() {
 function tollPanel() {
   const q = build.at,
     gate = q?.road.toll;
-  const issue = tollSite(through.net(), q);
+  const issue = q && reserved(state.objects,{x:q.x,z:q.z,a:q.road.a,lotW:3,lotD:5.5})
+    ? "Leave the flyover foundation clear" : tollSite(through.net(), q);
   const controls = [];
   if (q)
     showMark(
@@ -5015,7 +5043,7 @@ function signalPanel() {
       .net()
       .lights.find((j) => Math.hypot(q.x - j.x, q.z - j.z) < 5);
     valid =
-      !near &&
+      !near && !reserved(state.objects,{...q,a:road.a,lotW:2,lotD:2}) &&
       (!road.toll || Math.abs(q.along - road.toll.offset) > 3) &&
       !Number.isFinite(road.signal) &&
       Math.abs(q.along) <= road.len / 2 - 3;
@@ -5518,6 +5546,7 @@ function refresh() {
         " · "+(trafficDemand(state.clock).peak || "Off peak") +
         (o.load > 100 ? " · Traffic noise" : "") +
         (o.flooded ? " · Flooded · Add drainage capacity" : "");
+      if(o.flyover) html+="<small>Paired ramps · Two ground cells reserved · "+(o.median?"Median":"Ground")+" pillar</small>";
       if(o.controlled) html+="<small>Flyover · Access at the two ends only. Local roads pass underneath.</small>";
       else actions.push([
         o.toll
@@ -6044,6 +6073,13 @@ function bar() {
       if (name === "Zones" && state.zones?.some((z) => z.grid))
         options.push(["Pending zones", zoningQueue]);
       if (name === "Roads") options.push(["Tolls", tollTool], ["Tiles",openTiles],
+        ["Flyover ramps",()=>{
+          close();
+          build={type:"road",wide:true,surface:"express",controlled:true,flyover:true,
+            group:"Roads",a:0,points:[],mode:"Straight"};
+          bar();
+          refresh();
+        }],
         ["Street trees · "+(state.streetTrees===false?"Off":"On"),()=>{
           state.streetTrees=state.streetTrees===false;
           close();draw();save(state);
@@ -6116,7 +6152,11 @@ function bar() {
         const tiles=buttons[catalog.length+1];
         tiles.className="tile paverCard";
         tiles.innerHTML="<b>Tiles</b><i></i><span>₹"+tilePrice+" / m²</span>";
+        const ramp=buttons[catalog.length+2];
+        ramp.className="tile";
+        ramp.innerHTML='<b>Flyover ramps</b><svg viewBox="0 0 80 48" width="65" height="44" aria-hidden="true"><path d="M36 14h8v29h-8z" fill="#84969c"/><path d="M4 35Q40 -7 76 35" fill="none" stroke="#455568" stroke-width="13"/><path d="M4 35Q40 -7 76 35" fill="none" stroke="#ffce64" stroke-width="2" stroke-dasharray="6 3"/></svg><span>₹'+surfaces.express.cost+'/2 m</span>';
         tiles.parentElement.prepend(tiles);
+        buttons[1].after(ramp);
       }
       catalog.forEach(([type, props], i) => {
         if (type === "road") return;
@@ -6485,6 +6525,10 @@ function tap(x, y) {
   if (!build.original && linearTool()) {
     const q = roadPoint(p),
       last = build.points.at(-1);
+    if(build.flyover){
+      const issue=endIssue(state.objects,q);
+      if(issue){note(issue);return;}
+    }
     const h = state.objects.find((o) => o.highway);
     if (
       build.type === "road" &&
@@ -6632,7 +6676,10 @@ el.onpointerdown = (e) => {
       !e.shiftKey
     ) {
       const p = landAt(e.clientX, e.clientY);
-      if (p) build.dragStart = roadPoint(p);
+      if (p) {
+        const start=roadPoint(p);
+        if(!build.flyover || !endIssue(state.objects,start)) build.dragStart=start;
+      }
     }
     zoneDrag = null;
     if (build?.cells && !build.original && e.button === 0 && !e.shiftKey) {

@@ -15,6 +15,7 @@ export function roadProfiles(objects) {
       const piers=[];
       for(let x=11;x<=road.len-11;x+=10){
         const u=x-road.len/2;
+        if(road.flyover && Math.abs(u-road.pierAt)<4) continue;
         const px=road.x+Math.cos(road.a)*u,pz=road.z-Math.sin(road.a)*u;
         if(!objects.some(b=>b!==road && b.len &&
           Math.abs((px-b.x)*Math.cos(b.a)-(pz-b.z)*Math.sin(b.a))<b.len/2+1.6 &&
@@ -224,7 +225,7 @@ export function pavement(o, profile, preview) {
     drainage.push(along,side,wet && !o.tunnel && spacing>=3 ? spacing : 0,0);
     street.push(o.x+c*x+s*z,o.z-s*x+c*z,lampExposure(x,z,profile?.lights),wet);
   }
-  function strip(width, color, offset, lift, path = rows, wet=false, rise=0) {
+  function strip(width, color, offset, lift, path = rows, wet=false, rise=0, ground=false) {
     const rgb = new THREE.Color(color);
     for (let i = 0; i < path.length; i++) {
       const [u, v, nx, nz] = path[i],
@@ -234,7 +235,7 @@ export function pavement(o, profile, preview) {
           z = v + d * nz;
         positions.push(
           x,
-          height(o.x + c * x + s * z, o.z - s * x + c * z) + lift + deck(o,x) + (d>offset?rise:0),
+          height(o.x + c * x + s * z, o.z - s * x + c * z) + lift + (ground ? 0 : deck(o,x)) + (d>offset?rise:0),
           z,
         );
         surface(x,z,wet ? 0.05+Math.abs(d)/(o.wide?2.2:1.1) : 0,wet ? distances[i] : 0,d);
@@ -321,6 +322,32 @@ export function pavement(o, profile, preview) {
         const wall=[[x+side*.34,-1.16,1,0],[x+side*.34,1.16,1,0]];
         strip(.01,0x8d9497,0,-h-.36,wall,false,h+.26);
         strip(.01,0xb4b5ab,0,-h-.36,[[x-.34,side*1.16,0,1],[x+.34,side*1.16,0,1]],false,h+.26);
+      }
+    }
+    if(o.flyover && Number.isFinite(o.pierAt)){
+      // Cast the support at the centre of the reserved two-cell footing.
+      // A street footing sits underground. Only its slim median fin projects
+      // above the asphalt, leaving both inside lanes clear.
+      const a=o.pierAngle, u=o.pierAt, top=deck(o,u)-.16;
+      const cos=Math.cos(a), sin=Math.sin(a);
+      function beam(w,d,y,h,color){
+        const path=[-w/2,w/2].map(t=>[u+t*cos,-t*sin,sin,cos]);
+        strip(d,color,0,y+h,path,false,0,true);
+        for(const side of [-1,1]){
+          strip(.005,color,side*d/2,y,path,false,h,true);
+          const end=[-d/2,d/2].map(t=>[u+side*w/2*cos+t*sin,-side*w/2*sin+t*cos,cos,-sin]);
+          strip(.005,color,0,y,end,false,h,true);
+        }
+      }
+      if(!o.median) beam(4,2,-.25,.52,0x868d8c);
+      beam(3.55,o.median ? .12 : .85,-.18,top+.1,0xb6b5ad);
+      beam(3.92,1.38,top-.34,.35,0x858e91);
+      for(const sign of [-1,1]){
+        const x=u+sign*1.79*cos,z=-sign*1.79*sin;
+        for(let k=0;k<6;k++){
+          strip(.007,k%2?0xf4b930:0x2c3134,0,.18+k*.16,
+            [-1,1].map(t=>[x+t*.06*sin,z+t*.06*cos,cos,-sin]),false,.16,true);
+        }
       }
     }
     strip(.12,0xe1dfd1,0,.47,span);

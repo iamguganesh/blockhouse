@@ -82,7 +82,7 @@ export const label = (o) =>
         : o.roomsPerFloor === 5
           ? "Apartment"
           : o.type === "road"
-            ? o.surface==="express" ? surfaces.express.name : surfaces[o.surface || "asphalt"].name + " road"
+            ? o.flyover ? "Flyover ramps" : o.surface==="express" ? surfaces.express.name : surfaces[o.surface || "asphalt"].name + " road"
             : ITEMS[o.type].name;
 const rates = (o) =>
   o.type === "road" ? surfaces[o.surface || "asphalt"] : ITEMS[o.type];

@@ -1,3 +1,4 @@
+import {rampDepends} from "./flyover.js";
 import { inUse } from "./capacity.js";
 import { countUnit, record } from "./census.js";
 import { releasePlots } from "./zone.js";
@@ -10,6 +11,7 @@ export function demolitionPlan(s, o) {
   if(o.type==="granary" && o.grain) return {reason:"Sell the stored grain or move this building first."};
   if(o.type==="farm" && o.fieldGrain) return {reason:"Connect farm storage to clear the harvest first."};
   if (o.fixed || o.highway) return { reason: "The starting highway is protected." };
+  if(rampDepends(s.objects,o)) return {reason:"Remove the attached flyover ramps first."};
   if (o.deed) return {reason:"Resident-owned home. Buy it back before demolition."};
   if (o.investor) return { reason: "This property belongs to an investor." };
   if (inUse(s, o)) return { reason: "This site is in use. Empty it or wait for service to finish." };
