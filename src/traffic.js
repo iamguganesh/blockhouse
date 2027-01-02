@@ -145,7 +145,7 @@ export function drive(state, seconds, signals) {
     ...(state.trips || []),
   ])
     visible.push({ ...o, external: true });
-  const bridges = signals?.bridges ?? state.objects.filter((o) => o.type === "bridge");
+  const bridges = signals?.bridges ?? state.objects.filter((o) => o.type === "bridge" || o.controlled);
   for (const c of cars) {
     const leaving=c.hours ? state.clock>=c.hours[0] && state.clock<c.hours[1] : commute;
     if ((leaving && shuttleRiders.has(c.id)) || !c.road || active(c) || c.status !== (leaving ? "Parked" : "Away"))
@@ -196,7 +196,7 @@ export function assignCars(state) {
   let graph;
   const previous = state.vehicles || {};
   const layout = JSON.stringify(
-    state.objects.map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond > 0, o.level, o.wide, o.surface]),
+    state.objects.map((o) => [o.id, o.x, o.z, o.a, o.len, o.cond > 0, o.level, o.wide, o.surface, o.controlled]),
   );
   const reuse = state.roadLayout === layout;
   state.roadLayout = layout;

@@ -31,7 +31,7 @@ function streetRuns(objects) {
   const nodes = new Map(), seen = new Set(), runs = [];
   const end = (r, sign) => [r.x + sign*r.len/2*Math.cos(r.a),
     r.z - sign*r.len/2*Math.sin(r.a)].map(v=>Math.round(v*1000)).join("/");
-  const roads = objects.filter(r=>r.type==="road" && !r.highway && r.cond!==0);
+  const roads = objects.filter(r=>r.type==="road" && !r.highway && !r.controlled && r.cond!==0);
   for (const r of roads) for (const side of [-1,1]) {
     const key=end(r,side);
     if (!nodes.has(key)) nodes.set(key,[]);
@@ -91,7 +91,7 @@ export function frontage(objects, fits) {
   for (const road of roads) {
     if (
       road.type !== "road" ||
-      road.highway ||
+      road.highway || road.controlled ||
       road.cond === 0 ||
       road.len + 1e-6 < cell
     )

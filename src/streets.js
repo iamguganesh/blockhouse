@@ -5,7 +5,7 @@ export function roadside(objects, p, range = 3) {
   let best = null,
     distance = range;
   for (const road of objects) {
-    if (road.type !== "road" || road.highway || road.cond === 0) continue;
+    if (road.type !== "road" || road.highway || road.controlled || road.cond === 0) continue;
     const x = p.x - road.x,
       z = p.z - road.z,
       c = Math.cos(road.a),
@@ -82,13 +82,14 @@ export function roadLoads(objects, population, hour, day) {
 }
 export function speedFactor(net, p) {
   let factor = 1;
-  if(!p.lift && !p.onRamp && net?.express?.some(r=>!r.flooded && contains(r,p) &&
-      Math.abs(Math.cos(p.angle-r.a))<.25)) factor=1.3;
+  const express=!p.onRamp && net?.express?.find(r=>contains(r,p) &&
+      Math.abs(Math.cos(p.angle-r.a))<.25);
+  if(express && !express.flooded) factor=1.3;
   if(net?.slowSite && !p.lift && !p.onRamp && contains(net.slowSite,p))
     factor=.55;
-  if (!p.lift)
+  if (!p.lift || express)
     for (const r of net?.busy || [])
-      if (contains(r, p))
+      if ((express?r===express:!r.controlled) && contains(r, p))
         factor = Math.min(factor, r.flooded ? 0.4 : Math.max(0.33, 100 / r.load));
   return factor;
 }

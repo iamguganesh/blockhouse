@@ -30,7 +30,7 @@ export function crossingAt(points, road, offset) {
   }
 }
 export function tollSite(net, q) {
-  if (!q || q.road.fixed || q.road.highway || q.road.cond === 0)
+  if (!q || q.road.fixed || q.road.highway || q.road.controlled || q.road.cond === 0)
     return "Choose a local street";
   if (q.road.toll) return "This street already has a toll";
   if (Math.abs(q.along) > q.road.len / 2 - 1.5)

@@ -1,3 +1,4 @@
+import {expressPose} from "./express.js";
 import { dist, serviceMap, atDistance, elevation } from "./roads.js";
 import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
@@ -96,6 +97,7 @@ export function advanceErrand(p,dt,net,traffic,bridges) {
     c.v=Math.min((c.schoolBus?5:8)*speedFactor(net,c),c.v+tick*4,Math.sqrt(12*gap));
     const s=Math.min(c.route.len,c.s+Math.min(gap,c.v*tick));
     const pose=atDistance(c.route.points,s);
+    expressPose(net,c,pose,traffic,tick);
     pose.lift=elevation(bridges,pose,pose.angle);
     if (obstructed(c,pose,traffic)) {
       c.v=0;

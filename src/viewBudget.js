@@ -119,7 +119,7 @@ export function modelKey(o, profile, exits) {
     o.roomsPerFloor,
     o.floors,
     o.units?.map((u) => u.quality),
-    o.wide,
+    o.controlled, o.wide,
     o.surface,
     o.highway,
     o.toll?.offset,

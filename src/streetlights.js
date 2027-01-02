@@ -10,7 +10,8 @@ const key = (r, sign) => [r.x + sign*r.len/2*Math.cos(r.a),
 // Follow degree-two joins (including reversed segments), measuring the very
 // same sampled pavement centerline that is rendered through a bend.
 export function streetlights(objects, pattern = patterns[1], profiles = roadProfiles(objects), spacing=20) {
-  const roads = objects.filter(r => r.type==="road" && !r.highway && !r.tunnel && r.cond!==0);
+  const roads = objects.filter(r => r.type==="road" && !r.highway && !r.controlled && !r.tunnel && r.cond!==0);
+  const carriageways=roads.concat(objects.filter(o=>o.controlled));
   const nodes = new Map(), visited = new Set(), result = [];
   for (const r of roads) for (const sign of [-1,1]) {
     const id = key(r,sign);
@@ -73,7 +74,7 @@ export function streetlights(objects, pattern = patterns[1], profiles = roadProf
         if (bankDistance(x,z)<1.5) continue;
         if (manual.some(o=>Math.hypot(o.x-x,o.z-z)<2)) continue;
         // Leave intersecting carriageways clear.
-        if (roads.some(o=>{
+        if (carriageways.some(o=>{
           if (o===span.r) return false;
           const u=x-o.x,v=z-o.z,c=Math.cos(o.a),s=Math.sin(o.a);
           return Math.abs(u*c-v*s)<o.len/2 && Math.abs(u*s+v*c)<box2(o).d/2;

@@ -4,7 +4,7 @@ import {project,dist} from "./roads.js";
 import {nearby} from "./nearby.js";
 import {box2} from "./config.js";
 
-const streets=objects=>objects.filter(o=>o.type==="road" && !o.highway && !o.ring && !o.bridge && !o.tunnel && o.len>0);
+const streets=objects=>objects.filter(o=>o.type==="road" && !o.highway && !o.controlled && !o.ring && !o.bridge && !o.tunnel && o.len>0);
 // Joined pieces of a straight road share a bin, even if drawn in several strokes.
 function groups(roads){
   const parent=new Map(roads.map(r=>[r,r]));

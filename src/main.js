@@ -1,3 +1,4 @@
+import {spanIssue,minSpan} from "./express.js";
 import {dispatchExport} from "./dispatch.js";
 import {trafficDemand} from "./rushHour.js";
 import {sights,plants,outdoorKind} from "./tourism.js";
@@ -1207,7 +1208,7 @@ function shoppingTraffic(dt) {
       const m=pool[index];
       m.visible=true;
       m.scale.setScalar(c.scale);
-      m.rotation.y=c.angle;
+      m.rotation.set(-(c.deckPitch||0),c.angle,0,"YXZ");
       m.position.set(c.x,height(c.x,c.z)+0.13+(c.lift||0),c.z);
     }
   }
@@ -2041,6 +2042,7 @@ function allowsJunction(o, b) {
 }
 const woodedLot = (b) => privateLot(b) && !!(b.lotW || b.deal);
 const fits = (b) =>
+  !spanIssue(b,state.objects) &&
   !(b.type === "path" && state.objects.some((o) => o.highway && hit(o, b))) &&
   [
     ...corners(b),
@@ -2077,8 +2079,8 @@ const fits = (b) =>
   !state.objects.some(
     (o) =>
       o !== b.original && !(o.type==="bin" && o.street) &&
-      !(o.type === "road" && !o.highway && b.type === "gate") &&
-      !(b.type === "road" && (o.type === "gate" || o.type === "tree")) &&
+      !(o.type === "road" && !o.highway && !o.controlled && b.type === "gate") &&
+      !(b.type === "road" && ((!b.controlled && o.type === "gate") || o.type === "tree")) &&
       !((b.type === "path" || woodedLot(b)) && o.type === "tree") &&
       !allowsJunction(o, b) &&
       !(ITEMS[o.type].line && ITEMS[b.type].line) &&
@@ -3232,6 +3234,7 @@ function propertyMenu(o) {
           lotW: o.lotW,
           lotD: o.lotD,
           wide: o.wide,
+          controlled:o.controlled,
           type: o.type,
           a: o.a,
           len: o.len,
@@ -3699,11 +3702,13 @@ function linearTool() {
   return build?.type === "path" || build?.type === "road";
 }
 function plannedSegments(points) {
+  if(build.controlled && points.length>2) points=[points[0],points.at(-1)];
   return planStreets(points, build.mode).map((r) => ({
     ...r,
     type: build.type,
     surface: build.surface,
     wide: build.wide,
+    controlled:build.controlled,
     tunnel: build.tunnel,
   }));
 }
@@ -3751,7 +3756,7 @@ function previewStreet(points, segments, ok) {
     const len = r.highway ? r.len : r.type === "bridge" ? 24 : r.len || 7.4;
     const n = r.highway
       ? Math.ceil(len / 6)
-      : r.type === "bridge" || r.type === "circle"
+      : r.controlled || r.type === "bridge" || r.type === "circle"
         ? 1
         : Math.ceil(len / 7);
     for (let j = 0; j <= n; j++) {
@@ -3796,6 +3801,10 @@ function pickTerrain(lift = 0) {
 }
 let roadHover;
 function roadNotice(segments) {
+  for(const r of segments){
+    const reason=spanIssue(r,state.objects);
+    if(reason) return reason;
+  }
   if (
     build.type === "path" &&
     segments.some((b) => state.objects.some((o) => o.highway && hit(o, b)))
@@ -3831,6 +3840,7 @@ function placeRoad(points, finish = false) {
     ...make(r.type, r.x, r.z, r.a, r.len),
     surface: r.surface,
     wide: r.wide,
+    controlled:r.controlled,
     capital: capitalCost(r),
     tunnel: r.tunnel,
   }));
@@ -3890,9 +3900,9 @@ function roadPanel() {
   const status = !points.length
     ? path
       ? "Pavement · Drag from a curb or tap to start"
-      : build.surface==="express" ? "City Highway · 4 lanes · Tap a street or drag across open land" : "Tap a white point or open land"
+      : build.surface==="express" ? "Flyover · Connect streets at the two ends · Minimum "+minSpan+" m" : "Tap a white point or open land"
     : !length
-      ? "Tap an end · Build or Enter"
+      ? build.controlled?"Choose an exit at least "+minSpan+" m away · Streets cross underneath":"Tap an end · Build or Enter"
       : length.toFixed(1) +
         " m · " +
         cash(cost) +
@@ -3906,7 +3916,7 @@ function roadPanel() {
         (ok ? treeNotice(segments) : "");
   panel('<b id="routeInfo">' + status + "</b>", [
     ["Build", () => placeRoad(points), !ok || cost > state.money],
-    ...(path
+    ...(path || build.controlled
       ? []
       : [
           [
@@ -3922,7 +3932,7 @@ function roadPanel() {
             !!needed("tunnel"),
           ],
         ]),
-    [
+    ...(build.controlled ? [] : [[
       build.mode || "Curved",
       () => {
         build.mode = { Curved: "Straight", Straight: "Elbow", Elbow: "Curved" }[
@@ -3930,7 +3940,7 @@ function roadPanel() {
         ];
         refresh();
       },
-    ],
+    ]]),
     [
       "Undo point",
       () => {
@@ -5508,7 +5518,8 @@ function refresh() {
         " · "+(trafficDemand(state.clock).peak || "Off peak") +
         (o.load > 100 ? " · Traffic noise" : "") +
         (o.flooded ? " · Flooded · Add drainage capacity" : "");
-      actions.push([
+      if(o.controlled) html+="<small>Flyover · Access at the two ends only. Local roads pass underneath.</small>";
+      else actions.push([
         o.toll
           ? "Toll · " + cash(o.toll.rate)
           : needed("toll")
@@ -5521,9 +5532,10 @@ function refresh() {
         const wider = { ...o, wide: true, original: o };
         const fee = Math.ceil((o.capital ?? capitalCost(o)) * 1.25);
         const clear = fits(wider);
+        const locked = (o.surface||"asphalt")==="asphalt"?0:needed("wide");
         actions.push([
-          needed("wide")
-            ? "4 lanes 🔒 " + needed("wide")
+          locked
+            ? "4 lanes 🔒 " + locked
             : "4 lanes · " + cash(fee) + (clear ? treeNotice([wider]) : ""),
           pay(fee, () => {
             removeTrees([wider]);
@@ -5535,9 +5547,17 @@ function refresh() {
               cond: 100,
             });
           }),
-          !!needed("wide") || !clear || state.money < fee,
+          !!locked || !clear || state.money < fee,
         ]);
-        if (!clear) html += "<small>Clear both verges to widen</small>";
+        if(!clear){
+          const obstacle=state.objects.find(b=>b!==o && !ITEMS[b.type]?.line &&
+            !(b.type==="bin" && b.street) && !["tree","gate","bridge","circle"].includes(b.type) && hit(b,wider));
+          const reason=spanIssue(wider,state.objects);
+          html+="<small>"+(reason || (obstacle?"Move "+label(obstacle)+" out of the wider road.":
+            corners(wider).some(([x,z])=>!owns(state,x,z))?"Buy the land along the road first.":
+            "Clear pending zones or riverbank space on both sides."))+"</small>";
+          if(obstacle) actions.push(["Show obstruction",()=>focus(obstacle)]);
+        }else if(state.money<fee) html+="<small>Need "+cash(fee-state.money)+" more to widen.</small>";
       } else html += " · 4 lanes";
       if (Number.isFinite(o.signal))
         actions.push([
@@ -5930,6 +5950,7 @@ function startCatalogBuild(name, spec) {
   if (needed(spec)) return milestones();
   close();
   build = { ...spec, group: name, a: 0, points: [] };
+  if(spec.surface==="express") Object.assign(build,{controlled:true,mode:"Straight"});
   if (spec.type === "road" && !state.objects.some(o => o.type === "road" && !o.highway))
     highwayStart();
   bar();
@@ -6066,7 +6087,7 @@ function bar() {
           "</b>" +
           (name === "Zones"
             ? '<small>Higher demand means faster building. Lots at 0% wait.</small>'
-            : name==="Roads" ? "<small>"+(trafficDemand(state.clock).peak||"Off peak")+" · Rush hours 07–10 and 16–20 · City Highway has four lanes.</small>"
+            : name==="Roads" ? "<small>"+(trafficDemand(state.clock).peak||"Off peak")+" · Rush hours 07–10 and 16–20 · City Highway · 4 lanes · 32 m minimum · End ramps only.</small>"
             : name === "Stores" ? "<small>Customers walk or drive here from 09–13. Your city gets 5% of every sale. Hotels and restaurants also earn from evening highway visitors.</small>" : "") +
           progressHint(),
         [...options, ["Close", close]],
@@ -6481,12 +6502,13 @@ function tap(x, y) {
       Math.hypot(q.x - last.x, q.z - last.z) < 0.85
     )
       return placeRoad(build.points);
+    if(build.controlled && build.points.length===2) build.points.pop();
     if (!last || Math.hypot(q.x - last.x, q.z - last.z) > 1)
       build.points.push(q);
     return refresh();
   }
   if (build.type === "gate") {
-    const roads = state.objects.filter((r) => r.type === "road" && !r.highway);
+    const roads = state.objects.filter((r) => r.type === "road" && !r.highway && !r.controlled);
     const q = snap(roads, p);
     Object.assign(build, { x: q.x, z: q.z });
     const road = roads.find((r) => contains(r, q, 0.1));

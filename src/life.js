@@ -17,7 +17,7 @@ const walkCache = new WeakMap();
 function walkNetwork(objects, lanes) {
   const key = lanes
     .map((o) =>
-      [o.type, o.x, o.z, o.a, o.len, o.wide, o.signal, o.toll?.offset].join(
+      [o.type, o.x, o.z, o.a, o.len, o.wide, o.controlled, o.signal, o.toll?.offset].join(
         ",",
       ),
     )
@@ -219,7 +219,10 @@ function routeMap(objects, pad) {
   );
   const walkCost = pad < 0.5 ? walkNetwork(objects, lanes) : null;
   const blockedAt = footprintTest(
-    objects.filter((o) => !o.len),
+    objects.filter((o) => !o.len || (pad<.5 && o.controlled)).flatMap(o=>{
+      if(!o.controlled) return [o];
+      return [-1,1].map(sign=>({...o,...local(o,sign*(o.len/2-6),0),len:12}));
+    }),
     pad,
   );
   const nearLot = footprintTest(
@@ -390,7 +393,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
     if (p.age<18 || wet(s.weather)) return [rest];
     const plans=[];
     if (nightRole) {
-      const streets=open.filter(b=>b.type==="road" && !b.highway && !b.ring &&
+      const streets=open.filter(b=>b.type==="road" && !b.highway && !b.controlled && !b.ring &&
         b.len>=4 && distance(b,home)<40);
       streets.sort((a,b)=>distance(home,a)-distance(home,b));
       for (const b of streets.slice(0,3)) {

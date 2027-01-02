@@ -1,3 +1,4 @@
+import {expressPose} from "./express.js";
 import { nearby } from "./nearby.js";
 import { closureGap } from "./streetLife.js";
 import { cover, watch, entryGap, reverseIfNeeded } from "./intersection.js";
@@ -74,7 +75,7 @@ export function junctionGraph(objects) {
     if (
       road.type === "road" &&
       road.cond !== 0 &&
-      Number.isFinite(road.signal)
+      !road.controlled && Number.isFinite(road.signal)
     ) {
       const j = crossing(road);
       if (!lights.some((k) => dist(j, k) < 5)) lights.push(j);
@@ -95,6 +96,7 @@ export function junctionGraph(objects) {
         Math.abs((x-o.x)*Math.sin(o.a)+(z-o.z)*Math.cos(o.a)) < 0.4 &&
         Math.abs((x-o.x)*Math.cos(o.a)-(z-o.z)*Math.sin(o.a)) <= o.len/2+0.01);
       arm.wide = !!street?.wide;
+      if(street?.controlled) arm.ramp=true;
       const surface = street?.surface || "asphalt";
       votes.set(surface,(votes.get(surface)||0)+(arm.wide?2:1));
     }
@@ -199,7 +201,7 @@ export function layout(objects) {
     ramps: [...ramps.values()],
     streets: objects.filter(o=>["road","circle","bridge"].includes(o.type)),
     posts: objects.filter(o=>o.type==="trafficPost" || o.type==="trafficHQ"),
-    bridges: objects.filter((o) => o.type === "bridge"),
+    bridges: objects.filter((o) => o.type === "bridge" || o.controlled),
     time: 0,
   };
 }
@@ -564,6 +566,7 @@ export function step(net, cars, seconds, others = [], state) {
         ? 7 * dt
         : move(c, dt, slow ? 1.25 : 4.2 * speedFactor(net, c), gap);
       const candidate = atDistance(r.points, c.s);
+      expressPose(net,c,candidate,local,dt);
       candidate.lift =
         candidate.rise || elevation(net.bridges, candidate, candidate.angle);
       if (!c.merging && obstructed(c, candidate, local)) {

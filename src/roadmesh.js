@@ -1,3 +1,4 @@
+import {deck,fromEnd} from "./express.js";
 import * as THREE from "three";
 import { height, surfaces } from "./config.js";
 
@@ -9,6 +10,18 @@ export function roadProfiles(objects) {
   for (const road of objects) {
     if (!["road", "path"].includes(road.type) || road.highway) continue;
     profiles.set(road, {});
+    if(road.controlled){
+      // Keep the spaces above roads and footpaths free of piers.
+      const piers=[];
+      for(let x=11;x<=road.len-11;x+=10){
+        const u=x-road.len/2;
+        const px=road.x+Math.cos(road.a)*u,pz=road.z-Math.sin(road.a)*u;
+        if(!objects.some(b=>b!==road && b.len &&
+          Math.abs((px-b.x)*Math.cos(b.a)-(pz-b.z)*Math.sin(b.a))<b.len/2+1.6 &&
+          Math.abs((px-b.x)*Math.sin(b.a)+(pz-b.z)*Math.cos(b.a))<(b.wide?4.3:3.25))) piers.push(u);
+      }
+      profiles.get(road).piers=piers;
+    }
     for (const sign of [-1, 1]) {
       const half = (sign * road.len) / 2;
       const key =
@@ -22,7 +35,7 @@ export function roadProfiles(objects) {
     }
   }
   for (const pair of ends.values()) {
-    if (pair.length !== 2) continue;
+    if (pair.length !== 2 || pair.some(e=>e.road.controlled)) continue;
     for (const end of pair) {
       const other = pair[0] === end ? pair[1] : pair[0];
       const { road, sign } = end;
@@ -211,7 +224,7 @@ export function pavement(o, profile, preview) {
     drainage.push(along,side,wet && !o.tunnel && spacing>=3 ? spacing : 0,0);
     street.push(o.x+c*x+s*z,o.z-s*x+c*z,lampExposure(x,z,profile?.lights),wet);
   }
-  function strip(width, color, offset, lift, path = rows, wet=false) {
+  function strip(width, color, offset, lift, path = rows, wet=false, rise=0) {
     const rgb = new THREE.Color(color);
     for (let i = 0; i < path.length; i++) {
       const [u, v, nx, nz] = path[i],
@@ -221,7 +234,7 @@ export function pavement(o, profile, preview) {
           z = v + d * nz;
         positions.push(
           x,
-          height(o.x + c * x + s * z, o.z - s * x + c * z) + lift,
+          height(o.x + c * x + s * z, o.z - s * x + c * z) + lift + deck(o,x) + (d>offset?rise:0),
           z,
         );
         surface(x,z,wet ? 0.05+Math.abs(d)/(o.wide?2.2:1.1) : 0,wet ? distances[i] : 0,d);
@@ -297,6 +310,42 @@ export function pavement(o, profile, preview) {
     strip(1, 0xe3c6a1, 0, 0.082);
     paving(0, 0.86, 0.09);
     for (const side of [-1, 1]) strip(0.075, 0xb28260, 0.463 * side, 0.094);
+  } else if(o.controlled){
+    // Sloped concrete parapets and a continuous raised central divider.
+    const span=rows.filter(([x])=>fromEnd(o,x)>=3);
+    const raised=rows.filter(([x])=>fromEnd(o,x)>=8);
+    strip(5.34,0x596371,0,-.19,raised);
+    for(const x of profile?.piers||[]){
+      const h=deck(o,x);
+      for(const side of [-1,1]){
+        const wall=[[x+side*.34,-1.16,1,0],[x+side*.34,1.16,1,0]];
+        strip(.01,0x8d9497,0,-h-.36,wall,false,h+.26);
+        strip(.01,0xb4b5ab,0,-h-.36,[[x-.34,side*1.16,0,1],[x+.34,side*1.16,0,1]],false,h+.26);
+      }
+    }
+    strip(.12,0xe1dfd1,0,.47,span);
+    for(const side of [-1,1]){
+      strip(2.27,surfaces.express.color,side*1.135,.12,rows,true);
+      strip(.49,0x59616b,side*2.515,.125);
+      strip(.013,0xaaa99d,side*.057,.12,span,false,.35);
+      strip(.046,0xffbb39,side*.144,.145);
+      strip(.072,0xf7faf8,side*2.18,.146);
+      strip(.03,0x78808b,side*2.66,-.19,raised,false,.65);
+      strip(.15,0xbac0bd,side*2.66,.46,raised);
+      strip(.024,0x909ca3,side*2.59,.125,raised,false,.335);
+      dashes(side*1.1,.061,0xf4f4eb);
+      // Channelise the separate entry and exit lanes at both terminals.
+      for(const sign of [-1,1]){
+        const path=span.filter(([x])=>x*sign>0 && fromEnd(o,x)<=10);
+        const line=path.map(([x,z,u,v])=>[x,z+side*Math.max(0,9-fromEnd(o,x))*.17,u,v]);
+        strip(.078,0xf6f4df,side*1.1,.17,line);
+        for(let i=1;i<line.length;i++){
+          const [x,z]=line[i];
+          if(Math.abs(z)<.2) continue;
+          strip(.08,0xe8e6d9,side*1.1,.165,[[x,0,0,1],[x+side*.44,z,0,1]]);
+        }
+      }
+    }
   } else if (o.wide) {
     for (const side of [-1,1]) strip(2.2,o.surface==="express"?surfaces.express.color:0x414c59,side*1.1,0.12,rows,true);
     for (const side of [-1, 1]) {
@@ -337,7 +386,7 @@ export function pavement(o, profile, preview) {
   }
   // Flush circular storm inlets share the road mesh, including the raised
   // rim, recessed iron cover and parallel openings. Follow the local tangent.
-  if (!preview && o.type==="road" && !o.tunnel) {
+  if (!preview && o.type==="road" && !o.tunnel && !o.controlled) {
 
     let section=1;
     for (let i=0; i<count && spacing>=3; i++) {

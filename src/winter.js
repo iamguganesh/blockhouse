@@ -1,3 +1,4 @@
+import {deck} from "./express.js";
 import {miniature} from "./miniatures.js";
 import {height} from "./config.js";
 
@@ -60,7 +61,7 @@ export function streetCrew(o,rows,distances){
     const [u,v]=rows[i-1], dx=rows[i][0]-u,dz=rows[i][1]-v;
     const t=(d-distances[i-1])/(distances[i]-distances[i-1]||1);
     const x=u+t*dx,z=v+t*dz,c=Math.cos(o.a),s=Math.sin(o.a);
-    truck.position.set(x,height(o.x+c*x+s*z,o.z-s*x+c*z)+.16,z);
+    truck.position.set(x,height(o.x+c*x+s*z,o.z-s*x+c*z)+.16+deck(o,x),z);
     truck.rotation.y=-Math.atan2(dz,dx);
     return truck;
   };

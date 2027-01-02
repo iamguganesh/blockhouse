@@ -83,7 +83,7 @@ export function routeUtilities(s) {
     byId = new Map();
   grids.set(s, byId);
   for (const [r, g] of roads) if (r.id) byId.set(r.id, g);
-  const streetById = new Map([...roads.keys()].map((r) => [r.id, r]));
+  const streetById = new Map([...roads.keys()].filter(r=>!r.controlled).map((r) => [r.id, r]));
   function link(o) {
     const street = streetById.get(o.roadId);
     if (street)
@@ -93,6 +93,7 @@ export function routeUtilities(s) {
     let best = 7 + (sights[o.type]?ITEMS[o.type].d:(o.lotD || 0)) / 2,
       grid;
     for (const [r, g] of roads) {
+      if(r.controlled) continue;
       const d = dist(project(r, o), o);
       if (d <= best) {
         best = d;

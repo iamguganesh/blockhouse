@@ -1,3 +1,4 @@
+import {deck,run,fromEnd,onDeck} from "./express.js";
 import { bankDistance } from "./river.js";
 import { carBays, contains, facility, local } from "./life.js";
 import { WOODS } from "./config.js";
@@ -28,6 +29,7 @@ function roadPieces(objects) {
   });
 }
 function atRamp(r, p) {
+  if(r.controlled) return fromEnd(r,run(r,p))<.1;
   return (
     !r.bridge ||
     Math.abs((p.x - r.x) * Math.cos(r.a) - (p.z - r.z) * Math.sin(r.a)) > 11.5
@@ -35,7 +37,8 @@ function atRamp(r, p) {
 }
 export function elevation(objects, p, angle) {
   for (const o of objects)
-    if (
+    if(o.controlled && o.cond!==0 && onDeck(o,p,angle)) return deck(o,run(o,p));
+    else if (
       o.type === "bridge" &&
       o.cond !== 0 &&
       Math.abs((p.x - o.x) * Math.sin(o.a) + (p.z - o.z) * Math.cos(o.a)) <
@@ -93,7 +96,7 @@ export function network(objects, stops, includeEnds = false) {
         for (const sign of [-1, 1]) {
           const p = local(u, (sign * u.len) / 2, 0),
             q = project(v, p);
-          if (atRamp(v, q) && dist(p, q) < (u.ring && v.ring ? 0.01 : 1.65))
+          if (atRamp(u,p) && atRamp(v, q) && dist(p, q) < (u.ring && v.ring ? 0.01 : 1.65))
             connect(node(u, p), node(v, q));
         }
     }
@@ -117,7 +120,7 @@ export function network(objects, stops, includeEnds = false) {
         limit = 4.5;
       for (let i=0; i<roads.length; i++) {
         const r = roads[i];
-        if (r.highway || r.bridge || r.ring) continue;
+        if (r.highway || r.controlled || r.bridge || r.ring) continue;
         if (Math.abs(door.x-r.x) > spans[i].rx+limit+1e-7 ||
             Math.abs(door.z-r.z) > spans[i].rz+limit+1e-7) continue;
         if (
@@ -366,7 +369,7 @@ export function driveway(objects, lot, index, graph = network(objects)) {
     const approach = local(lot, offset, home == null ? sign * 2.9 : lot.lotD / 2 + 0.45);
     if (!clear(approach)) continue;
     for (const [r, list] of graph) {
-      if (r.bridge || r.ring) continue;
+      if (r.controlled || r.bridge || r.ring) continue;
       if (home != null && (r.highway || (lot.roadId && lot.roadId !== r.id))) continue;
       const turn = project(r, approach),
         gap = dist(turn, approach);
@@ -443,7 +446,7 @@ export function accessRoute(graph, home, outbound = false) {
   const door = facility(home).entrance;
   let best;
   for (const [r, nodes] of graph) {
-    if (r.highway || r.bridge || r.ring) continue;
+    if (r.highway || r.controlled || r.bridge || r.ring) continue;
     const curb = project(r, door);
     const walk = dist(curb, door);
     if (walk > 12) continue;
@@ -681,6 +684,7 @@ export function guidedPoint(objects, p, points, range, junctions = []) {
     const q = { x: prev.x + c * len, z: prev.z + s * len };
     if (target !== p && dist(prev, target) > 1) {
       const r = roads.find((r) => dist(project(r, target), target) < 0.01);
+      if(r?.controlled) return target;
       if (r && !r.bridge && !r.ring) {
         const nx = Math.sin(r.a),
           nz = Math.cos(r.a),

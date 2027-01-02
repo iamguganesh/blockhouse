@@ -4,7 +4,7 @@ export function curbSnap(objects, point, radius = 1.45) {
   let best = point,
     closest = radius;
   for (const r of objects) {
-    if (!["road", "path"].includes(r.type) || r.highway || r.cond === 0)
+    if (!["road", "path"].includes(r.type) || r.highway || r.controlled || r.cond === 0)
       continue;
     const c = Math.cos(r.a),
       s = Math.sin(r.a);
@@ -31,7 +31,7 @@ export function pathCrossings(objects) {
   const paths = objects.filter((o) => o.type === "path" && o.cond !== 0);
   const result = [];
   for (const road of objects) {
-    if (road.type !== "road" || road.highway || road.cond === 0) continue;
+    if (road.type !== "road" || road.highway || road.controlled || road.cond === 0) continue;
     const c = Math.cos(road.a),
       s = Math.sin(road.a);
     for (const path of paths) {
@@ -55,7 +55,7 @@ export function pathCrossings(objects) {
 
 export function stripes(j) {
   if (j.ped) return [{ x: j.x, z: j.z, a: -j.road.a, wide: j.road.wide }];
-  return j.arms.map(({ a, wide }) => {
+  return j.arms.filter(arm=>!arm.ramp).map(({ a, wide }) => {
     const crossWide = j.arms.some(
       (arm) => arm.wide && Math.abs(Math.sin(arm.a - a)) > 0.5,
     );
@@ -153,6 +153,7 @@ export function walkingCost(lanes, bands) {
         if (side <= 0.47) cost = 0.45;
         continue;
       }
+      if(o.controlled) continue;
       const edge = o.highway ? 2.8 : o.wide ? 2.76 : 1.66;
       if (side > edge + 0.04) continue;
       if (o.highway) return 15;

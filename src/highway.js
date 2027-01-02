@@ -122,7 +122,7 @@ export function highwayTraffic(scene) {
         o.len,
         o.cond === 0,
         o.signal,
-        o.wide,
+        o.controlled, o.wide,
         o.surface,
         o.toll?.offset,
       ])
@@ -237,7 +237,7 @@ export function highwayTraffic(scene) {
       const rgb = new THREE.Color(spec.color);
       const lights = fixtures.filter(l => Math.hypot(l.x-j.x,l.z-j.z)<12)
         .map(l => [l.x+1.42*Math.sin(l.a), l.z+1.42*Math.cos(l.a)]);
-      for (const { a, main, wide } of j.arms) {
+      for (const { a, main, wide, ramp } of j.arms) {
         const crossWide = j.arms.some(
           (arm) => arm.wide && Math.abs(Math.sin(arm.a - a)) > 0.5,
         );
@@ -280,6 +280,7 @@ export function highwayTraffic(scene) {
             color,
             lit,
           );
+        if(ramp) continue;
         const curb = wide ? -2.47 : -1.39;
         part(setback, curb, 1.23, 0.145, 2.2, 0.145, 0x29323a);
         part(setback, curb, 0.42, 0.27, 0.44, 0.27, 0x29323a);
