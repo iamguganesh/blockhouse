@@ -39,13 +39,13 @@ export function roster(panel,back,note,account,initial=0){
   panel('<b>Friends</b><section id="socialTabs" role="group" aria-label="Friends"></section><section id="peopleList"></section>',[["Back",back]]);
   const tabs=document.getElementById("socialTabs"),list=document.getElementById("peopleList");
   let tab=initial,rows=[],signed,code="",busy=false,error=false,loaded=false;
-  for(const [index,name] of ["Add","Friends","Requests"].entries()){
+  for(const [index,name] of ["Add","Friends","Requests","Players"].entries()){
     tabs.append(button(name,()=>{tab=index;draw();}));
   }
   function select(){
     [...tabs.children].forEach((b,i)=>b.setAttribute("aria-pressed",i===tab));
     const count=rows.filter(r=>r.state==="incoming").length;
-    tabs.lastChild.textContent=count?"Requests · "+count:"Requests";
+    tabs.children[2].textContent=count?"Requests · "+count:"Requests";
   }
   async function update(){
     try{
@@ -131,6 +131,18 @@ export function roster(panel,back,note,account,initial=0){
   function draw(){
     select();
     list.replaceChildren();
+    if(tab===3){
+      list.removeAttribute("aria-busy");
+      list.innerHTML=`<section class="playerPreview">
+        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+          <circle cx="32" cy="32" r="26"/><ellipse cx="32" cy="32" rx="12" ry="26"/>
+          <path d="M6 32h52M11 17q21 10 42 0M11 47q21-10 42 0"/>
+        </svg>
+        <b>Online players</b>
+        <small>Coming soon · Discover random players who are online and open to friend requests.</small>
+      </section>`;
+      return;
+    }
     if(signed===undefined){list.setAttribute("aria-busy","true");return;}
     list.removeAttribute("aria-busy");
     if(!signed){
@@ -174,5 +186,5 @@ export function roster(panel,back,note,account,initial=0){
       setTimeout(poll,30000);
     },30000);
   }
-  init().catch(()=>{if(tabs.isConnected) list.replaceChildren(button("Reconnect",init));});
+  init().catch(()=>{if(tabs.isConnected && tab!==3) list.replaceChildren(button("Reconnect",init));});
 }
