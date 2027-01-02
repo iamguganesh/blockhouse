@@ -1,3 +1,4 @@
+import {outdoorKind} from "./tourism.js";
 import { walkRange } from "./shops.js";
 import { inUse } from "./capacity.js";
 import { requirement } from "./progression.js";
@@ -41,7 +42,7 @@ export function nextRequest(s) {
     const local = s.objects.filter((b) => nearby(home, b));
     for (const type of Object.keys(wishes)) {
       if (s.economy && requirement({ type }) > (s.peak || 0)) continue;
-      if (local.some((b) => b.type === type && b.cond > 0)) continue;
+      if (local.some((b) => outdoorKind(b.type) === type && b.cond > 0)) continue;
       const available = people.filter(p => !p.fulfilledWishes?.includes(type));
       if (!available.length) continue;
       const pool = available.filter(p => p.id !== s.lastRequester);
@@ -63,21 +64,22 @@ export function nextRequest(s) {
 }
 export function requested(s, p, b) {
   const q = s.request;
-  if (!q || q.resident !== p.id || q.type !== b.type || b.cond <= 0)
+  if (!q || q.resident !== p.id || q.type !== outdoorKind(b.type) || b.cond <= 0)
     return false;
   const home = s.objects.find((o) => o.id === q.home);
   return !!home && nearby(home, b);
 }
 export function fulfill(s, p, b) {
   if (!requested(s, p, b)) return;
-  const reward = wishes[b.type][1];
+  const type=s.request.type;
+  const reward = wishes[type][1];
   s.money += reward;
   p.mood = Math.min(20, p.mood + 6);
-  s.thanks = { name: p.name, type: b.type, reward, day: s.day };
+  s.thanks = { name: p.name, type, reward, day: s.day };
   s.favours = (s.favours || 0) + 1;
-  (p.fulfilledWishes ??= []).push(b.type);
+  (p.fulfilledWishes ??= []).push(type);
   s.lastRequester = p.id;
-  s.lastWish = b.type;
+  s.lastWish = type;
   s.nextRequestDay = s.day + 1;
   delete s.request;
 }

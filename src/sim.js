@@ -1,3 +1,4 @@
+import {outdoorKind} from "./tourism.js";
 import {migrateStorage} from "./granary.js";
 import { leased, record, migrate, namedLimit, countUnit } from "./census.js";
 import { assess, growthFactor, unhappy } from "./wellbeing.js";
@@ -312,7 +313,7 @@ export function demand(s, flat, u, live = linked(s)) {
   const near = (t, r) =>
       s.objects.some(
         (o) =>
-          o.type === t &&
+          outdoorKind(o.type) === t &&
           o.cond !== 0 &&
           (t !== "road" || live.has(o)) &&
           gap(flat, o) <= r,

@@ -1,3 +1,4 @@
+import {admissions,sights} from "./tourism.js";
 import {advanceField,harvestToday} from "./farming.js";
 import {available,unload,lotForSale,buyerOrder,invoice} from "./granary.js";
 import {preparing,calendar} from "./climate.js";
@@ -21,6 +22,7 @@ export const revenueNames = {
   ferries: "Ferries",
   tolls: "Tolls",
   shows: "Entertainment",
+  tourism: "Tourist tickets",
   festival: "Festival permits",
 };
 export function journal(s) {
@@ -218,6 +220,10 @@ export function tradingHour(s, h) {
   const markets = new Map();
   let deposits = 0;
   for (const o of s.objects) {
+    if(sights[o.type]){
+      levy(s,"tourism",admissions(s,o,h));
+      continue;
+    }
     if (o.units && h === 17)
       for (const u of o.units)
         if (u.account?.bank) deposits += u.account.savings || 0;

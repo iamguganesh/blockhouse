@@ -1,3 +1,5 @@
+import {tourModel} from "./tourView.js";
+import {plants,sights} from "./tourism.js";
 import {farmView,storageModel} from "./farmView.js";
 import { houseSize } from "./houseBase.js";
 import { compactHome, compactWorkplace } from "./compact.js";
@@ -1057,6 +1059,7 @@ function buildModel(o, exits, profile) {
       ),
     ),
   );
+  if(plants[t] || sights[t]){ b.add(tourModel(t)); return g; }
   if(t==="granary"){ b.add(storageModel()); return g; }
   if (t === "sewer") {
     b.add(miniature("sewer-station",p=>{

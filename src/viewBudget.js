@@ -227,7 +227,7 @@ export function cityWindow(scene, dimensions) {
       const proxy=visible && overview && !!(o.units || ["company","factory","store"].includes(o.type));
       root.userData.overview=proxy;
       root.visible=visible && !proxy && !(overview && pixels<7 &&
-        ["lamp","bench","tree","bin","fence"].includes(o.type));
+        ["lamp","bench","tree","maple","blossom","ginkgo","lavender","hedge","bin","fence"].includes(o.type));
       if(proxy) simplify(root,o,box,pixels<7);
     }
     if(blocks){

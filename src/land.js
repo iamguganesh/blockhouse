@@ -51,9 +51,16 @@ export function owns(s, x, z) {
 }
 // A one-time expansion grant also applies to cities saved before this update.
 export const grantsLeft = s => s.landGrants ?? 2;
+// Only previously purchased plots extend the frontier, including grant purchases.
+export function adjacent(s,t){
+  return s.tiles.some(id=>{
+    const a=tiles[id];
+    return a && Math.abs(a.x-t.x)+Math.abs(a.z-t.z)===size;
+  });
+}
 export function quoteLand(s, ids) {
   const order = [...new Set(ids)].map(id=>Number.isInteger(id) && tiles[id]);
-  if (order.some(t=>!t || s.tiles.includes(t.id))) return null;
+  if (order.some(t=>!t || s.tiles.includes(t.id) || !adjacent(s,t))) return null;
   // Use free plots on the most expensive selections regardless of tap order.
   const grants = Math.min(grantsLeft(s), order.length);
   const total = order.sort((a,b)=>b.price-a.price).slice(grants)

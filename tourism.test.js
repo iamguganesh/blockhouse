@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createCity,make} from "./src/sim.js";
+import {settle} from "./src/life.js";
+import {tradingHour} from "./src/commerce.js";
+import {appeal,sights} from "./src/tourism.js";
+import {box2} from "./src/config.js";
+
+for(const type of Object.keys(sights)) test(type+" tickets require highway access, pay once, and reflect local planting",()=>{
+  const s=createCity(), site=make(type,type==="gardens"?15:9,-23);
+  s.objects.push(site);
+  settle(s);
+  const initial=s.money;
+  tradingHour(s,9);
+  assert.equal(s.money,initial);
+  s.objects.push(make("road",0,-16,-Math.PI/2,70));
+  settle(s);
+  tradingHour(s,9);
+  const base=site.tour.guests;
+  assert.equal(s.money-initial,base*sights[type].ticket);
+  tradingHour(s,9);
+  assert.equal(site.tour.visits,base);
+  s.objects.push(make("blossom",site.x+box2(site).w/2+2,-23));
+  settle(s);
+  tradingHour(s,10);
+  assert.ok(site.tour.guests>base);
+  assert.equal(site.tour.income,s.money-initial);
+  assert.equal(site.tour.income,s.economy.days[0].tourism);
+  assert.equal(site.tour.income,s.economy.month.activity);
+  tradingHour(s,18);
+  site.cond=0;
+  tradingHour(s,11);
+  assert.equal(site.tour.stamp,s.day*24+10);
+});
+test("park appeal rewards variety within ten metres of the perimeter and caps at 100",()=>{
+  const park=make("gardens",0,0);
+  assert.deepEqual(box2(park),{w:25,d:25});
+  const tree=make("maple",22,0);
+  assert.equal(appeal(park,[tree,make("hedge",23,0)]),15);
+  assert.equal(appeal(park,[tree,make("hedge",20,0)]),30);
+  assert.equal(appeal(park,Array(30).fill(tree)),100);
+});

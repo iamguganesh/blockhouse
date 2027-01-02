@@ -1,7 +1,7 @@
 import { capitalCost } from "./economy.js";
 import { ITEMS, price } from "./config.js";
 const fixedPrices = new Set([
-  "tree",
+  "tree","maple","blossom","ginkgo","lavender","hedge",
   "bench",
   "fence",
   "lamp",

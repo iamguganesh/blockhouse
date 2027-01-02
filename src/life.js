@@ -1,3 +1,4 @@
+import {outdoorKind} from "./tourism.js";
 import {activities,site,joinActivity} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
 import { appointment, sessionType, completeSession, sessionState } from "./sessions.js";
@@ -65,6 +66,7 @@ export function facility(o) {
     : {
         store: level,
         hall: 6 + level * 2,
+        gardens: 12,
         park: 4 + level * 2,
         parking: 3 + level,
         bench: level + 1,
@@ -82,7 +84,7 @@ export function facility(o) {
   const points = Array.from({ length: capacity }, (_, i) =>
     venues[o.type]
       ? local(o, ...chair(o, i))
-      : local(
+      : o.type==="gardens" ? local(o,(i%2?1:-1)*.43,5+i*.52) : local(
           o,
           o.type === "parking"
             ? ((i - (capacity - 1) / 2) * 4.6) / capacity
@@ -484,7 +486,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
   }
   for (const b of open) {
     // Keep neighbourhood scenery local, even in a large city.
-    const shared = venues[b.type] || ["hall","park","bank","security","graveyard","store","parking"].includes(b.type);
+    const shared = venues[b.type] || ["hall","park","gardens","bank","security","graveyard","store","parking"].includes(b.type);
     if (
       b.highway ||
       (b !== home &&
@@ -493,7 +495,7 @@ function choices(s, p, home, u, open, crowd, booking, nightRole) {
         b.type !== "road")
     )
       continue;
-    const t = b.type,
+    const t = outdoorKind(b.type),
       own = b === home;
     const seen = p.history.find((h) => h.id === b.id);
     const seed = variety(p.id, b.id, stamp);
@@ -1025,7 +1027,7 @@ export function routines(s) {
       for (const plan of choices(s, p, o, u, open, crowd, booking, nightRoster.get(p))) {
         const { b, action, point, finish, why } = plan;
         const targets = [point || facility(b).entrance];
-        if (["bin", "tree", "lamp", "fence", "parking"].includes(b.type)) {
+        if (["bin", "tree", "lamp", "fence", "parking"].includes(outdoorKind(b.type))) {
           const first = targets[0];
           const depth =
             (first.x - b.x) * Math.sin(b.a) + (first.z - b.z) * Math.cos(b.a);
@@ -1033,7 +1035,7 @@ export function routines(s) {
             x: first.x - 2 * depth * Math.sin(b.a),
             z: first.z - 2 * depth * Math.cos(b.a),
           });
-          if (b.type === "tree" || b.type === "lamp" || b.type === "bin") {
+          if (outdoorKind(b.type) === "tree" || b.type === "lamp" || b.type === "bin") {
             const r = box2(b).w / 2 + 0.4;
             // Stand alongside a curb bin, away from moving traffic.
             if(b.type==="bin" && b.street) targets.unshift(local(b,r,0),local(b,-r,0));

@@ -1,5 +1,7 @@
 import {dispatchExport} from "./dispatch.js";
-import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,operational as storageReady} from "./granary.js";
+import {sights,plants,outdoorKind} from "./tourism.js";
+import {tourIcon,tourGroup} from "./tourView.js";
+import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,operational as storageReady,localStores} from "./granary.js";
 import {cropReport,dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
@@ -163,6 +165,7 @@ const icons = Object.fromEntries(
 icons.bin = new URL("./bin.svg", import.meta.url).href;
 icons.teahouse = new URL("./teahouse.svg", import.meta.url).href;
 icons.nightmarket = new URL("./nightmarket.svg", import.meta.url).href;
+for(const type of Object.keys({...plants,...sights})) icons[type]=tourIcon(type);
 icons.granary=new URL("./granary.svg",import.meta.url).href;
 icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
@@ -1335,6 +1338,7 @@ function draw() {
     if (old?.userData.key === key) return old;
     const root = batch(model(o, ramps, profile), o.highway);
     root.userData.key = key;
+    if(sights[o.type]) tourGroup(root,o);
     if (venues[o.type]) {
       castShow(root, o);
       root.userData.venue = o;
@@ -1634,7 +1638,7 @@ function festivalPanel() {
 
 function wishLocation(home) {
   return home && state.objects.find(o =>
-    o.type === state.request.type && o.cond > 0 && nearby(home, o));
+    outdoorKind(o.type) === state.request.type && o.cond > 0 && nearby(home, o));
 }
 function board() {
   close();
@@ -5303,13 +5307,15 @@ function refresh() {
         (!build.type.startsWith("bus") || roadside(state.objects, build, 4.5)),
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
-    const home = build.type === state.request?.type && requester(state)?.home;
-    const district = ["granary","sewer"].includes(build.type) ? drainAt(state, build) : null;
+    const home = outdoorKind(build.type) === state.request?.type && requester(state)?.home;
+    const district = sights[build.type] || ["granary","sewer"].includes(build.type) ? drainAt(state, build) : null;
     const pump = build.type === "sewer" && pumpReport(state, {
       ...build, level:move?.level ?? build.level, cond:move?.cond,
       funding:funding(state,"water"),
     }, district, true);
-    const guidance = build.type==="granary" ? (district==null?
+    const guidance = sights[build.type] ? (district==null?"Place beside a highway-linked street":
+      it.w+"×"+it.d+" · "+cash(sights[build.type].ticket)+" per visitor · Decorate within 10 m")
+      : plants[build.type] ? "Boosts tourism within 10 m of an attraction" : build.type==="granary" ? (district==null?
       "Place within 7 m of a highway-linked street":
       grainCapacity(build)+" kg · Farms on this network · "+state.objects.filter(f=>f.type==="farm" && f.marketId===district).length) : it.policing || ITEMS[build.type]?.benefit || (pump
       ? pump.title + "<small>" + pump.detail + "</small><small>" + pumpBuffer(state.objects,build) + "</small>"
@@ -5340,7 +5346,7 @@ function refresh() {
                     : "Outside request area"
                   : "Good spot");
     const warning = blocked(layout);
-    const offline = (pump || build.type==="granary") && district == null;
+    const offline = (pump || sights[build.type] || build.type==="granary") && district == null;
     showMark(build, ok ? (warning || offline ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
       `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" + (pump ? " · " + guidance : "") : guidance}`,
@@ -5623,16 +5629,30 @@ function refresh() {
       ]);
       if (o.investor) html += " · " + o.investor;
     }
+    if(sights[o.type]){
+      const today=o.tour?.day===state.day?o.tour:null;
+      html+="<strong>Today · "+(today?.visits||0)+" visitors · "+cash(today?.income||0)+"</strong>"+
+        "<small>"+(o.connected?"09:00–18:00 · "+cash(sights[o.type].ticket)+" per visitor":"Needs a street linked to the highway")+
+        "<br>Scenery "+(o.appeal||0)+"/100 · Mix trees, bushes and benches within 10 m to attract more visitors.</small>";
+    }
     if(o.type==="granary"){
       actions.unshift(["Manage grain",()=>storageDesk(o)]);
       html+=granaryReport(o,state.day);
       const sites=state.objects.filter(f=>f.type==="farm" && f.marketId!=null && f.marketId===o.marketId);
-      html+="<small>"+sites.length+" connected farms · "+sites.reduce((sum,f)=>sum+(f.fieldGrain||0),0)+" kg waiting in fields</small>";
+      const depots=state.objects.filter(d=>d.type==="granary");
+      const nearest=sites.filter(f=>localStores(f,depots)[0]===o).length;
+      html+="<small>Closest to "+nearest+" of "+sites.length+" connected farms · "+
+        sites.reduce((sum,f)=>sum+(f.fieldGrain||0),0)+" kg waiting on this network</small>";
     }
     if (o.type === "farm"){
-      const stores=state.objects.filter(d=>storageReady(d) && d.marketId===o.marketId);
+      const stores=localStores(o,state.objects);
+      const next=stores.find(d=>(d.grain||0)<grainCapacity(d));
+      if(next) html+="<small>Next delivery · Nearest available storage · "+Math.round(Math.hypot(next.x-o.x,next.z-o.z))+" m</small>";
       const room=stores.reduce((sum,d)=>sum+grainCapacity(d)-(d.grain||0),0);
-      if(stores.length) actions.unshift(["Farm storage",()=>storageDesk(stores[0])]);
+      if(stores.length){
+        const destination=next||stores[0];
+        actions.unshift(["Farm storage",()=>focus(destination)]);
+      }
       if(!visiting) actions.push(["Build storage",()=>startCatalogBuild("Zones",{type:"granary"})]);
       if(o.fieldGrain){
         html+="<strong>"+o.fieldGrain+" kg waiting · Sowing paused</strong>"+
@@ -5820,7 +5840,7 @@ function refresh() {
     if (!privateLot(o))
       actions.push(
         ["Repair ₹" + repair, pay(repair, () => (o.cond = 100)), !repair],
-        ...(!o.investor && o.type !== "road"
+        ...(!o.investor && !plants[o.type] && o.type !== "road"
           ? [
               [
                 needed("extension")
@@ -5898,7 +5918,7 @@ const groups = [
   ],
   ["Stores", "▣", shops.map(spec => ["store", spec])],
   ["Services", "◆", [["trafficPost"], ["bank"], ["security"], ["lamp"]]],
-  ["Outdoors", "♣", [["park"], ["tree"], ["bench"]]],
+  ["Outdoors", "♣", [["park"], ["tree"], ["bench"], ...Object.keys({...sights,...plants}).map(t=>[t])]],
 ];
 function startCatalogBuild(name, spec) {
   if (needed(spec)) return milestones();
@@ -6084,7 +6104,7 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
-        if (type==="granary" || name === "Services" || name === "Stores")
+        if (name==="Outdoors" || type==="granary" || name === "Services" || name === "Stores")
           card.insertAdjacentHTML(
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
@@ -7555,7 +7575,9 @@ renderer.setAnimationLoop((now) => {
     else if (screen && !$("deathReport")) screen();
   }
   for(const g of visibleShows) g.userData.animateShow(
-    cam.zoom>.6 && showing(state,g.userData.venue),motionTime);
+    cam.zoom>.6 && (g.userData.tourSite ?
+      g.userData.tourSite.tour?.stamp===state.day*24+Math.floor(state.clock) && g.userData.tourSite.connected :
+      showing(state,g.userData.venue)),motionTime);
   if (debug || $("debug").textContent)
     $("debug").textContent = debug
       ? `Day ${state.day} · ${state.census.population} residents · ${renderer.info.render.calls} draws · D skips day`

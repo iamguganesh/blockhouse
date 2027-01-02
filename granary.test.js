@@ -207,3 +207,31 @@ test("shared storage clears only what fits and expansion collects the rest once"
   updateHarvest(s);
   assert.equal(depot.grain,790);
 });
+
+test("each field chooses its nearest working depot, spilling only excess into the next",()=>{
+  const {s,farm,depot}=block();
+  const second=make("farm",4,-8), near=make("granary",-4,-8);
+  second.fieldGrain=65;
+  s.objects.push(second);
+  settle(s);
+  assert.equal(depot.grain,65);
+  s.objects.push(near);
+  settle(s);
+  assert.equal(depot.grain,65);
+  assert.equal(near.grain||0,0);
+  farm.fieldGrain=80;
+  second.fieldGrain=140;
+  updateHarvest(s);
+  assert.equal(depot.grain,145);
+  assert.equal(near.grain,140);
+  s.objects.reverse();
+  second.fieldGrain=500;
+  updateHarvest(s);
+  assert.equal(near.grain,600);
+  assert.equal(depot.grain,185);
+  near.grain=0;
+  near.cond=0;
+  second.fieldGrain=30;
+  updateHarvest(s);
+  assert.equal(depot.grain,215);
+});

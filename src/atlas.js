@@ -1,5 +1,5 @@
 import { riverZ, quay } from "./river.js";
-import { tiles, buy, quoteLand, grantsLeft } from "./land.js";
+import { tiles, adjacent, buy, quoteLand, grantsLeft } from "./land.js";
 import { WOODS } from "./config.js";
 
 export function atlas(state, focus, commit) {
@@ -56,7 +56,7 @@ export function atlas(state, focus, commit) {
     .join("");
   dialog.innerHTML = `<header><div><small>REGION MAP</small><h2>Land</h2></div><strong>${money(state.money)}</strong><button aria-label="Close">×</button></header>
  <div class="map"><svg aria-hidden="true" viewBox="-198 -54 396 396">${trees + river + roads + buildings + pier}</svg></div>
- <div class="legend"><span>Owned · ${state.tiles.length}/${tiles.length}</span><span>For sale</span><span>Selected</span></div>
+ <div class="legend"><span>Owned · ${state.tiles.length}/${tiles.length}</span><span>Adjacent</span><span>Selected</span></div>
  <section></section><footer><button>View plot</button><button>Buy</button></footer>`;
   const [close, view, purchase] = dialog.querySelectorAll(
     "header button,footer button",
@@ -66,13 +66,15 @@ export function atlas(state, focus, commit) {
     const {total,grants:used} = quoteLand(state,selected);
     for (const t of tiles) {
       const b = map.children[t.id + 1];
-      b.className = owned(t) ? "owned" : selected.has(t.id) ? "chosen" : "sale";
+      const locked=!owned(t) && !adjacent(state,t);
+      b.style.opacity=locked?".45":"1";
+      b.className = locked ? "locked" : owned(t) ? "owned" : selected.has(t.id) ? "chosen" : "sale";
       b.setAttribute("aria-pressed", selected.has(t.id));
-      b.textContent = owned(t) ? "" : selected.has(t.id) ? "✓" : "+";
-      b.title = t.name + " · " + (owned(t) ? "Owned" : money(t.price));
+      b.textContent = locked ? "·" : owned(t) ? "" : selected.has(t.id) ? "✓" : "+";
+      b.title = t.name + " · " + (locked ? "Buy a neighbouring plot first" : owned(t) ? "Owned" : money(t.price));
       b.setAttribute("aria-label", b.title);
     }
-    const info = owned(current) ? "Owned" : "List price " + money(current.price);
+    const info = owned(current) ? "Owned" : !adjacent(state,current) ? "Buy a plot sharing an edge first" : "List price " + money(current.price);
     dialog.querySelector("section").innerHTML =
       "<strong>"+current.name+" · "+info+"</strong><small>36 × 36 m · "+
       (grants ? grants+" free plot"+(grants===1?"":"s")+" left · "+used+" applied" :
@@ -90,7 +92,7 @@ export function atlas(state, focus, commit) {
     map.append(b);
     b.onclick = () => {
       current = t;
-      if (!owned(t)) {
+      if (!owned(t) && adjacent(state,t)) {
         if (selected.has(t.id)) selected.delete(t.id);
         else selected.add(t.id);
       }

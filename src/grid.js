@@ -1,3 +1,5 @@
+import {sights,appeal,decoration} from "./tourism.js";
+import {ITEMS} from "./config.js";
 import {available as grainAvailable,unload} from "./granary.js";
 import {seasonIndex} from "./climate.js";
 import { sewage } from "./sewage.js";
@@ -88,7 +90,7 @@ export function routeUtilities(s) {
       return dist(project(street, o), o) <= 7 + (o.lotD || 0) / 2
         ? roads.get(street)
         : undefined;
-    let best = 7 + (o.lotD || 0) / 2,
+    let best = 7 + (sights[o.type]?ITEMS[o.type].d:(o.lotD || 0)) / 2,
       grid;
     for (const [r, g] of roads) {
       const d = dist(project(r, o), o);
@@ -118,6 +120,7 @@ export function routeUtilities(s) {
                 ? 6
                 : 1;
   const season=seasonIndex(s.day);
+  const decor=[], attractions=[];
   const parks = [],
     campuses = [],
     stops = [];
@@ -146,9 +149,15 @@ export function routeUtilities(s) {
       if (o.capacity && grid) grid[o.type].push(o);
     }
     if (!o.cond) continue;
-    if (o.type === "park") parks.push(o);
+    if (decoration(o.type)) decor.push(o);
+    if (sights[o.type]) attractions.push(o);
+    if (o.type === "park" || o.type==="gardens") parks.push(o);
     if (o.type === "university") campuses.push(o);
     if (routes.includes(o.id)) stops.push(o);
+  }
+  for(const o of attractions){
+    o.connected=!!link(o);
+    o.appeal=appeal(o,decor);
   }
   // A single shared quota per resource across all linked districts.
   // Local plants dispatch first, and imports cannot be re-exported.

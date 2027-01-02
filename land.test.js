@@ -29,17 +29,21 @@ test("existing cities get two free expansions once, even with no population or f
   assert.equal(owns(s,-72,-51),true);
   const loaded=normalize(JSON.parse(JSON.stringify(s)));
   assert.equal(loaded.landGrants,0);
-  assert.equal(buy(loaded,[8]),false);
-  loaded.money=tiles[8].price;
-  assert.equal(buy(loaded,[8]),true);
+  assert.equal(buy(loaded,[7]),false);
+  loaded.money=tiles[7].price;
+  assert.equal(buy(loaded,[7]),true);
   assert.equal(loaded.money,0);
 });
 test("multi-plot quotes use grants on the costliest plots and reject bad selections",()=>{
   const s=fresh(),initial=s.money;
   assert.equal(buy(s,[2,999]),false);
   assert.equal(buy(s,[13,2]),false);
-  assert.equal(buy(s,[2,120,8]),true);
-  assert.equal(s.money,initial-tiles[2].price);
+  assert.equal(buy(s,[2,120,8]),false);
+  assert.equal(buy(s,[2,1]),false);
+  assert.equal(buy(s,[29]),false);
+  assert.equal(s.landGrants??2,2);
+  assert.equal(buy(s,[11,2,6]),true);
+  assert.equal(s.money,initial-tiles[11].price);
   assert.equal(buy(s,[2]),false);
 });
 test("existing expanded saves keep land and the same highway identity", () => {
@@ -58,7 +62,7 @@ test("existing expanded saves keep land and the same highway identity", () => {
 test("outer tiles support road routes, foot travel and home access", () => {
   const s = fresh();
   s.peak = 4000;
-  assert.ok(buy(s, [8]));
+  for(const id of [6,7,8]) assert.ok(buy(s,[id]));
   const road = make("road", 144, -35, Math.PI / 2, 32),
     home = make("flat", 139, -29, Math.PI / 2);
   s.objects.push(road, home);
@@ -94,7 +98,9 @@ test("southern districts can be purchased, saved and mapped without remapping ol
   }
   const s=fresh();
   s.peak=35000;
-  assert.ok(buy(s,[120]));
+  s.money=100000;
+  assert.equal(buy(s,[120]),false);
+  for(const id of [24,25,26,59,61,63,65,76,87,98,109,120]) assert.ok(buy(s,[id]));
   assert.ok(owns(normalize(JSON.parse(JSON.stringify(s))),180,324));
   assert.equal(tileAt(180,342),null);
 });

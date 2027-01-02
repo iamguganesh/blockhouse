@@ -3,6 +3,12 @@ export const siloCost=600;
 export const capacity=farm=>farm.type==="granary"?(farm.largeSilo?3600:600)*(farm.level||1):0;
 export const stocked=farm=>Math.max(0,Math.floor(farm.grain||0));
 export const operational=o=>o.type==="granary" && o.connected && o.cond && !o.abandoned;
+export function localStores(farm,objects){
+  if(farm.marketId==null) return [];
+  const distance=d=>(farm.x-d.x)**2+(farm.z-d.z)**2;
+  return objects.filter(d=>operational(d) && d.marketId===farm.marketId)
+    .sort((a,b)=>distance(a)-distance(b));
+}
 export function unload(objects){
   const districts=new Map();
   for(const o of objects){
@@ -13,13 +19,11 @@ export function unload(objects){
   if(!districts.size) return;
   for(const f of objects){
     if(f.type!=="farm" || !f.fieldGrain || !f.roadConnected || !f.cond || f.abandoned) continue;
-    const stores=districts.get(f.marketId);
-    while(stores?.length && f.fieldGrain>0){
-      const depot=stores.at(-1);
+    for(const depot of localStores(f,districts.get(f.marketId)||[])){
+      if(!f.fieldGrain) break;
       const kg=Math.min(f.fieldGrain,capacity(depot)-stocked(depot));
       depot.grain=stocked(depot)+kg;
       f.fieldGrain-=kg;
-      if(depot.grain>=capacity(depot)) stores.pop();
     }
   }
 }
