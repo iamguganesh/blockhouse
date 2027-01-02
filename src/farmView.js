@@ -1,4 +1,3 @@
-import {capacity,stocked} from "./granary.js";
 import {Group} from "three";
 import {miniature} from "./miniatures.js";
 import {farmShift,fieldPass,cropVigor,cropDays} from "./farming.js";
@@ -104,42 +103,44 @@ export function farmView(field,root){
   });
   field.add(kit);
   kit.visible=false;
-  // Stack grain crates beside the barn, clear of the tractor and irrigation tank.
-  const stack=miniature("grainCrates",p=>{
-    for(let j=0;j<3;j++){
-      const z=.12+j*.43;
-      p("block",0x845331,-2.53,.21,z,.57,.39,.38);
-      p("block",0xe7bb60,-2.53,.416,z,.51,.035,.33);
-      for(const x of [-2.78,-2.28])
-        p("block",0xd59a52,x,.22,z,.056,.43,.41);
+  // Park the trailer on the hitch. The tarpaulin occupies the cut rows.
+  const waiting=miniature("fieldLoad",p=>{
+    const box=(...args)=>p("block",...args);
+    box(0x35373a,-2.44,.15,1.71,.12,.1,.91);
+    for(const side of [-1,1]){
+      p("tube",0x272622,-2.44+side*.4,.18,1.94,.36,.13,.36,0,0,Math.PI/2);
+      box(0x457649,-2.44+side*.34,.42,1.92,.06,.36,.85);
+    }
+    for(const z of [1.52,2.32]) box(0x375b39,-2.44,.42,z,.67,.36,.055);
+    box(0xe3af45,-2.44,.46,1.92,.63,.27,.76);
+    for(let i=0;i<4;i++) p("oval",0xeabf60,-2.44,.59,1.66+i*.17,.61,.16,.24);
+    // Two heaps with overlapping blue sheets, ridge folds and tie-downs.
+    for(const x of [.81,2.15]){
+      box(0xad7833,x,.18,.36,1,.34,2.27);
+      box(0x326792,x,.24,.36,1.07,.38,2.35);
+      for(const side of [-1,1]){
+        box(0x528eb2,x+side*.285,.51,.36,.65,.065,2.42,0,0,-side*.43);
+        for(const z of [-.54,.36,1.26]){
+          box(0xe0c69b,x+side*.285,.55,z,.66,.028,.042,0,0,-side*.43);
+          box(0xe0c69b,x+side*.567,.22,z,.035,.48,.04,0,0,side*.15);
+        }
+      }
     }
   });
-  const extra=miniature("secondSilo",p=>{
-    p("tube",0xaab7bd,-2.37,.59,1.91,.84,1.18,.84);
-    for(const y of [.1,.95,1.18]) p("tube",0x5a686c,-2.37,y,1.91,.9,.055,.9);
-    p("taper",0x586572,-2.37,1.32,1.91,.88,.24,.88);
-  });
-  for(const part of [stack,extra]){
-    part.visible=false;
-    part.userData.essential=true;
-    field.add(part);
-  }
+  waiting.visible=false;
+  waiting.userData.essential=true;
+  field.add(waiting);
   let rig;
   root.userData.field=(o,clock,detail)=>{
     const active=o.harvest>0,shift=farmShift(clock,o);
     kit.visible=detail && !!o.drip;
-    stack.visible=detail && stocked(o)>0;
-    stack.scale.y=.45+2.1*stocked(o)/capacity(o);
-    extra.visible=detail && !!o.largeSilo;
-    extra.position.z=-1.68;
-    stack.scale.z=o.largeSilo?.48:1;
-    stack.position.z=o.largeSilo?.81:0;
+    waiting.visible=!!o.fieldGrain;
     const vigor=cropVigor(o);
     const age=(o.growingDays||0)/(cropDays-1);
     const growth=.1+.9*age;
     overview.scale.y=vigor*growth;
-    overview.visible=!detail && !o.winter;
-    for(const row of crops) row.visible=detail && !o.winter;
+    overview.visible=!detail && !o.winter && !o.fieldGrain;
+    for(const row of crops) row.visible=detail && !o.winter && !o.fieldGrain;
     if(!detail){
       if(rig) rig.visible=false;
       return;
@@ -152,6 +153,7 @@ export function farmView(field,root){
       field.add(rig);
     }
     rig.visible=true;
+    rig.children[0].children[0].visible=!o.fieldGrain;
     const moving=active && shift!=="parked";
     const harvest=moving && shift==="combine";
     const progress=harvest?(clock-6)/4:(clock-11)/5;
@@ -159,7 +161,7 @@ export function farmView(field,root){
     const vehicle=rig.children[Number(harvest)];
     rig.children[0].visible=!harvest;
     rig.children[1].visible=harvest;
-    vehicle.position.set(moving?path.x:-1.52,0,moving?path.z:.86);
+    vehicle.position.set(moving?path.x:o.fieldGrain?-2.44:-1.52,0,moving?path.z:.86);
     vehicle.rotation.y=moving?path.yaw:0;
     vehicle.children[0].rotation.x=moving?-progress*60:0;
 
@@ -173,4 +175,32 @@ export function farmView(field,root){
       row.position.z=.36+(i?1:-1)*(sowing?-1:1)*1.24*(1-fraction);
     }
   };
+}
+
+export function storageModel(){
+  return miniature("grainDepot",p=>{
+    const box=(...args)=>p("block",...args);
+    box(0x9b927d,0,-.44,0,4,1,3);
+    box(0xb66745,-.68,.87,-.34,2.32,1.62,1.89);
+    for(const side of [-1,1]){
+      box(0x394956,-.68+side*.62,1.91,-.34,1.39,.09,2.16,0,0,-side*.39);
+      box(0xf2e8ca,-.68+side*.62,1.91,.75,1.39,.1,.06,0,0,-side*.39);
+    }
+    p("gable",0xc47746,-.68,1.67,-.34,2.32,.51,1.89);
+    box(0x30383b,-.68,.7,.62,1.3,1.28,.06);
+    for(let j=0;j<8;j++) box(0x71858a,-.68,1.3-j*.1,.66,1.25,.085,.05);
+    box(0x324755,-.68,1.41,.85,1.72,.08,.61);
+    for(const z of [-.74,.43]){
+      p("tube",0xb7c1c2,1.2,1.04,z,1.08,2,1.08);
+      for(let j=0;j<6;j++) p("tube",0x74848b,1.2,.25+j*.35,z,1.11,.044,1.11);
+      p("taper",0x506470,1.2,2.2,z,1.18,.36,1.18);
+      p("tube",0x354750,1.2,2.41,z,.29,.13,.29);
+    }
+    for(const x of [-1.55,-1.06,.19]){
+      box(0xb28449,x,.29,1.09,.42,.44,.48);
+      box(0xdbae6c,x,.52,1.09,.44,.05,.5);
+      box(0x685341,x,.55,1.09,.05,.02,.49);
+    }
+    box(0x56636b,.53,1.83,-.75,1.28,.12,.14);
+  });
 }

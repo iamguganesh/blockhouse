@@ -70,7 +70,7 @@ test("a resident walks to a working farm stand and receives produce only after a
   const p=home.units[0].family[0];
   home.units[0].family=[p];
   Object.assign(p,{age:32,health:100});
-  const farm={...make("farm",-4,5,Math.PI),roadId:r.id,cond:100,connected:true,harvest:0,level:1};
+  const farm={...make("granary",-4,5,Math.PI),roadId:r.id,cond:100,connected:true,harvest:0,level:1};
   s.objects.push(farm);
   s.day=9;
   assert.equal(streetHour(s),undefined);

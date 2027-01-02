@@ -134,8 +134,7 @@ export function businessReport(s, o) {
       }
       break;
     case "farm":
-      activity = (b.output||0)+" kg harvested · "+(b.deliveries||0)+" kg to shops · "+(b.pickups||0)+" kg at barn · "+(b.exports||0)+" kg exported";
-      break;
+      return "<small>Today · "+(b.output||0)+" kg harvested</small>";
     default:
       return "";
   }

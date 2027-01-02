@@ -30,10 +30,10 @@ export function localEvent(s,roads,seed,now){
     const byId=new Map(roads.map(r=>[r.id,r]));
     const options=s.objects.filter(o=>kind==="cleanup"
       ? o.type==="bin" && o.waste>=15*(o.level||1) && byId.has(o.street)
-      : o.type==="farm" && o.cond && o.connected && o.grain>0 && !o.shipment && !o.holdGrain && byId.has(o.roadId));
+      : o.type==="granary" && o.cond && o.connected && o.grain>0 && !o.shipment && !o.holdGrain && byId.has(o.storageStreet??o.roadId));
     if(!options.length) return;
     source=options[seed%options.length];
-    road=byId.get(source.street??source.roadId);
+    road=byId.get(source.street??source.storageStreet??source.roadId);
   }else{
     const options=roads.filter(r=>kind==="drain" ? r.flooded || r.load>=50 :
       r.cond<70 && r.load>=80);

@@ -14,6 +14,7 @@ export const ITEMS = {
     policing:"3×3 · Faster jam response and emergency priority within 24 m" },
   hall: { ...I("Community hall", 4, 3, 2400, 45), benefit: "+8 satisfaction for homes citywide" },
   purifier: { ...I("Air filtration centre", 4, 3, 4900, 90), radius: 22, benefit: "Halves industrial and landfill air pollution at homes within 22 m" },
+  granary: I("Farm storage", 4, 3, 600, 12),
   farm: I("Farm", 6, 5, 0, 0),
   nightmarket: I("Night market", 6, 5, 2600, 60),
   teahouse: I("Night tea house", 6, 5, 1800, 42),

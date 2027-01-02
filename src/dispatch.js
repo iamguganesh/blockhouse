@@ -2,7 +2,7 @@ import { queueDelay } from "./errands.js";
 import { sewage } from "./sewage.js";
 import { eveningTrips, patrolPass, dessertNight } from "./evening.js";
 import { activePeople } from "./life.js";
-import {lotForSale,exportOffer,staffed,stocked} from "./granary.js";
+import {lotForSale,exportOffer,operational,stocked} from "./granary.js";
 import { levy,collectGrain,finishExport } from "./commerce.js";
 import { reverseIfNeeded } from "./intersection.js";
 import { laneGap, obstructed } from "./spacing.js";
@@ -164,7 +164,7 @@ export function vehicleName(s, t) {
 }
 export function tripStatus(s, t) {
   if(t.grainExport) return "Grain export · "+t.quantity+" kg · "+(t.loading?"Loading":"To highway");
-  if(t.grainBuyer) return "Barn buyer · "+(t.order==="outgoing"?"Returning":t.wait?"Loading":"To farm")+" · "+t.quantity+" kg";
+  if(t.grainBuyer) return "Barn buyer · "+(t.order==="outgoing"?"Returning":t.wait?"Loading":"To storage")+" · "+t.quantity+" kg";
   if (t.kind==="commuter") return "Regional shuttle · "+t.riders.map(r=>r.name).join(", ")+
     (t.queued?" · Waiting for traffic":" · To "+t.destination);
   if (t.kind === "tanker") return "Sewage tanker · " + (t.queued ? "Waiting for traffic" :
@@ -305,7 +305,7 @@ function transfer(s, base) {
 export function dispatchExport(s,farm){
   const offer=exportOffer(farm,s.day);
   if(farm.shipment || farm.lastExport?.day===s.day) return "Order already taken";
-  if(!staffed(farm)) return "Check workers, water, power and road access";
+  if(!operational(farm)) return "Check storage condition and road access";
   if(stocked(farm)<offer.kg) return "Need "+(offer.kg-stocked(farm))+" kg more grain";
   const trucks=(s.trips||[]).filter(t=>t.kind==="freight");
   if(trucks.some(t=>t.mill===farm.id)) return "Wait for the buyer to leave";
@@ -330,7 +330,7 @@ function freight(s) {
   const producers = s.objects.filter(
     (o) =>
       ((o.type === "factory" && (o.incoming || o.outgoing)) ||
-       (o.type==="farm" && s.clock>=14 && s.clock<20 && o.pickupDay!==s.day && lotForSale(o,s.day))) &&
+       (o.type==="granary" && s.clock>=14 && s.clock<20 && o.pickupDay!==s.day && lotForSale(o,s.day))) &&
       o.cond &&
       o.connected &&
       !o.abandoned &&
@@ -338,7 +338,7 @@ function freight(s) {
   );
   producers.sort((a, b) => (a.lastTruck || 0) - (b.lastTruck || 0));
   for (const o of producers) {
-    if(o.type==="farm"){
+    if(o.type==="granary"){
       const path=routes(s)(gate,o,delay);
       if(!path || path.length<2 || !routes(s)(o,gate)) continue;
       const buyer=launch(s,"freight",gate,o,path);

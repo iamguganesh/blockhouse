@@ -1,3 +1,4 @@
+import {migrateStorage} from "./granary.js";
 import { leased, record, migrate, namedLimit, countUnit } from "./census.js";
 import { assess, growthFactor, unhappy } from "./wellbeing.js";
 import { develop, economyTick, startEconomy, maintain } from "./economy.js";
@@ -21,6 +22,7 @@ export function normalize(s) {
   // finish collecting any wastewater already stored before this update.
   for (const town of [s,s.neighbour]) {
     if (!town) continue;
+    migrateStorage(town);
     delete town.riverPollution;
     delete town.riverTreatment;
     for (const o of town.objects || []) {

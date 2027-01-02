@@ -199,6 +199,7 @@ export function refundable(s) {
     !o ||
     o.fixed ||
     inUse(s, o) ||
+    o.grain || o.fieldGrain || o.largeSilo ||
     o.performances ||
     o.visits ||
     o.sales ||

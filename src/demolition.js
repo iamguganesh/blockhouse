@@ -7,6 +7,8 @@ import { releasePlots } from "./zone.js";
 export function demolitionPlan(s, o) {
   if (!s.objects.includes(o)) return { reason: "This selection is no longer here." };
   if (o.type==="bin" && o.street) return {reason:"Shared bins move with their street."};
+  if(o.type==="granary" && o.grain) return {reason:"Sell the stored grain or move this building first."};
+  if(o.type==="farm" && o.fieldGrain) return {reason:"Connect farm storage to clear the harvest first."};
   if (o.fixed || o.highway) return { reason: "The starting highway is protected." };
   if (o.deed) return {reason:"Resident-owned home. Buy it back before demolition."};
   if (o.investor) return { reason: "This property belongs to an investor." };

@@ -22,7 +22,7 @@ export function summerReport(farm){
 // Field operations use game time, independent of the camera or frame rate.
 export const cropDays=14;
 export function cropDue(o){
-  return o.harvest>0 && o.growingDays===cropDays-1;
+  return !o.fieldGrain && o.harvest>0 && o.growingDays===cropDays-1;
 }
 export function harvestToday(o,day){
   if(o.trade?.day===day && o.trade.stored) return 0;
@@ -31,7 +31,7 @@ export function harvestToday(o,day){
 // Sample the actual growing conditions once at the morning market.
 // Cold or unstaffed days leave the standing crop intact.
 export function advanceField(o){
-  if(!o.harvest) return;
+  if(!o.harvest || o.fieldGrain) return;
   if(cropDue(o)){
     o.growingDays=0;
     o.growingKg=0;
@@ -54,7 +54,7 @@ export function farmShift(clock,o){
   return "parked";
 }
 export function farmYield(o,day){
-  if(!o.connected || !o.cond || o.abandoned) return 0;
+  if(o.fieldGrain || !o.connected || !o.cond || o.abandoned) return 0;
   const staff=(o.staff||0)+(o.localStaff||0)+(o.visitingStaff||0);
   const workers=Math.min(o.jobs||0,staff);
   const season=seasonIndex(day||1);
@@ -67,6 +67,7 @@ export function farmYield(o,day){
   return Math.round(base*(o.irrigated?1.5:1.25));
 }
 export function farmStatus(o,hour){
+  if(o.fieldGrain) return "Harvest waiting · Sowing paused";
   if(o.winter) return "Winter · Fields resting until spring";
   if(!o.cond || o.abandoned) return "Field closed";
   if(!o.connected) return "Check road, water and power";

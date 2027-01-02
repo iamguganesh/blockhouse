@@ -64,7 +64,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
     orders = 0,
     supplied = 0;
   for (const o of s.objects) {
-    if(o.type==="farm") crops+=available(o,s.day)+(o.trade?.day===s.day?o.trade.deliveries||0:0);
+    if(o.type==="granary") crops+=available(o,s.day)+(o.trade?.day===s.day?o.trade.deliveries||0:0);
     orders += o.produceNeed || 0;
     supplied += (o.produceNeed || 0) * (o.localShare || 0);
   }
@@ -73,7 +73,7 @@ export function report(s, pressure = zoneDemand(s), linkedStreet) {
       "Produce · kg available today",
       orders,
       crops,
-      "Connect staffed farms to shops",
+      "Connect farms, farm storage and shops",
       "farm",
       Math.round(orders - supplied),
     );

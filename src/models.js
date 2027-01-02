@@ -1,4 +1,4 @@
-import {farmView} from "./farmView.js";
+import {farmView,storageModel} from "./farmView.js";
 import { houseSize } from "./houseBase.js";
 import { compactHome, compactWorkplace } from "./compact.js";
 import { tree } from "./trees.js";
@@ -1057,6 +1057,7 @@ function buildModel(o, exits, profile) {
       ),
     ),
   );
+  if(t==="granary"){ b.add(storageModel()); return g; }
   if (t === "sewer") {
     b.add(miniature("sewer-station",p=>{
       const box=(...a)=>p("block",...a);
@@ -1141,8 +1142,7 @@ function buildModel(o, exits, profile) {
         0.15,
         2.08,
       ).rotation.z = -sign * 0.52;
-    add(field, 0xd8ddcf, -0.41, 0.91, -1.53, 0.67, 1.82, 0.67, pole);
-    add(field, 0x586572, -0.41, 1.99, -1.53, 0.8, 0.41, 0.8, cone);
+
     return g;
   }
   // Keep the path level with the entrance at one end and curb at the other.

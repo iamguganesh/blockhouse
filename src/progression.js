@@ -17,7 +17,7 @@ export const stages = [
 
 export const permits = [
   [25, "Parks and benches", ["park", "bench"]],
-  [50, "Farms and clinics", ["farm", "clinic"]],
+  [50, "Farms, storage and clinics", ["farm", "granary", "clinic"]],
   [75, "Apartments", ["apartments"]],
   [100, "Tolls and traffic lights", ["toll", "signal"]],
   [150, "Schools, police and fire stations", ["school", "security", "firehouse"]],

@@ -1,4 +1,4 @@
-import {available as grainAvailable} from "./granary.js";
+import {available as grainAvailable,unload} from "./granary.js";
 import {seasonIndex} from "./climate.js";
 import { sewage } from "./sewage.js";
 import { farmYield, dripWater, summerWater } from "./farming.js";
@@ -95,6 +95,7 @@ export function routeUtilities(s) {
       if (d <= best) {
         best = d;
         grid = g;
+        if(o.type==="granary") o.storageStreet=r.id;
       }
     }
     return grid;
@@ -163,6 +164,13 @@ export function routeUtilities(s) {
   const outage=event?.kind==="outage" && event.end>s.day*24+s.clock &&
     s.objects.find(o=>o.id===event.road);
   const markets = [];
+  for(const o of s.objects) if(o.type==="granary"){
+    o.storageStreet=o.roadId;
+    const grid=link(o);
+    o.marketId=grid?.id;
+    o.connected=o.attached=!!grid;
+    markets.push([o,grid]);
+  }
   for (const o of s.objects.filter(privateLot)) {
     const grid = link(o);
     const demand = loadFor(
@@ -224,11 +232,12 @@ export function routeUtilities(s) {
     );
   }
   // Field irrigation is interruptible. Reserve all ordinary building loads first.
+  unload(s.objects);
   const fields=new Map();
   for(const [farm,grid] of markets) if(farm.type==="farm"){
     farm.irrigated=false;
     farm.fieldWater=farm.fieldNeed=0;
-    if(season===3 || !grid || !farm.connected || !farm.cond || farm.abandoned) continue;
+    if(farm.fieldGrain || season===3 || !grid || !farm.connected || !farm.cond || farm.abandoned) continue;
     if(season===1){
       farm.fieldNeed=summerWater(farm);
       if(!fields.has(grid)) fields.set(grid,{farms:[],need:0});
@@ -278,12 +287,14 @@ const produceNetworks = new WeakMap();
 export function updateHarvest(s) {
   const markets = produceNetworks.get(s);
   if (!markets?.length) return;
+  unload(s.objects);
   for (const [, grid] of markets) if (grid) grid.harvest = grid.orders = 0;
   for (const [o, grid] of markets) {
     if (o.type === "farm") {
       o.winter=seasonIndex(s.day)===3;
       o.harvest=farmYield(o,s.day);
-      if (grid) grid.harvest = (grid.harvest || 0) + grainAvailable(o,s.day);
+    }else if(o.type==="granary" && grid){
+      grid.harvest+=grainAvailable(o);
     }
     if (o.type === "store") {
       o.produceNeed =

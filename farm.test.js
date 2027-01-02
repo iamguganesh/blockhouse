@@ -16,7 +16,8 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
     other = make("road", -12, -37, Math.PI / 2, 28);
   const shop = make("store", 17, -29),
     remote = make("store", -17, -29);
-  s.objects.push(road, other, shop, remote);
+  const depot=make("granary",17,-44); depot.grain=24;
+  s.objects.push(road, other, shop, remote,depot);
   for (const x of [-7, 7])
     s.objects.push(make("water", x, -33), make("solar", x, -40));
   s.zones = [
@@ -56,6 +57,7 @@ test("farm grows on supplied land and supplies only staffed shops on the local n
   assert.equal(home.supplies.water.received,360);
   assert.equal(farm.irrigated,false);
   assert.equal(farm.harvest,30);
+  depot.grain=0;
   s.day = 301;
   updateHarvest(s);
   assert.equal(farm.harvest, 0);

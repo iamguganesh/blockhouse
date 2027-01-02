@@ -1,5 +1,5 @@
 import {dispatchExport} from "./dispatch.js";
-import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,staffed as grainStaffed} from "./granary.js";
+import {exportOffer,buyerOrder,invoice,granaryReport,siloCost,capacity as grainCapacity,operational as storageReady} from "./granary.js";
 import {cropReport,dripCost,dripWater,farmStatus,summerReport} from "./farming.js";
 import {rush,rushCost,urgentKinds} from "./neighborhoodEvents.js";
 import {eligible} from "./qualifications.js";
@@ -163,6 +163,7 @@ const icons = Object.fromEntries(
 icons.bin = new URL("./bin.svg", import.meta.url).href;
 icons.teahouse = new URL("./teahouse.svg", import.meta.url).href;
 icons.nightmarket = new URL("./nightmarket.svg", import.meta.url).href;
+icons.granary=new URL("./granary.svg",import.meta.url).href;
 icons.farm = new URL("./farm.svg", import.meta.url).href;
 import {
   activeIncident,
@@ -5214,6 +5215,7 @@ function storageDesk(farm){
       if(!farm.largeSilo) options.push(["Expand to "+grainCapacity(farm)*6+" kg · "+cash(siloCost),()=>{
         if(!farm.largeSilo && spend(siloCost)){
           farm.largeSilo=true;
+          updateHarvest(state);
           save(state);
           hud();
           display();
@@ -5224,13 +5226,13 @@ function storageDesk(farm){
     options.unshift(["Export order",()=>exportDesk(farm)]);
     const b=farm.trade?.day===state.day?farm.trade:{};
     panel(granaryReport(farm,state.day)+
-      "<small>10:00 · Ripe crops go into storage. Overflow is lost. Shops buy first at ₹2/kg.</small>"+
+      "<small>10:00 · Ripe crops arrive. Excess waits in the field. Shops buy first at ₹2/kg.</small>"+
       "<small>14:00–20:00 · "+buyer.name+" wants up to "+buyer.kg+" kg at ₹25/kg. Minimum 40 kg.</small>"+
       (pickup?"<small>Last pickup · "+pickup.buyer+" · "+pickup.kg+" kg · +"+cash(pickup.total)+"</small>":"")+
-      "<small>"+(truck?tripStatus(state,truck):!grainStaffed(farm)?"Check staffing, roads, water and power.":
+      "<small>"+(truck?tripStatus(state,truck):!storageReady(farm)?"Check the access road and storage condition.":
         farm.holdGrain?"Automatic pickups paused.":farm.pickupDay===state.day?
         "Buyer collected today":"Buyers take only surplus above your reserve.")+"</small>"+
-      "<small><b>Today · "+(b.output||0)+" kg harvested</b><br>Shops "+(b.deliveries||0)+" kg · Exports "+(b.exports||0)+" kg</small>",[...options,["Farm",()=>focus(farm)],["Close",close]]);
+      "<small>Today · Shops "+(b.deliveries||0)+" kg · Exports "+(b.exports||0)+" kg</small>",[...options,["Building",()=>focus(farm)],["Close",close]]);
   }
   screen=display;
   display();
@@ -5302,12 +5304,14 @@ function refresh() {
       cost = move ? 0 : quote(state, build);
     const layout = [...state.objects.filter((o) => o !== move), build];
     const home = build.type === state.request?.type && requester(state)?.home;
-    const district = build.type === "sewer" ? drainAt(state, build) : null;
+    const district = ["granary","sewer"].includes(build.type) ? drainAt(state, build) : null;
     const pump = build.type === "sewer" && pumpReport(state, {
       ...build, level:move?.level ?? build.level, cond:move?.cond,
       funding:funding(state,"water"),
     }, district, true);
-    const guidance = it.policing || ITEMS[build.type]?.benefit || (pump
+    const guidance = build.type==="granary" ? (district==null?
+      "Place within 7 m of a highway-linked street":
+      grainCapacity(build)+" kg · Farms on this network · "+state.objects.filter(f=>f.type==="farm" && f.marketId===district).length) : it.policing || ITEMS[build.type]?.benefit || (pump
       ? pump.title + "<small>" + pump.detail + "</small><small>" + pumpBuffer(state.objects,build) + "</small>"
       : build.type === "store"
       ? (build.special === "Hotel" || build.special === "Restaurant"
@@ -5336,7 +5340,7 @@ function refresh() {
                     : "Outside request area"
                   : "Good spot");
     const warning = blocked(layout);
-    const offline = pump && district == null;
+    const offline = (pump || build.type==="granary") && district == null;
     showMark(build, ok ? (warning || offline ? 0xf2b84b : 0x3ddc84) : 0xe5484d);
     return panel(
       `${label(build)} · ₹${cost} · ${build.type === "bin" && !build.curb ? "Tap a street beside the curb" : !ok ? "Outside owned land or obstructed" : warning ? "Warning — blocked entrance" + (pump ? " · " + guidance : "") : guidance}`,
@@ -5619,11 +5623,26 @@ function refresh() {
       ]);
       if (o.investor) html += " · " + o.investor;
     }
-    if (o.type === "farm"){
-      actions.unshift(["Farm storage",()=>storageDesk(o)]);
+    if(o.type==="granary"){
+      actions.unshift(["Manage grain",()=>storageDesk(o)]);
       html+=granaryReport(o,state.day);
-      html+="<small><b>"+farmStatus(o,state.clock)+"</b></small>"+cropReport(o);
-      if(!o.winter) html+="<small>"+
+      const sites=state.objects.filter(f=>f.type==="farm" && f.marketId!=null && f.marketId===o.marketId);
+      html+="<small>"+sites.length+" connected farms · "+sites.reduce((sum,f)=>sum+(f.fieldGrain||0),0)+" kg waiting in fields</small>";
+    }
+    if (o.type === "farm"){
+      const stores=state.objects.filter(d=>storageReady(d) && d.marketId===o.marketId);
+      const room=stores.reduce((sum,d)=>sum+grainCapacity(d)-(d.grain||0),0);
+      if(stores.length) actions.unshift(["Farm storage",()=>storageDesk(stores[0])]);
+      if(!visiting) actions.push(["Build storage",()=>startCatalogBuild("Zones",{type:"granary"})]);
+      if(o.fieldGrain){
+        html+="<strong>"+o.fieldGrain+" kg waiting · Sowing paused</strong>"+
+          "<small>Grain remains in the trailer and under covers. "+
+          (!o.roadConnected?"Reconnect the field to the road network.":!stores.length?"Build Farm storage on this road network.":!room?"Sell grain or expand storage to clear the field.":"Check field condition and access.")+"</small>";
+      }else{
+        html+="<small>"+(stores.length?room+" kg free on this network":"Build Farm storage before harvest to keep sowing.")+"</small>";
+        html+="<small><b>"+farmStatus(o,state.clock)+"</b></small>"+cropReport(o);
+      }
+      if(!o.winter && !o.fieldGrain) html+="<small>"+
         "Harvest every 14 growing days · Winter pauses growth"+
         "<br>Shops collect at 10:00 · Peak harvest in autumn</small>";
       if(o.winter) html+="<small>Equipment parked until spring</small>";
@@ -5787,7 +5806,7 @@ function refresh() {
     if (privateLot(o)) {
       html += propertyAlerts(o) + businessReport(state, o);
       actions.push(["Daily income", dailyIncome]);
-      if (o.type === "factory" || o.type==="farm") {
+      if (o.type === "factory" || o.type==="granary") {
         const t = state.trips?.find((t) => t.mill === o.id);
         if (t)
           actions.push(["Follow " + tripStatus(state, t), () => watchTrip(t)]);
@@ -5861,6 +5880,7 @@ const groups = [
       ["flat", { special: "Residential" }],
       ["factory", { industrial: true, special: "Industrial" }],
       ["farm", { special: "Agriculture" }],
+      ["granary"],
       ["company", { office: true, special: "Office" }],
       ["flat", { roomsPerFloor: 5 }],
       ["flat", { rich: true }],
@@ -6064,7 +6084,7 @@ function bar() {
           quote(state, { type, ...props }).toLocaleString("en-IN") +
           (ITEMS[type].line ? "/2m" : "") +
           "</span>";
-        if (name === "Services" || name === "Stores")
+        if (type==="granary" || name === "Services" || name === "Stores")
           card.insertAdjacentHTML(
             "afterbegin",
             "<b>" + label({ type, ...props }) + "</b>",
@@ -7104,6 +7124,8 @@ function hour() {
   censusTotals(state);
   assess(state);
   updateHarvest(state);
+  if(h===10 && state.objects.some(o=>o.type==="farm" && o.fieldGrain && o.trade?.day===state.day && o.trade.output))
+    note("Harvest waiting · Build or expand Farm storage in Zones");
   pressure = zoneDemand(state);
   applications(state);
   routines(state);

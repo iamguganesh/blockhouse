@@ -1,5 +1,5 @@
 import {advanceField,harvestToday} from "./farming.js";
-import {available,capacity,lotForSale,buyerOrder,invoice} from "./granary.js";
+import {available,unload,lotForSale,buyerOrder,invoice} from "./granary.js";
 import {preparing,calendar} from "./climate.js";
 import { distributeCustomers, spendAt, foodShop } from "./shops.js";
 // City receipts only. Private turnover and cargo quantities stay on each business.
@@ -166,6 +166,7 @@ export function collectGrain(s,farm,requested){
   const kg=Math.min(requested,lotForSale(farm,s.day));
   if(!kg) return 0;
   farm.grain-=kg;
+  unload(s.objects);
   const b=book(s,farm);
   const buyer=buyerOrder(farm,s.day);
   const total=kg*buyer.rate;
@@ -182,6 +183,7 @@ export function finishExport(s,farm,trip){
   const bill=invoice(order,s.day*24+s.clock);
   delete farm.shipment;
   farm.grain-=bill.kg;
+  unload(s.objects);
   farm.lastExport=bill;
   book(s,farm).exports+=bill.kg;
   sale(s,farm,bill.gross);
@@ -189,15 +191,14 @@ export function finishExport(s,farm,trip){
 }
 
 function morningMarket(s,m){
-  let demand=Math.min(m.crops,m.orders*12),remaining=m.crops;
-  for(const farm of m.farms){
+  if(!m.depots.length) return;
+  const crops=m.depots.reduce((total,d)=>total+available(d),0);
+  let demand=Math.min(crops,m.orders*12),remaining=crops;
+  for(const farm of m.depots){
     const b=book(s,farm);
-    if(b.stored) continue;
-    const stock=available(farm,s.day);
-    b.output=harvestToday(farm,s.day);
-    advanceField(farm);
-    b.overflow=Math.max(0,(farm.grain||0)+b.output-capacity(farm));
-    b.stored=true;
+    if(b.sold) continue;
+    const stock=available(farm);
+    b.sold=true;
     // Split shop orders proportionally without fractional sacks.
     const kg=remaining?Math.round(demand*stock/remaining):0;
     remaining-=stock;
@@ -209,7 +210,7 @@ function morningMarket(s,m){
   }
   for(const shop of m.shops){
     const b=book(s,shop);
-    b.produceShare??=Math.min(1,m.crops/(m.orders*12));
+    b.produceShare??=Math.min(1,crops/(m.orders*12));
   }
 }
 export function tradingHour(s, h) {
@@ -225,15 +226,19 @@ export function tradingHour(s, h) {
     if (!markets.has(id))
       markets.set(id, {
         shops: [],
-        farms: [],
+        depots: [],
         mills: [],
         homes: [],
         orders: 0,
-        crops: 0,
+
       });
     const m = markets.get(id);
     if (o.units) {
       if (h >= 9 && h < 13) m.homes.push(o);
+      continue;
+    }
+    if(o.type==="granary"){
+      if(h===10) m.depots.push(o);
       continue;
     }
     const staff = workers(o);
@@ -243,8 +248,11 @@ export function tradingHour(s, h) {
       m.shops.push(o);
       m.orders += staff;
     } else if (o.type === "farm" && h===10 && !(o.trade?.day===s.day && o.trade.stored)) {
-      m.farms.push(o);
-      m.crops += available(o,s.day);
+      const b=book(s,o);
+      b.output=harvestToday(o,s.day);
+      advanceField(o);
+      o.fieldGrain=(o.fieldGrain||0)+b.output;
+      b.stored=true;
     } else if (o.type === "factory") {
       m.mills.push(o);
       const b = book(s, o),
@@ -276,6 +284,7 @@ export function tradingHour(s, h) {
   }
   // Estimated daily lending margin on deposits, taxed at 10%. Savings stay untouched.
   if (h === 17) levy(s, "bank", deposits * 0.001 * 0.1);
+  if(h===10) unload(s.objects);
   for (const m of markets.values()) {
     if (m.homes.length && m.orders) {
       // Residents without individual routes shop through the same local market.
@@ -326,4 +335,5 @@ export function tradingHour(s, h) {
       mill.stock = 0;
     }
   }
+  if(h===10) unload(s.objects);
 }
