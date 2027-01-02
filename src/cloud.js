@@ -55,6 +55,7 @@ export async function publishedCity(code){
   return request("/rest/v1/rpc/visit_blockhouse",{friend_code:code});
 }
 const rpc=(name,body={})=>request("/rest/v1/rpc/"+name,body,"POST",true);
+export const friendAction=(op,target=null,request_id=null)=>rpc("blockhouse_friend_action",{op,target,request_id});
 export const publish=token=>rpc("publish_blockhouse",{snapshot:token});
 export const backup=state=>rpc("backup_blockhouse",{city:state});
 export const restore=()=>rpc("restore_blockhouse");

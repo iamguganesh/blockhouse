@@ -32,7 +32,7 @@ export function friendsMenu(state,panel,close,note){
     catch(e){if(e.name!=="AbortError") note("Could not finish. Check the invitation or connection.");}
   };
   function invite(link,token){
-    panel("<b>Invite a friend</b><small>Anyone with this link can explore this snapshot. Share a new one after changes.</small>"+
+    panel("<b>Share snapshot</b><small>Anyone with this link can explore this snapshot. Share a new one after changes.</small>"+
       (token && link.length>2000?"<small>Long link. Send the city file if your chat cuts it short.</small>":""),[
       ["Copy link",async()=>{
         try{await navigator.clipboard.writeText(link);note("Link copied");}
@@ -173,12 +173,21 @@ export function friendsMenu(state,panel,close,note){
     ]);
     googleOption(true);
   }
-  panel("<b>Friends</b><small>Send a read-only copy of this town, including its layout and population. Names, finances and other towns stay private.</small>",[
-    ["Invite a friend",run(async()=>{
+  panel("<b>Friends</b><small>Snapshots are for visits only."+ (cloud.configured?" Open My friends for requests. Share your ID through City account → Publish city.":"")+"</small>",[
+    ["Share snapshot",run(async()=>{
       const token=await encodeVisit(state);
       invite(base()+"#visit="+token,token);
-    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note)],["City account",run(async()=>{await cloud.resume();cloudMenu();}),!navigator.onLine]]:[]),done
+    })],["Visit a city",join],...(cloud.configured?[["My friends",()=>roster(panel,back,note,cloudMenu)],["City account",run(async()=>{await cloud.resume();cloudMenu();}),!navigator.onLine]]:[]),done
   ]);
+  if(cloud.configured && navigator.onLine){
+    const button=[...document.querySelectorAll("#panel button")].find(b=>b.textContent==="My friends");
+    cloud.resume().then(async signed=>{
+      if(!signed || !button?.isConnected) return;
+      const rows=await cloud.friendAction("list");
+      const count=rows.filter(r=>r.state==="incoming").length;
+      if(count && button.isConnected) button.textContent="My friends · "+count+" pending";
+    }).catch(()=>{});
+  }
 }
 export function saveOnExit(){if(current) save(current());}
 let current;

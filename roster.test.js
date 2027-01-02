@@ -29,3 +29,15 @@ test("friend list uses its own storage and updates repeated IDs",()=>{
     else delete globalThis.localStorage;
   }
 });
+
+import {friendCode,groupRequests} from "./src/roster.js";
+test("requests need a permanent ID and snapshots cannot identify an account",()=>{
+  const id="BH-0123456789ABCDEF";
+  assert.equal(friendCode("https://iamguganesh.github.io/blockhouse/#friend="+id),id);
+  assert.equal(friendCode(" "+id.toLowerCase()),id);
+  assert.equal(friendCode("https://iamguganesh.github.io/blockhouse/#visit=abcdef"),null);
+});
+test("incoming and outgoing requests are never counted as accepted friends",()=>{
+  const rows=["sent","friend","incoming"].map(state=>({state}));
+  assert.deepEqual(groupRequests(rows),[[rows[2]],[rows[0]],[rows[1]]]);
+});
